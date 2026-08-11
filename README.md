@@ -21,6 +21,16 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 
 Each package is self-contained (`pip install -e ./<package>`) with its own tests.
 
+## Other tools
+
+* [PDP API JSON schema generation (jq filter)](acal-core-json-pdp-api-schema-filter.jq): for PEP implementers using JACAL (JSON) format, this is a filter file to be used with [jq tool](https://jqlang.org/) to produce the minimal schema required for supporting the PDP API (cf. `PDP_API` UML package in ACAL Core specification's Annex G) with JACAL. Recommended for lightweight PEPs. 
+  
+  How to use on the command-line:
+  ```console
+  $ cat acal-core-json-v1.0-schema.json | jq -f acal-core-json-pdp-api-schema-filter.jq > acal-core-json-v1.0-pdp-api-schema.json
+  ```
+  `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the resulting minimal PDP API schema to be used.
+
 ## Design
 
 The **structural decisions** that define how conversion works — and, just as importantly, what
