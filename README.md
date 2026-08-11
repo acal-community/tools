@@ -23,7 +23,11 @@ Each package is self-contained (`pip install -e ./<package>`) with its own tests
 
 ## Other tools
 
-* [PDP API JSON schema generation (jq filter)](acal-core-json-pdp-api-schema-filter.jq): for PEP implementers using JACAL (JSON) format, this is a filter file to be used with [jq tool](https://jqlang.org/) to produce the minimal schema required for supporting the PDP API (cf. `PDP_API` UML package in ACAL Core specification's Annex G) with JACAL. Recommended for lightweight PEPs. 
+### Minimal PDP API schema generation tools (for PEPs)
+
+#### PDP API JSON Schema
+
+For PEP implementations using JACAL (JSON) format, the [`acal-core-json-pdp-api-schema-filter.jq`](acal-core-json-pdp-api-schema-filter.jq) file is a [jq](https://jqlang.org/) filter to produce the minimal JSON schema required for supporting the PDP API's (cf. `PDP_API` UML package in ACAL Core specification's Annex G) Request/Response in JACAL format. Recommended for lightweight PEPs. 
   
   How to use on the command-line:
   ```console
@@ -31,7 +35,8 @@ Each package is self-contained (`pip install -e ./<package>`) with its own tests
   ```
   `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the output (minimal PDP API) JSON schema to be used.
 
-* [PDP API XML schema generation (XSLT stylesheet)](acal-core-xml-pdp-api-schema-filter.xsl): for PEP implementers using XACML (XML) format, this is an XSLT 3.0 stylesheet to be used with an XSLT engine (e.g. SAXON) to produce the minimal schema required for supporting the PDP API (cf. `PDP_API` UML package in ACAL Core specification's Annex G) with XACML.
+#### PDP API XML Schema
+For PEP implementations using XACML (XML) format, the [`acal-core-xml-pdp-api-schema-filter.xsl`](acal-core-xml-pdp-api-schema-filter.xsl) file is an XSLT 3.0 stylesheet to be used with an XSLT engine (e.g. SAXON) to produce the minimal schema required for supporting the PDP API's (cf. `PDP_API` UML package in ACAL Core specification's Annex G) Request/Response in XACML format.
   
   How to use on the command-line (using [Saxon HE](https://github.com/Saxonica/Saxon-HE/releases) ):
   ```console
