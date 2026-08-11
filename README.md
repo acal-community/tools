@@ -29,7 +29,15 @@ Each package is self-contained (`pip install -e ./<package>`) with its own tests
   ```console
   $ cat acal-core-json-v1.0-schema.json | jq -f acal-core-json-pdp-api-schema-filter.jq > acal-core-json-v1.0-pdp-api-schema.json
   ```
-  `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the resulting minimal PDP API schema to be used.
+  `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the output (minimal PDP API) JSON schema to be used.
+
+* [PDP API XML schema generation (XSLT stylesheet)](acal-core-xml-pdp-api-schema-filter.xsl): for PEP implementers using XACML (XML) format, this is an XSLT 3.0 stylesheet to be used with an XSLT engine (e.g. SAXON) to produce the minimal schema required for supporting the PDP API (cf. `PDP_API` UML package in ACAL Core specification's Annex G) with XACML.
+  
+  How to use on the command-line (using [Saxon HE](https://github.com/Saxonica/Saxon-HE/releases) ):
+  ```console
+  $ java -jar saxon-he-13.0.jar -xsl:acal-core-xml-pdp-api-schema-filter.xsl -s:acal-core-xml-v4.0-schema.xsd -o:acal-core-xml-v4.0-pdp-api-schema.xsd
+  ```
+  `acal-core-xml-v4.0-schema.xsd` here is the full standard XACML schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-xml-v4.0-pdp-api-schema.xsd` is the output (minimal PDP API) XML schema to be used.
 
 ## Design
 
