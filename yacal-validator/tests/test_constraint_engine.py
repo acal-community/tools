@@ -236,15 +236,136 @@ def test_fixed_value_flags_a_different_identifier():
     ]
 
 
-def test_fixed_value_accepts_the_constant_an_absent_property_and_a_short_identifier():
+def test_fixed_value_accepts_the_constant_and_an_absent_property():
     for iterant in (
         {"Value": {"DataType": _BOOLEAN, "Value": True}},
         {"Value": True},
-        {"Value": {"DataType": "{boolean}", "Value": True}},  # needs expansion: left alone
         {"Apply": {"FunctionId": "{string-equal}"}},
     ):
         issues, *_ = evaluate(_for_all(iterant), {"Rule": [_ITERANT_RULE]})
         assert not [i for i in issues if i.rule_id == "yacal:iterant-boolean"], iterant
+
+
+_TYPES = {"Id": "urn:x:types", "ShortId": [
+    {"Name": "boolean", "Value": _BOOLEAN},
+    {"Name": "integer", "Value": "urn:oasis:names:tc:acal:1.0:data-type:integer"},
+]}
+
+
+def _for_all_in_bundle(datatype, refs=("urn:x:types",)):
+    policy = _for_all({"Value": {"DataType": datatype, "Value": "1"}})["Policy"]
+    policy["ShortIdSetReference"] = list(refs)
+    return {"Bundle": {"ShortIdSet": [_TYPES], "Policy": [policy]}}
+
+
+def _iterant_findings(doc):
+    issues, total, evaluated, skipped = evaluate(doc, {"Rule": [_ITERANT_RULE]})
+    return [i.rule_id for i in issues if i.rule_id.endswith("iterant-boolean")], skipped
+
+
+def test_fixed_value_compares_a_short_identifier_by_what_it_evaluates_to():
+    assert _iterant_findings(_for_all_in_bundle("{boolean}")) == ([], 0)
+    assert _iterant_findings(_for_all_in_bundle("integer")) == (["yacal:iterant-boolean"], 0)
+
+
+def test_fixed_value_leaves_an_undefined_name_to_short_identifier_resolves():
+    found, _ = _iterant_findings(_for_all_in_bundle("{no-such-type}"))
+    assert found == []
+
+
+def test_fixed_value_against_an_unavailable_set_is_incomplete():
+    found, skipped = _iterant_findings(_for_all_in_bundle("{boolean}", refs=["urn:x:elsewhere"]))
+    assert "yacal-skip:iterant-boolean" in found and skipped >= 1
+
+
+# ---------------------------------------------------------------------------
+# uniqueByProperty key normalization (ACAL Core 7.1.2.3.4, 8.18)
+# ---------------------------------------------------------------------------
+
+_ISSUER_ATTR_RULE = {
+    "Id": "issuer-attr-unique",
+    "Kind": "uniqueByProperty",
+    "AppliesTo": {"ObjectLocations": ["$..Policy"], "CollectionPath": "PolicyIssuer.Attribute"},
+    "KeyProperties": ["AttributeId", "DataType", "Issuer"],
+}
+_ROLE = "urn:x:attr:role"
+_IDS = {"Id": "urn:x:ids", "ShortId": [
+    {"Name": "role", "Value": _ROLE},
+    {"Name": "string", "Value": "urn:oasis:names:tc:acal:1.0:data-type:string"},
+]}
+
+
+def _issuer_attrs(*attrs):
+    policy = {"PolicyId": "urn:x:p", "Version": "1.0", "CombiningAlgId": "urn:x:alg",
+              "ShortIdSetReference": ["urn:x:ids"], "PolicyIssuer": {"Attribute": list(attrs)}}
+    return {"Bundle": {"ShortIdSet": [_IDS], "Policy": [policy]}}
+
+
+def _dups(doc, rule):
+    issues, *_ = evaluate(doc, {"Rule": [rule]})
+    return [i.path for i in issues if i.rule_id == f"yacal:{rule['Id']}"]
+
+
+def test_keys_compare_identifiers_after_evaluation():
+    doc = _issuer_attrs({"AttributeId": _ROLE, "DataType": "{string}"},
+                        {"AttributeId": "{role}", "DataType": "string"})
+    assert _dups(doc, _ISSUER_ATTR_RULE) == ["$.Bundle.Policy[0].PolicyIssuer.Attribute[1]"]
+
+
+def test_an_absent_datatype_equals_the_default_string():
+    doc = _issuer_attrs({"AttributeId": _ROLE},
+                        {"AttributeId": _ROLE, "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string"})
+    assert len(_dups(doc, _ISSUER_ATTR_RULE)) == 1
+
+
+def test_an_absent_issuer_equals_an_absent_issuer_but_not_a_present_one():
+    same = _issuer_attrs({"AttributeId": _ROLE}, {"AttributeId": _ROLE})
+    differ = _issuer_attrs({"AttributeId": _ROLE}, {"AttributeId": _ROLE, "Issuer": "someone"})
+    assert len(_dups(same, _ISSUER_ATTR_RULE)) == 1
+    assert _dups(differ, _ISSUER_ATTR_RULE) == []
+
+
+_POLICY_ID_RULE = {
+    "Id": "bundle-policy-unique",
+    "Kind": "uniqueByProperty",
+    "AppliesTo": {"CollectionPath": "$.Bundle.Policy"},
+    "KeyProperties": ["PolicyId", "Version"],
+}
+
+
+def test_equivalent_versions_are_duplicates_and_different_versions_are_not():
+    def bundle(*versions):
+        return {"Bundle": {"Policy": [{"PolicyId": "urn:x:p", "Version": v} for v in versions]}}
+    assert len(_dups(bundle("1", "1.0"), _POLICY_ID_RULE)) == 1
+    assert len(_dups(bundle("1.2", "1.2.0.0"), _POLICY_ID_RULE)) == 1
+    assert _dups(bundle("1.0", "1.0.1"), _POLICY_ID_RULE) == []
+    assert _dups(bundle("1.10", "1.1"), _POLICY_ID_RULE) == []
+
+
+# ---------------------------------------------------------------------------
+# conditionalPresence compares StatusCode.Value after evaluation
+# ---------------------------------------------------------------------------
+
+_OK = "urn:oasis:names:tc:acal:1.0:status:ok"
+_FORBID_OK = {
+    "Id": "statusdetail-forbidden-for-ok",
+    "Kind": "conditionalPresence",
+    "AppliesTo": {"ContainerPath": "$.Response.Result[].Status"},
+    "WhenPropertyEquals": {"PropertyPath": "StatusCode.Value", "Value": _OK},
+    "ForbiddenProperty": "StatusDetail",
+}
+
+
+def test_a_status_code_written_as_a_short_identifier_still_triggers_the_rule():
+    doc = {"Response": {
+        "ShortIdSetReference": ["urn:x:status"],
+        "Result": [{"Decision": "Permit", "Status": {
+            "StatusCode": {"Value": "{ok}"}, "StatusDetail": {"Content": [{}]}}}],
+    }}
+    doc["ShortIdSet"] = {"Id": "urn:x:status", "ShortId": [{"Name": "ok", "Value": _OK}]}
+    issues, *_ = evaluate(doc, {"Rule": [_FORBID_OK]})
+    assert [i.rule_id for i in issues if i.rule_id.endswith("forbidden-for-ok")] == [
+        "yacal:statusdetail-forbidden-for-ok"]
 
 
 # ---------------------------------------------------------------------------

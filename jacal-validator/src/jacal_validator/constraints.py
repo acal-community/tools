@@ -17,13 +17,14 @@ reaches, or to the node a rule is already examining.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
 
 from .base import Severity, ValidationIssue
-from .shortids import ShortIdSets, Unresolvable, identifier_values
+from .shortids import IDENTIFIER_PROPERTIES, SCOPE_KEYS, ShortIdSets, Unresolvable, identifier_values
 
 _yaml = YAML()
 _yaml.preserve_quotes = True
@@ -168,6 +169,86 @@ def _resolve_relative(node: Any, rel_path: str) -> list[tuple[str, Any]]:
 # Constraint checkers
 # ---------------------------------------------------------------------------
 
+_DEFAULT_DATATYPE = "urn:oasis:names:tc:acal:1.0:data-type:string"
+_PATH_STEP = re.compile(r"\.([^.\[]+)|\[(\d+)\]")
+_VERSION = re.compile(r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$")
+
+
+def _scope_refs_at(document: Any, path: str | None) -> list:
+    """The ShortIdSetReference of the nearest scope object enclosing *path*."""
+    refs: list = []
+    node, pending = document, False
+    for key, index in _PATH_STEP.findall((path or "").lstrip("$")):
+        if key:
+            node = node.get(key) if isinstance(node, dict) else None
+            pending = key in SCOPE_KEYS
+        else:
+            node = node[int(index)] if isinstance(node, list) and int(index) < len(node) else None
+        if pending and isinstance(node, dict):
+            refs = node.get("ShortIdSetReference") or []
+            pending = False
+    return refs
+
+
+def _version_key(value: Any) -> Any:
+    """ACAL Core 7.1.2.3.4: versions compare component by component; a missing component is 0."""
+    if isinstance(value, str) and _VERSION.match(value):
+        parts = [int(p) for p in value.split(".")]
+        while len(parts) > 1 and parts[-1] == 0:
+            parts.pop()
+        return ("version", tuple(parts))
+    return value
+
+
+class _Identifiers:
+    """Evaluates identifier values for comparison (ACAL Core 8.18), within one rule.
+
+    A name that cannot be evaluated because a referenced set is unavailable is compared as
+    written, and the rule is reported incomplete. A name that is simply undefined is
+    compared as written too; short-identifier-resolves reports it.
+    """
+
+    def __init__(self, document: Any, context: dict | None) -> None:
+        self.document = document
+        self.sets: ShortIdSets = (context or {}).get("shortids") or ShortIdSets()
+        self.undecidable: set[str] = set()
+
+    def at(self, value: Any, path: str | None) -> Any:
+        return self.with_refs(value, _scope_refs_at(self.document, path))
+
+    def with_refs(self, value: Any, refs: Any, *, unresolved: Any = "as-written") -> Any:
+        """Evaluate *value*. If it cannot be evaluated, return it as written, or return
+        *unresolved* when the caller passes one (a comparison that must not run on it)."""
+        if not isinstance(value, str):
+            return value
+        try:
+            return self.sets.scope(refs).evaluate(value)
+        except Unresolvable as exc:
+            if exc.kind == "missing-set":
+                self.undecidable.add(exc.name)
+            return value if unresolved == "as-written" else unresolved
+
+    def decided(self, value: Any, path: str | None) -> Any:
+        """The evaluated value, or None when it cannot be evaluated: an equality test against
+        a fixed or parent identifier is then skipped rather than reported as a mismatch."""
+        return self.with_refs(value, _scope_refs_at(self.document, path), unresolved=None)
+
+    def report(self, rule: dict, out: list[ValidationIssue]) -> None:
+        if not self.undecidable:
+            return
+        names = ", ".join(sorted(self.undecidable))
+        out.append(ValidationIssue(
+            severity=Severity.WARNING,
+            message=(
+                f"Constraint '{rule['Id']}' compares identifiers that use short identifiers "
+                f"({names}) from a referenced set that is not available; it was not fully "
+                "evaluated."
+            ),
+            rule_id=f"jacal-skip:{rule['Id']}",
+            spec_ref=_provenance(rule),
+        ))
+
+
 def _provenance(rule: dict) -> str | None:
     prov = rule.get("Provenance", {}) or {}
     parts = []
@@ -178,12 +259,29 @@ def _provenance(rule: dict) -> str | None:
     return " / ".join(parts) or None
 
 
-def _unique_by_property(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _unique_by_property(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
     keys = rule.get("KeyProperties", [])
     ignore_missing = bool(rule.get("IgnoreMissingKey", False))
     rule_id = rule["Id"]
     spec = _provenance(rule)
+
+    ids = _Identifiers(root, context)
+
+    def key_part(item: dict, key: str, item_path: str) -> Any:
+        # Compared as ACAL compares them: identifiers after evaluation, an absent DataType
+        # as its default, Versions by equivalence. An absent Issuer stays None, so it
+        # equals another absent Issuer and no present one.
+        value = item.get(key)
+        if key in IDENTIFIER_PROPERTIES:
+            if value is None and key == "DataType":
+                value = _DEFAULT_DATATYPE
+            return ids.at(value, item_path)
+        if key == "Version":
+            return _version_key(value)
+        return value
 
     for coll_str, coll in _scoped(root, applies_to, "CollectionPath"):
         if not isinstance(coll, list):
@@ -194,8 +292,8 @@ def _unique_by_property(root: Any, rule: dict, out: list[ValidationIssue]) -> No
                 continue
             if ignore_missing and not any(k in item for k in keys):
                 continue
-            key_val = tuple(item.get(k) for k in keys)
             item_path = f"{coll_str}[{idx}]"
+            key_val = tuple(key_part(item, k, item_path) for k in keys)
             if key_val in seen:
                 kv_str = ", ".join(f"{k}={item.get(k)!r}" for k in keys)
                 out.append(ValidationIssue(
@@ -207,9 +305,12 @@ def _unique_by_property(root: Any, rule: dict, out: list[ValidationIssue]) -> No
                 ))
             else:
                 seen[key_val] = item_path
+    ids.report(rule, out)
 
 
-def _unique_by_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _unique_by_value(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     """Values in a collection of primitive-typed values are unique by their own scalar value.
 
     Distinct from uniqueByProperty: the collection items *are* the keys, so there is
@@ -239,7 +340,9 @@ def _unique_by_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
                 seen[item] = item_path
 
 
-def _unique_by_concrete_subtype(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _unique_by_concrete_subtype(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
     rule_id = rule["Id"]
     spec = _provenance(rule)
@@ -271,7 +374,9 @@ def _unique_by_concrete_subtype(root: Any, rule: dict, out: list[ValidationIssue
                 seen[subtype] = idx
 
 
-def _non_empty_when_present(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _non_empty_when_present(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
     container_path = applies_to.get("ContainerPath", "")
     if_present = rule.get("IfPresentProperty")
@@ -297,7 +402,9 @@ def _non_empty_when_present(root: Any, rule: dict, out: list[ValidationIssue]) -
                 ))
 
 
-def _conditional_presence(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _conditional_presence(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
     container_path = applies_to.get("ContainerPath", "")
     when = rule.get("WhenPropertyEquals", {}) or {}
@@ -311,12 +418,13 @@ def _conditional_presence(root: Any, rule: dict, out: list[ValidationIssue]) -> 
 
     if not forbidden and not allowed_statusdetail_keys:
         return
+    ids = _Identifiers(root, context)
 
     for path_str, container in eval_path(root, container_path):
         if not isinstance(container, dict):
             continue
         cond = _resolve_relative(container, when_prop_path)
-        actual = cond[0][1] if cond else None
+        actual = ids.at(cond[0][1], path_str) if cond else None
         if actual == when_value and forbidden in container:
             out.append(ValidationIssue(
                 severity=Severity.ERROR,
@@ -369,24 +477,37 @@ def _conditional_presence(root: Any, rule: dict, out: list[ValidationIssue]) -> 
                 rule_id=f"jacal:{rule_id}",
                 spec_ref=spec,
             ))
+    ids.report(rule, out)
 
 
-def _merge_from_document(doc: Any, shared_vars: dict, policies: dict) -> None:
-    """Extract SharedVariableDefinition and Policy entries from *doc* into the index maps."""
+def _merge_from_document(doc: Any, shared_vars: dict, policies: dict, refs: dict) -> None:
+    """Extract SharedVariableDefinition and Policy entries from *doc* into the index maps.
+
+    *refs* records each definition's ShortIdSetReference, under ("sv", Id) or ("policy",
+    PolicyId): a parameter's DataType is evaluated in its own definition's scope.
+    """
     if not isinstance(doc, dict):
         return
+
+    def add_svd(svd: Any) -> None:
+        if isinstance(svd, dict) and "Id" in svd:
+            shared_vars[str(svd["Id"])] = list(svd.get("Parameter") or [])
+            refs[("sv", str(svd["Id"]))] = svd.get("ShortIdSetReference") or []
+
+    def add_policy(policy: Any) -> None:
+        if isinstance(policy, dict) and "PolicyId" in policy:
+            policies[str(policy["PolicyId"])] = list(policy.get("Parameter") or [])
+            refs[("policy", str(policy["PolicyId"]))] = policy.get("ShortIdSetReference") or []
+
     bundle = doc.get("Bundle")
     if isinstance(bundle, dict):
         for svd in bundle.get("SharedVariableDefinition") or []:
-            if isinstance(svd, dict) and "Id" in svd:
-                shared_vars[str(svd["Id"])] = list(svd.get("Parameter") or [])
+            add_svd(svd)
         for policy in bundle.get("Policy") or []:
-            if isinstance(policy, dict) and "PolicyId" in policy:
-                policies[str(policy["PolicyId"])] = list(policy.get("Parameter") or [])
-    # Standalone PolicyDocument form: {Policy: {...}}
-    policy = doc.get("Policy")
-    if isinstance(policy, dict) and "PolicyId" in policy:
-        policies[str(policy["PolicyId"])] = list(policy.get("Parameter") or [])
+            add_policy(policy)
+    # Standalone document forms: {Policy: {...}} and {SharedVariableDefinition: {...}}
+    add_policy(doc.get("Policy"))
+    add_svd(doc.get("SharedVariableDefinition"))
 
 
 def _build_resolution_index(document: Any, extra_docs: list[Any] | None = None) -> dict:
@@ -397,10 +518,11 @@ def _build_resolution_index(document: Any, extra_docs: list[Any] | None = None) 
     """
     shared_vars: dict[str, list] = {}
     policies: dict[str, list] = {}
-    _merge_from_document(document, shared_vars, policies)
+    refs: dict[tuple[str, str], list] = {}
+    _merge_from_document(document, shared_vars, policies, refs)
     for doc in (extra_docs or []):
-        _merge_from_document(doc, shared_vars, policies)
-    return {"shared_vars": shared_vars, "policies": policies}
+        _merge_from_document(doc, shared_vars, policies, refs)
+    return {"shared_vars": shared_vars, "policies": policies, "definition_refs": refs}
 
 
 def _check_argument_datatype_agreement(
@@ -410,6 +532,8 @@ def _check_argument_datatype_agreement(
     rule_id: str,
     spec: str | None,
     out: list[ValidationIssue],
+    ids: "_Identifiers | None" = None,
+    param_refs: Any = None,
 ) -> None:
     """Check that Value-typed arguments agree with the declared parameter DataTypes."""
     if not params:
@@ -453,7 +577,13 @@ def _check_argument_datatype_agreement(
         if param_datatype is None:
             continue
 
-        if str(arg_datatype) != str(param_datatype):
+        arg_eval, param_eval = arg_datatype, param_datatype
+        if ids is not None:
+            arg_eval = ids.decided(arg_datatype, f"{ref_path}.Argument[{idx}]")
+            param_eval = ids.with_refs(param_datatype, param_refs or [], unresolved=None)
+            if arg_eval is None or param_eval is None:
+                continue
+        if str(arg_eval) != str(param_eval):
             param_name = matched_param.get("Name", str(idx))
             out.append(ValidationIssue(
                 severity=Severity.ERROR,
@@ -474,6 +604,8 @@ def _property_agreement(
     rule_id = rule["Id"]
     spec = _provenance(rule)
     resolution = rule.get("Resolution", {}) or {}
+    ids = _Identifiers(root, context)
+    definition_refs = (context or {}).get("definition_refs", {})
 
     if resolution.get("RequiresReferencedSharedVariableLookup"):
         applies_to = rule.get("AppliesTo", {}) or {}
@@ -499,8 +631,10 @@ def _property_agreement(
                     ))
                 else:
                     _check_argument_datatype_agreement(
-                        ref, shared_var_index[ref_id], ref_path, rule_id, spec, out
+                        ref, shared_var_index[ref_id], ref_path, rule_id, spec, out,
+                        ids, definition_refs.get(("sv", ref_id)),
                     )
+        ids.report(rule, out)
         return
 
     if resolution.get("RequiresReferencedPolicyLookup"):
@@ -527,8 +661,10 @@ def _property_agreement(
                     ))
                 else:
                     _check_argument_datatype_agreement(
-                        ref, policy_index[ref_id], ref_path, rule_id, spec, out
+                        ref, policy_index[ref_id], ref_path, rule_id, spec, out,
+                        ids, definition_refs.get(("policy", ref_id)),
                     )
+        ids.report(rule, out)
         return
 
     applies_to = rule.get("AppliesTo", {}) or {}
@@ -557,6 +693,9 @@ def _property_agreement(
             parent_val = container.get(parent_prop)
             if parent_val is None:
                 continue
+            parent_eval = ids.decided(parent_val, path_str)
+            if parent_eval is None:
+                continue
 
             if child_coll:
                 children = container.get(child_coll, [])
@@ -566,7 +705,7 @@ def _property_agreement(
                     if not isinstance(child, dict):
                         continue
                     child_val = child.get(child_prop)
-                    if child_val is not None and child_val != parent_val:
+                    if child_val is not None and ids.decided(child_val, path_str) not in (None, parent_eval):
                         out.append(ValidationIssue(
                             severity=Severity.ERROR,
                             message=(
@@ -579,12 +718,11 @@ def _property_agreement(
                             spec_ref=spec,
                         ))
             elif child_expr:
-                matches = _resolve_relative(container, child_expr)
-                for child_path, child in matches:
+                for child_path, child in eval_relative(container, child_expr, path_str):
                     if not isinstance(child, dict):
                         continue
                     child_val = child.get(child_prop)
-                    if child_val is not None and child_val != parent_val:
+                    if child_val is not None and ids.decided(child_val, child_path) not in (None, parent_eval):
                         out.append(ValidationIssue(
                             severity=Severity.ERROR,
                             message=(
@@ -596,9 +734,12 @@ def _property_agreement(
                             rule_id=f"jacal:{rule_id}",
                             spec_ref=spec,
                         ))
+    ids.report(rule, out)
 
 
-def _reference_must_resolve(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _reference_must_resolve(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
@@ -629,7 +770,9 @@ def _reference_must_resolve(root: Any, rule: dict, out: list[ValidationIssue]) -
             ))
 
 
-def _unique_by_derived_set(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _unique_by_derived_set(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
@@ -666,7 +809,9 @@ def _unique_by_derived_set(root: Any, rule: dict, out: list[ValidationIssue]) ->
 _QUANTIFIED_WRAPPER_KEYS = ("ForAny", "ForAll", "Select", "Map")
 
 
-def _no_nested_expression_kind(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _no_nested_expression_kind(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
@@ -735,16 +880,10 @@ def _no_nested_expression_kind(root: Any, rule: dict, out: list[ValidationIssue]
                 walk(expr, path_str, params)
 
 
-def _is_short_identifier(value: Any) -> bool:
-    return isinstance(value, str) and value.startswith("{") and value.endswith("}")
-
-
-def _property_fixed_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
-    """A property that is present must identify the stated constant.
-
-    Values written as a short identifier ('{boolean}') are left alone: deciding what one
-    identifies needs short-identifier expansion, which this evaluator does not perform.
-    """
+def _property_fixed_value(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
+    """A property that is present must identify the stated constant (ACAL Core 8.18)."""
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
@@ -753,6 +892,7 @@ def _property_fixed_value(root: Any, rule: dict, out: list[ValidationIssue]) -> 
     expected = applies_to.get("ExpectedValue")
     if not (child_expr and child_prop and expected):
         raise ValueError("propertyFixedValue needs ChildExpressionPath, ChildProperty and ExpectedValue")
+    ids = _Identifiers(root, context)
 
     for loc in applies_to.get("ContainerLocations") or []:
         for path_str, container in eval_path(root, loc):
@@ -762,7 +902,10 @@ def _property_fixed_value(root: Any, rule: dict, out: list[ValidationIssue]) -> 
                 if not isinstance(child, dict):
                     continue
                 actual = child.get(child_prop)
-                if actual is None or _is_short_identifier(actual) or actual == expected:
+                if actual is None:
+                    continue
+                evaluated = ids.decided(actual, child_path)
+                if evaluated is None or evaluated == expected:
                     continue
                 out.append(ValidationIssue(
                     severity=Severity.ERROR,
@@ -774,9 +917,12 @@ def _property_fixed_value(root: Any, rule: dict, out: list[ValidationIssue]) -> 
                     rule_id=f"jacal:{rule_id}",
                     spec_ref=spec,
                 ))
+    ids.report(rule, out)
 
 
-def _graph_acyclic(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _graph_acyclic(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies = rule.get("AppliesTo", {}) or {}
@@ -842,7 +988,9 @@ def _graph_acyclic(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
                 ))
 
 
-def _graph_no_repeat(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+def _graph_no_repeat(
+    root: Any, rule: dict, out: list[ValidationIssue], context: dict | None = None
+) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies = rule.get("AppliesTo", {}) or {}
@@ -1424,10 +1572,7 @@ def evaluate(
             continue
         before = len(issues)
         try:
-            if kind == "propertyAgreement":
-                checker(document, rule, issues, context=context)
-            else:
-                checker(document, rule, issues)
+            checker(document, rule, issues, context=context)
         except Exception as exc:
             issues.append(ValidationIssue(
                 severity=Severity.WARNING,
