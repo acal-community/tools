@@ -1,0 +1,41 @@
+[
+  {
+    "by": "two-layer-validation-and-three-exit-codes",
+    "evidence": "Two (`sharedvariablereference-argument-datatype-agreement` and `policyreference-argument-datatype-agreement`) require cross-document reference lookup and are permanently skipped in single-file mode.",
+    "found_by": "capture",
+    "id": "q-0001",
+    "opened_at": "22a704d40690be0a02d0cf311ed045c85ef73404",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "constraint-coverage-always-surfaced",
+    "suspects": []
+  },
+  {
+    "by": "catalog-findings-take-precedence-over-supplementary-backups",
+    "evidence": "The catalog paths `$.Policy.CombinerInput[].PolicyReference` and `$.Bundle.PolicyReference` do NOT cover `PolicyReference` inside `$.Bundle.Policy[i].CombinerInput[j].PolicyReference`.",
+    "found_by": "capture",
+    "id": "q-0002",
+    "opened_at": "22a704d40690be0a02d0cf311ed045c85ef73404",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "yacal-policy-reference-catalog-paths-do-not-cover-bundle-nested",
+    "suspects": []
+  },
+  {
+    "by": "catalog-findings-take-precedence-over-supplementary-backups",
+    "evidence": "(2) `shortidset-shortid-name-unique` has path `$.ShortIdSet[].ShortId` matching no real document form.",
+    "found_by": "capture",
+    "id": "q-0003",
+    "opened_at": "22a704d40690be0a02d0cf311ed045c85ef73404",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "yacal-catalog-gaps-must-be-patched-locally",
+    "suspects": []
+  }
+]

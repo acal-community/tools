@@ -4,6 +4,35 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## two-layer-validation-and-three-exit-codes (December 6, 2026)
+
+The validators run in two layers, JSON Schema structural validation first and the
+constraint catalog second, the catalog only on a structurally valid document. They exit
+with one of three codes:
+
+- **0**: valid, and every constraint was evaluated.
+- **1**: invalid, with one or more errors.
+- **2**: incomplete, because at least one constraint was not evaluated. A tool error
+  (unreadable file, missing schemas) also exits 2.
+
+A constraint counts as not evaluated, and the run as incomplete, when:
+
+- it needs a cross-document reference that `--include` did not supply;
+- its catalog rule kind is one the evaluator does not implement;
+- evaluating it raised.
+
+Each case also emits a warning naming the rule, so the outcome line never claims more
+coverage than the run had.
+
+**WHY**: Constraint evaluation is expensive and meaningless on a structurally broken
+document, so the catalog may assume a well-formed one. The third exit code exists so that
+a gap is never reported as a pass. It used to cover only unresolved cross-document
+references. That left two silent holes: an unrecognised rule kind was dropped without a
+trace, and a rule that raised was still counted as evaluated. Against the CSD-02 catalog
+together they produced "42/42 constraints evaluated" while seven rules had crashed and a
+new kind had vanished. An unrecognised kind is exactly how an upstream catalog change
+first reaches the validators, so it has to be loud.
+
 ## acal-explain-reads-every-source-language (July 2026)
 
 `acal-explain` accepts every format `acal-core` can read, converts non-native input in
@@ -686,15 +715,14 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 
 **WHY**: XML validation requires a fundamentally different library stack (lxml, XPath, etc.) that bloats the tool for JSON/YAML users. Separate tools stay lightweight, can evolve independently, and let a Java-focused team handle XACML v4 validation separately. The constraint catalog (`acal-core-yaml-v1.0-constraints.yaml`) is shared — path evaluation works over parsed Python dicts regardless of source format.
 
-## two-layer-two-exit-code-design (prior session)
 
-The validator uses a two-layer architecture (JSON Schema structural pass → constraint catalog pass) with three exit codes (0=valid+complete, 1=fail, 2=incomplete).
+# Index of the other entries in force
 
-**WHY**: Constraint evaluation is expensive and meaningless on structurally broken documents. Separating layers allows constraints to assume a well-formed document and focus only on semantic rules. The third exit code (incomplete) models the case where a cross-document reference can't be resolved without `--include`; silently passing would hide real gaps.
-
+- [A supplementary check that backs up a catalog rule yields to the catalog's own finding](records/decisions/catalog-findings-take-precedence-over-supplementary-backups.md)
 
 # No longer in force
 
 Superseded or retired: history and what did not work, never current rules.
 
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
+- two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)

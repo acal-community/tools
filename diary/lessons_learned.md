@@ -643,3 +643,9 @@ Without local normalization, entire rule families appear "covered" in theory but
 3. `ArgumentTypeTree.oneOf[1].required` is a scalar string — promote to `[string]`
 
 **Why:** These bugs exist in the upstream spec repo. The `referencing` library raises `AttributeError: 'NoneType' object has no attribute 'values'` (or similar) when it encounters them during schema resolution. The fix lives in `_patch_schema()` in `validator.py`. These have been filed upstream; remove the patches when the spec repo fixes them.
+
+
+# Index of the other entries in force
+
+- [A rule-driven checker must report rules it skipped or crashed on, never count them as run](records/lessons/an-unevaluated-rule-must-never-count-as-evaluated.md)
+- [ACAL_SPEC_DIR steers the test suites, not the validator CLIs](records/lessons/validator-cli-does-not-read-acal-spec-dir.md)
