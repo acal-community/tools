@@ -186,6 +186,9 @@ def _load_include_docs(paths: list[Path]) -> list[Any]:
     return docs
 
 
+_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
 def _lint_json_features(content: str) -> list[ValidationIssue]:
     """Check for JSON conformance issues invisible to the JSON parser."""
     issues: list[ValidationIssue] = []
@@ -206,8 +209,12 @@ def _lint_json_features(content: str) -> list[ValidationIssue]:
     except json.JSONDecodeError:
         pass  # reported separately
 
+    # Comments and trailing commas can only occur outside string literals, so blank every
+    # string first: a URL such as "https://..." or a value such as "a,}" is not a defect.
+    outside_strings = _JSON_STRING.sub('""', content)
+
     # Line or block comments (non-standard JSON extension)
-    if re.search(r'(?://[^\n]*|/\*.*?\*/)', content, re.DOTALL):
+    if re.search(r'(?://[^\n]*|/\*.*?\*/)', outside_strings, re.DOTALL):
         issues.append(ValidationIssue(
             severity=Severity.ERROR,
             message="JSON comments (// or /* */) are not allowed in JACAL documents.",
@@ -217,7 +224,7 @@ def _lint_json_features(content: str) -> list[ValidationIssue]:
         ))
 
     # Trailing commas before ] or } (non-standard JSON extension)
-    if re.search(r',\s*[}\]]', content):
+    if re.search(r',\s*[}\]]', outside_strings):
         issues.append(ValidationIssue(
             severity=Severity.ERROR,
             message="Trailing commas are not allowed in JACAL documents.",

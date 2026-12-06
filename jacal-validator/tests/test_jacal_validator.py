@@ -54,6 +54,14 @@ class TestLintJsonFeatures:
     def test_detects_duplicate_key(self) -> None:
         assert "json:duplicate-key" in self._lint('{"a": 1, "a": 2}')
 
+    def test_comment_and_comma_characters_inside_strings_are_not_flagged(self) -> None:
+        # A URL contains "//", and a string may legitimately end in ",}" or ",]".
+        assert self._lint('{"XPathVersion": "https://www.w3.org/TR/xpath-31/", "a": "x,}", "b": ["/*,]"]}') == []
+
+    def test_an_escaped_quote_does_not_end_the_string(self) -> None:
+        assert self._lint('{"a": "say \\"hi\\" // not a comment"}') == []
+        assert "json:comment" in self._lint('{"a": "\\"" // a real comment\n}')
+
     def test_multiple_issues_all_reported(self) -> None:
         # Comment and trailing comma are both detected via regex (independent of parse).
         ids = self._lint('// comment\n{"a": [1,]}')
