@@ -33,6 +33,42 @@ together they produced "42/42 constraints evaluated" while seven rules had crash
 new kind had vanished. An unrecognised kind is exactly how an upstream catalog change
 first reaches the validators, so it has to be loud.
 
+## validator-supplements-enforce-typing-and-resolve-short-identifiers (December 6, 2026)
+
+Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
+and uniqueness ones. A rule belonging to the ACAL model is implemented identically in every
+serialization's validator. The tools share no library by design, so this is duplicated
+deliberately.
+
+**The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
+as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
+references. Each name must belong to a set referenced by the *nearest* containing Policy,
+SharedVariableDefinition, Request or Response, followed through the sets' own references. There
+is no inheritance, so a nested Policy declares its own references. Sets come from the document
+itself, from `--include` documents, and from the predefined sets shipped with the spec. The
+predefined sets apply only where a document references them.
+
+- A name in none of the available referenced sets is an error (`short-identifier-resolves`).
+- A name that may come from a referenced set this run does not have makes the result incomplete.
+  The warning names the predefined file that failed to load, or suggests `--include`.
+- A name defined differently in two referenced sets is an error, not a guess.
+
+The identifier-typed properties are listed in `shortids.py`, and a test derives them from the core
+and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
+excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
+
+Bag versus single value is enforced by `no-bag-in-single-value-function`. Its scope is an
+**allow-list** of function families verified to take single values, so anything unrecognised is
+left alone and false positives stay at zero. It does not yet use the resolver: it reads a short
+identifier as the core name, and it does not resolve a `VariableReference` to its definition.
+
+**Why:** The upstream catalog does not type-check function arguments, so a document that passes
+every catalog rule can still be unevaluatable; that is why typing checks exist. Short identifiers
+used to be left unresolved because nothing needed them. CSD-02 then made comparisons depend on
+expanded identifiers, and the owner chose strict conformance: the core set is optional, so it is
+never implied. Resolving names is also what turned up converter output, from the Cedar and ALFA
+readers, that had never been conforming.
+
 ## acal-explain-reads-every-source-language (July 2026)
 
 `acal-explain` accepts every format `acal-core` can read, converts non-native input in
@@ -497,25 +533,6 @@ error message. Raising on the *unimplemented* (not merely the invalid) is the de
 a user who hits it files a bug; a user who does not hit it gets a policy that means something
 other than what they wrote. (→ find-based-readers-drop-what-they-do-not-ask-for)
 
-## validator-supplements-cover-typing-not-just-structure (July 2026)
-
-Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
-and uniqueness ones, and a rule belonging to the ACAL model is implemented identically in every
-serialization's validator.
-
-**Why:** The upstream catalog does not type-check function arguments at all, so a document that
-passes every catalog rule can still be unevaluatable. Cardinality — bag versus single value — is the
-first such rule implemented (`no-bag-in-single-value-function`), and it lives in both
-`yacal-validator` and `jacal-validator` with identical wording because it constrains the model, not
-a serialization of it. The tools share no library by design, so this is duplicated deliberately.
-
-Scope is an **allow-list** of function families verified to take single values, not a deny-list of
-known bag consumers. The validators resolve no ShortIdSets, so a function may appear as a short
-identifier whose meaning is not knowable; an allow-list leaves anything unrecognised alone instead
-of guessing, which keeps false positives at zero. Remaining limits are documented in the check's
-docstring rather than left silent: `VariableReference` is not resolved to its definition, and a
-short identifier is read as the core name.
-
 ## xacml-writer-is-not-blocked (July 2026)
 
 An XACML 4.0 writer is not blocked by Saxon EE licensing, and is not part of the hard
@@ -724,5 +741,6 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 
 Superseded or retired: history and what did not work, never current rules.
 
+- validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)

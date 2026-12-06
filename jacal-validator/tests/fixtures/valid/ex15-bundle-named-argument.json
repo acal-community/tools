@@ -2,6 +2,7 @@
   "Bundle": {
     "SharedVariableDefinition": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "Id": "urn:example:shared:role-check",
         "Version": "1.0",
         "Parameter": [
@@ -16,7 +17,7 @@
               {
                 "AttributeDesignator": {
                   "Category": "{access-subject}",
-                  "AttributeId": "{role}",
+                  "AttributeId": "urn:example:jacal:attribute:role",
                   "DataType": "{string}",
                   "MustBePresent": false
                 }
@@ -28,6 +29,7 @@
     ],
     "Policy": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:named-arg",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",
@@ -52,7 +54,7 @@
                         "Expression": {
                           "AttributeDesignator": {
                             "Category": "{access-subject}",
-                            "AttributeId": "{role}",
+                            "AttributeId": "urn:example:jacal:attribute:role",
                             "DataType": "{string}",
                             "MustBePresent": false
                           }

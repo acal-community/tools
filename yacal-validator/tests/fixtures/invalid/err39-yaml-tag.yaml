@@ -2,4 +2,5 @@
 Policy:
   PolicyId: "urn:example:yacal:policy:tagged"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"

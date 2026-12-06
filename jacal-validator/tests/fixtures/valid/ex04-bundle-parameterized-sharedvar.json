@@ -2,6 +2,7 @@
   "Bundle": {
     "SharedVariableDefinition": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "Id": "urn:example:shared:business-hours-tz",
         "Version": "1.0",
         "Parameter": [
@@ -17,7 +18,7 @@
                   "Argument": [
                     {
                       "Apply": {
-                        "FunctionId": "{time-hour-from-time}",
+                        "FunctionId": "urn:example:jacal:function:hour-from-time",
                         "Argument": [
                           {
                             "Apply": {
@@ -47,7 +48,7 @@
                   "Argument": [
                     {
                       "Apply": {
-                        "FunctionId": "{time-hour-from-time}",
+                        "FunctionId": "urn:example:jacal:function:hour-from-time",
                         "Argument": [
                           {
                             "Apply": {
@@ -78,6 +79,7 @@
     ],
     "Policy": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:office-access-tz",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",

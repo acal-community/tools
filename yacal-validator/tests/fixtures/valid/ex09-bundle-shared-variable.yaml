@@ -8,6 +8,7 @@ Bundle:
   SharedVariableDefinition:
     - Id: "urn:example:shared:is-business-hours"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       Description: True when current time is between 09:00 and 17:00.
       Expression:
         Apply:
@@ -17,7 +18,7 @@ Bundle:
                 FunctionId: "{integer-greater-than-or-equal}"
                 Argument:
                   - Apply:
-                      FunctionId: "{time-hour-from-time}"
+                      FunctionId: "urn:example:yacal:function:hour-from-time"
                       Argument:
                         - Apply:
                             FunctionId: "{time-one-and-only}"
@@ -31,7 +32,7 @@ Bundle:
                 FunctionId: "{integer-less-than}"
                 Argument:
                   - Apply:
-                      FunctionId: "{time-hour-from-time}"
+                      FunctionId: "urn:example:yacal:function:hour-from-time"
                       Argument:
                         - Apply:
                             FunctionId: "{time-one-and-only}"

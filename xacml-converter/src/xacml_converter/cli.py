@@ -50,7 +50,7 @@ def _validate(yacal: dict, output_path: str | None = None) -> None:
     """Validate the converted YACAL dict using yacal-validator's internal API."""
     try:
         from yacal_validator.validator import validate as yv_validate  # type: ignore[import-not-found]
-        from yacal_validator.schemas import SCHEMA_FILES, SchemaStore  # type: ignore[import-not-found]
+        from yacal_validator.schemas import SCHEMA_FILES, SchemaStore, resolve_predefined_sets  # type: ignore[import-not-found]
         from yacal_validator.config import load as load_config  # type: ignore[import-not-found]
         from yacal_validator.output import human as yv_human  # type: ignore[import-not-found]
     except ImportError:
@@ -80,6 +80,7 @@ def _validate(yacal: dict, output_path: str | None = None) -> None:
     try:
         cfg = load_config()
         store = SchemaStore(source=cfg.schemas.source, branch=cfg.schemas.branch)
+        resolve_predefined_sets(store)
         try:
             result = yv_validate(
                 validate_path,

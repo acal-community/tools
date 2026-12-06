@@ -4,6 +4,7 @@
 Policy:
   PolicyId: "urn:example:yacal:policy:duplicate-policy-notices"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   NoticeExpression:
     - Id: "urn:example:yacal:notice:audit"

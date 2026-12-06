@@ -2,12 +2,14 @@
   "Bundle": {
     "Policy": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:duplicate",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",
         "CombinerInput": [{"Rule": {"Id": "r1", "Effect": "Permit"}}]
       },
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:duplicate",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",

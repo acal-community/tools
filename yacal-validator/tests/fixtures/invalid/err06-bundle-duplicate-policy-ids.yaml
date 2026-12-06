@@ -6,6 +6,7 @@ Bundle:
   Policy:
     - PolicyId: "urn:example:policy:access-control"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       CombiningAlgId: "{deny-unless-permit}"
       CombinerInput:
         - Rule:
@@ -18,9 +19,10 @@ Bundle:
                   - Value: reader
                   - AttributeDesignator:
                       Category: "{access-subject}"
-                      AttributeId: "{role}"
+                      AttributeId: "urn:example:yacal:attribute:role"
     - PolicyId: "urn:example:policy:access-control"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       CombiningAlgId: "{deny-unless-permit}"
       CombinerInput:
         - Rule:
@@ -33,4 +35,4 @@ Bundle:
                   - Value: writer
                   - AttributeDesignator:
                       Category: "{access-subject}"
-                      AttributeId: "{role}"
+                      AttributeId: "urn:example:yacal:attribute:role"

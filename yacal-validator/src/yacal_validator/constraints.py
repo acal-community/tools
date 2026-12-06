@@ -20,6 +20,7 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from .base import Severity, ValidationIssue
+from .shortids import ShortIdSets, Unresolvable, identifier_values
 
 _yaml = YAML()
 _yaml.preserve_quotes = True
@@ -957,7 +958,7 @@ def _collect_expression_reference_ids(
     return refs
 
 
-def _check_rule_id_unique_within_policy(document: Any, out: list[ValidationIssue]) -> None:
+def _check_rule_id_unique_within_policy(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     # Catalog gap: no constraint covers Rule.Id uniqueness within Policy.CombinerInput.
     # Rule IDs must be unique within each policy (they are used as identifiers in evaluation).
     spec = "YACAL §5.3.2 / ACAL §7.6"
@@ -993,7 +994,7 @@ def _check_rule_id_unique_within_policy(document: Any, out: list[ValidationIssue
                 seen[rule_id_val] = item_path
 
 
-def _check_shortid_name_unique(document: Any, out: list[ValidationIssue]) -> None:
+def _check_shortid_name_unique(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     # Before CSD-02 the catalog's shortidset-shortid-name-unique path ($.ShortIdSet[].ShortId)
     # matched no real document form, and there was no rule for a Bundle's sets. This check
     # enforces the requirement directly; where the catalog rule reaches the same ShortId,
@@ -1062,7 +1063,7 @@ def _walk_policies(document: Any) -> list[tuple[str, dict, list[str]]]:
     return results
 
 
-def _check_policy_variable_scope(document: Any, out: list[ValidationIssue]) -> None:
+def _check_policy_variable_scope(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     spec = "YACAL §5.12.2 / ACAL §7.13"
     for policy_path, policy, ancestor_ids in _walk_policies(document):
         seen_local: dict[str, str] = {}
@@ -1100,7 +1101,7 @@ def _check_policy_variable_scope(document: Any, out: list[ValidationIssue]) -> N
                 seen_local[var_id_str] = item_path
 
 
-def _check_rule_variable_scope(document: Any, out: list[ValidationIssue]) -> None:
+def _check_rule_variable_scope(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     spec = "YACAL §5.12.2 / ACAL §7.13"
     for policy_path, policy, ancestor_ids in _walk_policies(document):
         policy_local_ids = {
@@ -1152,7 +1153,7 @@ def _check_rule_variable_scope(document: Any, out: list[ValidationIssue]) -> Non
                     seen_local[var_id_str] = item_path
 
 
-def _check_shortidset_reference_graph(document: Any, out: list[ValidationIssue]) -> None:
+def _check_shortidset_reference_graph(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     spec = "YACAL §5.11.1 / ACAL §7.2"
     nodes: dict[str, tuple[str, dict]] = {}
     for sid_path, shortidset in _find_all(document, "ShortIdSet"):
@@ -1289,7 +1290,7 @@ def _is_bag_valued_expression(node: Any) -> bool:
     return False
 
 
-def _check_no_bag_in_single_value_function(document: Any, out: list[ValidationIssue]) -> None:
+def _check_no_bag_in_single_value_function(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     """Catalog gap: nothing checks that a function's arguments have the right cardinality.
 
     An attribute designator yields a *bag*; the comparison, arithmetic and logical
@@ -1332,7 +1333,56 @@ def _check_no_bag_in_single_value_function(document: Any, out: list[ValidationIs
             ))
 
 
+def _check_short_identifiers_resolve(
+    document: Any, out: list[ValidationIssue], context: dict | None = None
+) -> None:
+    """Every short identifier name must belong to a set its containing object references.
+
+    ACAL Core 7.1.2.3.8: a short identifier name "MUST be the name of a member of a short
+    identifier set referenced by the containing policy, shared variable definition,
+    request or response". An unknown name is an error. A name that might be defined in a
+    referenced set this run does not have makes the result incomplete, once per set.
+    """
+    spec = "ACAL §7.1.2.3.8 / §8.3"
+    sets: ShortIdSets = (context or {}).get("shortids") or ShortIdSets()
+    predefined: dict[str, str] = (context or {}).get("predefined_set_files") or {}
+    reported_missing: set[str] = set()
+    for path, value, refs in identifier_values(document):
+        try:
+            sets.scope(refs).evaluate(value)
+        except Unresolvable as exc:
+            if exc.kind == "unknown-name":
+                out.append(ValidationIssue(
+                    severity=Severity.ERROR,
+                    message=f"{exc} (at {path})",
+                    path=path,
+                    rule_id="yacal:short-identifier-resolves",
+                    spec_ref=spec,
+                ))
+                continue
+            for set_id in sorted(sets.scope(refs).missing_sets - reported_missing):
+                reported_missing.add(set_id)
+                if set_id in predefined:
+                    hint = (
+                        f"the predefined set file {predefined[set_id]} could not be loaded "
+                        "from the schema source"
+                    )
+                else:
+                    hint = "use --include to provide the document that defines it"
+                out.append(ValidationIssue(
+                    severity=Severity.WARNING,
+                    message=(
+                        f"Short identifier set {set_id!r} is referenced but not available, so "
+                        f"short identifiers that may come from it were not checked: {hint}."
+                    ),
+                    path=path,
+                    rule_id="yacal-skip:short-identifier-resolves",
+                    spec_ref=spec,
+                ))
+
+
 _SUPPLEMENTARY_CHECKS = [
+    _check_short_identifiers_resolve,
     _check_no_bag_in_single_value_function,
     _check_rule_id_unique_within_policy,
     _check_shortid_name_unique,
@@ -1353,7 +1403,11 @@ def _norm_path(path: str | None) -> str:
 
 
 def evaluate(
-    document: Any, catalog: dict, extra_docs: list[Any] | None = None
+    document: Any,
+    catalog: dict,
+    extra_docs: list[Any] | None = None,
+    shortid_sets: ShortIdSets | None = None,
+    predefined_set_files: dict[str, str] | None = None,
 ) -> tuple[list[ValidationIssue], int, int, int]:
     """Run every rule in *catalog* against *document*, plus supplementary checks.
 
@@ -1370,6 +1424,13 @@ def evaluate(
     skipped = 0
 
     context = _build_resolution_index(document, extra_docs)
+    if shortid_sets is None:
+        shortid_sets = ShortIdSets()
+        shortid_sets.add_document(document)
+        for doc in extra_docs or []:
+            shortid_sets.add_document(doc)
+    context["shortids"] = shortid_sets
+    context["predefined_set_files"] = predefined_set_files or {}
 
     for rule in catalog.get("Rule", []) or []:
         kind = rule.get("Kind")
@@ -1416,7 +1477,7 @@ def evaluate(
         total += 1
         try:
             found: list[ValidationIssue] = []
-            check(document, found)
+            check(document, found, context)
             for issue in found:
                 bare = _bare_rule_id(issue.rule_id)
                 # These checks back up catalog rules whose paths once reached nothing. Where
@@ -1426,6 +1487,9 @@ def evaluate(
                 if provenance.get(bare):
                     issue.spec_ref = provenance[bare]
                 issues.append(issue)
+            if any((i.rule_id or "").startswith("yacal-skip:") for i in found):
+                skipped += 1
+                continue
         except Exception as exc:
             issues.append(ValidationIssue(
                 severity=Severity.WARNING,

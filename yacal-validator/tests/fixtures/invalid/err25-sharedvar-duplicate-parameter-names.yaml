@@ -2,6 +2,7 @@ Bundle:
   SharedVariableDefinition:
     - Id: "urn:example:yacal:shared:duplicate-parameters"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       Parameter:
         - Name: timezone
           DataType: "{string}"

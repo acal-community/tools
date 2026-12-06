@@ -10,7 +10,7 @@ from . import __version__
 from .config import load as load_config
 from .output import as_json, human
 from .proposals import ProposalError
-from .schemas import SCHEMA_FILES, SchemaStore
+from .schemas import SCHEMA_FILES, SchemaStore, resolve_predefined_sets
 from .validator import validate
 
 
@@ -92,6 +92,7 @@ def main(
         branch=cfg.schemas.branch,
         refresh=refresh_schemas,
     )
+    resolve_predefined_sets(store)
 
     try:
         result = validate(

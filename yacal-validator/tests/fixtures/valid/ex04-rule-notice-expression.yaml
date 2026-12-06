@@ -4,6 +4,7 @@
 Policy:
   PolicyId: "urn:example:guide:ex04"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:
@@ -21,7 +22,7 @@ Policy:
                     - Value: physician
                     - AttributeDesignator:
                         Category: "{access-subject}"
-                        AttributeId: "{role}"
+                        AttributeId: "urn:example:yacal:attribute:role"
               - Apply:
                   FunctionId: "{string-is-in}"
                   Argument:
@@ -38,7 +39,7 @@ Policy:
                 Expression:
                   AttributeDesignator:
                     Category: "{resource}"
-                    AttributeId: "{patient-email}"
+                    AttributeId: "urn:example:yacal:attribute:patient-email"
                     MustBePresent: true
               - AttributeId: "urn:example:notice:message"
                 Expression:

@@ -1,4 +1,5 @@
 Response:
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   Result:
     - Decision: Permit
       ResultEntity:

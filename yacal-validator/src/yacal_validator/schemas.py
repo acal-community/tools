@@ -19,7 +19,22 @@ SCHEMA_FILES: dict[str, str] = {
     "core_constraints": "acal-core-yaml-v1.0-constraints.yaml",
     "xpath_structure": "acal-xpath-yaml-v1.0-structure.schema.yaml",
     "jsonpath_structure": "acal-jsonpath-yaml-v1.0-structure.schema.yaml",
+    "core_identifiers": "acal-core-yaml-v1.0-identifiers.yaml",
+    "xpath_identifiers": "acal-xpath-yaml-v1.0-identifiers.yaml",
 }
+
+# The predefined short identifier sets the specification ships, by the set Id each file
+# declares. They apply only to documents that reference them.
+PREDEFINED_SHORT_ID_SETS: dict[str, str] = {
+    "urn:oasis:names:tc:acal:1.0:core:identifiers": SCHEMA_FILES["core_identifiers"],
+    "urn:oasis:names:tc:acal:1.0:xpath:identifiers": SCHEMA_FILES["xpath_identifiers"],
+}
+
+
+def resolve_predefined_sets(store: "SchemaStore") -> None:
+    """Fetch the predefined set files beside the constraint catalog, where validate() looks."""
+    for filename in PREDEFINED_SHORT_ID_SETS.values():
+        store.try_resolve(filename)
 
 
 class SchemaStore:

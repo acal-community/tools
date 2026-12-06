@@ -2,6 +2,7 @@
 Policy:
   PolicyId: "urn:example:policy:website-content-access"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   Description: >-
     Permit view access to website pages by content tier and account type.
   CombiningAlgId: "{deny-unless-permit}"
@@ -28,7 +29,7 @@ Policy:
                     - Value: public
                     - AttributeDesignator:
                         Category: "{resource}"
-                        AttributeId: "{content-tier}"
+                        AttributeId: "urn:example:yacal:attribute:content-tier"
                         MustBePresent: true
     - Rule:
         Id: PermitRegisteredContentView
@@ -52,7 +53,7 @@ Policy:
                     - Value: registered
                     - AttributeDesignator:
                         Category: "{resource}"
-                        AttributeId: "{content-tier}"
+                        AttributeId: "urn:example:yacal:attribute:content-tier"
                         MustBePresent: true
               - Apply:
                   FunctionId: "{or}"
@@ -63,7 +64,7 @@ Policy:
                           - Value: registered
                           - AttributeDesignator:
                               Category: "{access-subject}"
-                              AttributeId: "{account-type}"
+                              AttributeId: "urn:example:yacal:attribute:account-type"
                               MustBePresent: true
                     - Apply:
                         FunctionId: "{string-is-in}"
@@ -71,7 +72,7 @@ Policy:
                           - Value: premium
                           - AttributeDesignator:
                               Category: "{access-subject}"
-                              AttributeId: "{account-type}"
+                              AttributeId: "urn:example:yacal:attribute:account-type"
                               MustBePresent: true
     - Rule:
         Id: PermitPremiumContentView
@@ -95,7 +96,7 @@ Policy:
                     - Value: premium
                     - AttributeDesignator:
                         Category: "{resource}"
-                        AttributeId: "{content-tier}"
+                        AttributeId: "urn:example:yacal:attribute:content-tier"
                         MustBePresent: true
               - Apply:
                   FunctionId: "{string-is-in}"
@@ -103,5 +104,5 @@ Policy:
                     - Value: premium
                     - AttributeDesignator:
                         Category: "{access-subject}"
-                        AttributeId: "{account-type}"
+                        AttributeId: "urn:example:yacal:attribute:account-type"
                         MustBePresent: true

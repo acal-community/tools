@@ -3,6 +3,7 @@
 Policy:
   PolicyId: "urn:example:yacal:policy:quantified-iterant"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:
@@ -14,7 +15,7 @@ Policy:
             Domain:
               AttributeDesignator:
                 Category: "{access-subject}"
-                AttributeId: "{role}"
+                AttributeId: "urn:example:yacal:attribute:role"
                 MustBePresent: true
             Iterant:
               Value:

@@ -18,6 +18,7 @@
     ],
     "Policy": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:p1",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",

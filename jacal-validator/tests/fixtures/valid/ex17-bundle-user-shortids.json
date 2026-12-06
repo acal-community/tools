@@ -3,6 +3,7 @@
     "ShortIdSet": [
       {
         "Id": "urn:example:ids:base",
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "ShortId": [
           {"Name": "my-string-type", "Value": "urn:example:data-type:my-string"},
           {"Name": "my-function", "Value": "urn:example:functions:my-fn"}

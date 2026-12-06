@@ -1,11 +1,13 @@
 {
   "Policy": {
+    "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
     "PolicyId": "urn:example:policy:outer",
     "Version": "1.0",
     "CombiningAlgId": "{deny-unless-permit}",
     "CombinerInput": [
       {
         "Policy": {
+          "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
           "PolicyId": "urn:example:policy:inner",
           "Version": "1.0",
           "CombiningAlgId": "{deny-unless-permit}",

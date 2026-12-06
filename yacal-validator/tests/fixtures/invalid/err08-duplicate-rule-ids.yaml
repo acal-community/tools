@@ -5,6 +5,7 @@
 Policy:
   PolicyId: "urn:example:policy:duplicate-rules"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:
@@ -17,7 +18,7 @@ Policy:
               - Value: reader
               - AttributeDesignator:
                   Category: "{access-subject}"
-                  AttributeId: "{role}"
+                  AttributeId: "urn:example:yacal:attribute:role"
     - Rule:
         Id: permit-readers
         Effect: Permit
@@ -28,4 +29,4 @@ Policy:
               - Value: writer
               - AttributeDesignator:
                   Category: "{access-subject}"
-                  AttributeId: "{role}"
+                  AttributeId: "urn:example:yacal:attribute:role"

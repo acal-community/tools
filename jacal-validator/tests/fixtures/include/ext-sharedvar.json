@@ -2,6 +2,7 @@
   "Bundle": {
     "SharedVariableDefinition": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "Id": "urn:example:shared:defined-elsewhere",
         "Version": "1.0",
         "Parameter": [
@@ -14,6 +15,7 @@
     ],
     "Policy": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "PolicyId": "urn:example:policy:ext-bundle",
         "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",

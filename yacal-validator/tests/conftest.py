@@ -32,5 +32,7 @@ def spec_dir() -> Path:
 @pytest.fixture(scope="session")
 def store():
     _require_spec_dir()
-    from yacal_validator.schemas import SchemaStore
-    return SchemaStore(source=str(SPEC_DIR))
+    from yacal_validator.schemas import SchemaStore, resolve_predefined_sets
+    store = SchemaStore(source=str(SPEC_DIR))
+    resolve_predefined_sets(store)
+    return store

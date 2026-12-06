@@ -8,6 +8,7 @@
     ],
     "SharedVariableDefinition": [
       {
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
         "Id": "urn:example:shared:is-business-hours",
         "Version": "1.0",
         "Description": "True when current time is between 09:00 and 17:00.",
@@ -21,7 +22,7 @@
                   "Argument": [
                     {
                       "Apply": {
-                        "FunctionId": "{time-hour-from-time}",
+                        "FunctionId": "urn:example:jacal:function:hour-from-time",
                         "Argument": [
                           {
                             "Apply": {
@@ -51,7 +52,7 @@
                   "Argument": [
                     {
                       "Apply": {
-                        "FunctionId": "{time-hour-from-time}",
+                        "FunctionId": "urn:example:jacal:function:hour-from-time",
                         "Argument": [
                           {
                             "Apply": {

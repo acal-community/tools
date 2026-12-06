@@ -19,6 +19,8 @@ from referencing import Registry, Resource
 
 from .base import Severity, ValidationIssue, ValidationResult
 from .constraints import evaluate as eval_constraints, load_catalog
+from .schemas import PREDEFINED_SHORT_ID_SETS
+from .shortids import ShortIdSets
 from .proposals import (
     apply as apply_proposal,
     apply_constraints as apply_proposal_constraints,
@@ -108,7 +110,12 @@ def validate(
         for name in result.proposals:
             apply_proposal_constraints(catalog, load_proposal_constraints(name))
         extra_docs = _load_include_docs(include_paths) if include_paths else []
-        issues, total, evaluated, skipped = eval_constraints(document, catalog, extra_docs)
+        shortid_sets = _short_id_sets(core_constraints_path, document, extra_docs)
+        issues, total, evaluated, skipped = eval_constraints(
+            document, catalog, extra_docs,
+            shortid_sets=shortid_sets,
+            predefined_set_files=dict(PREDEFINED_SHORT_ID_SETS),
+        )
         result.constraints_total = total
         result.constraints_evaluated = evaluated
         result.constraints_skipped = skipped
@@ -140,6 +147,30 @@ class _DuplicateKeyError(ValueError):
     def __init__(self, keys: list[str]) -> None:
         self.keys = keys
         super().__init__(f"Duplicate JSON object key(s): {keys}")
+
+
+def _load_set_file(path: Path) -> Any:
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _short_id_sets(catalog_path: Path, document: Any, extra_docs: list[Any]) -> ShortIdSets:
+    """The short identifier sets available to this document.
+
+    The predefined sets are read from beside the constraint catalog: SchemaStore keeps
+    every file it resolves from one source in one directory. A predefined file that is
+    absent there stays absent, and a document that references its set is reported
+    incomplete, naming the file.
+    """
+    sets = ShortIdSets()
+    for filename in PREDEFINED_SHORT_ID_SETS.values():
+        path = catalog_path.parent / filename
+        if path.exists():
+            sets.add_predefined(path, _load_set_file)
+    sets.add_document(document)
+    for doc in extra_docs:
+        sets.add_document(doc)
+    return sets
 
 
 def _load_include_docs(paths: list[Path]) -> list[Any]:

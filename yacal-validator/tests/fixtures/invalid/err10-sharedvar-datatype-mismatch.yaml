@@ -6,6 +6,7 @@ Bundle:
   SharedVariableDefinition:
     - Id: "urn:example:shared:business-hours-tz"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       Parameter:
         - Name: timezone
           DataType: "{string}"
@@ -17,7 +18,7 @@ Bundle:
                 FunctionId: "{integer-greater-than-or-equal}"
                 Argument:
                   - Apply:
-                      FunctionId: "{time-hour-from-time}"
+                      FunctionId: "urn:example:yacal:function:hour-from-time"
                       Argument:
                         - Apply:
                             FunctionId: "{time-one-and-only}"
@@ -31,7 +32,7 @@ Bundle:
                 FunctionId: "{integer-less-than}"
                 Argument:
                   - Apply:
-                      FunctionId: "{time-hour-from-time}"
+                      FunctionId: "urn:example:yacal:function:hour-from-time"
                       Argument:
                         - Apply:
                             FunctionId: "{time-one-and-only}"
@@ -45,6 +46,7 @@ Bundle:
   Policy:
     - PolicyId: "urn:example:policy:office-access-tz"
       Version: "1.0"
+      ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
       CombiningAlgId: "{deny-unless-permit}"
       CombinerInput:
         - Rule:

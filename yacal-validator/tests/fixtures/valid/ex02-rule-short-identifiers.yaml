@@ -4,6 +4,7 @@
 Policy:
   PolicyId: "urn:example:guide:ex02"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:
@@ -20,7 +21,7 @@ Policy:
                     - Value: doctor
                     - AttributeDesignator:
                         Category: "{access-subject}"
-                        AttributeId: "{role}"
+                        AttributeId: "urn:example:yacal:attribute:role"
               - Apply:
                   FunctionId: "{string-is-in}"
                   Argument:

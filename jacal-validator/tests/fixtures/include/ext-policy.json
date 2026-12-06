@@ -1,5 +1,6 @@
 {
   "Policy": {
+    "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
     "PolicyId": "urn:example:policy:external",
     "Version": "1.0",
     "CombiningAlgId": "{deny-unless-permit}",
@@ -19,7 +20,7 @@
                 {
                   "AttributeDesignator": {
                     "Category": "{access-subject}",
-                    "AttributeId": "{role}",
+                    "AttributeId": "urn:example:jacal:attribute:role",
                     "DataType": "{string}",
                     "MustBePresent": false
                   }
