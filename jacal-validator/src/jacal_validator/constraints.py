@@ -10,7 +10,10 @@ Path notation used by the catalog:
   $           document root
   .Property   access dict key
   []          iterate sequence items
-  $..Key      recursive descent (find key at any depth)
+  ..Property  every descendant property of that name, at any depth; a sequence value
+              yields its items
+A path without a leading '$' is relative: to the objects an ObjectLocations list
+reaches, or to the node a rule is already examining.
 """
 from __future__ import annotations
 
@@ -39,60 +42,88 @@ def load_catalog(path: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def eval_path(root: Any, path: str) -> list[tuple[str, Any]]:
-    """Return [(path_string, value)] for all matches of *path* in *root*."""
+    """Return [(path_string, value)] for all matches of the absolute *path* in *root*."""
     if not path.startswith("$"):
         raise ValueError(f"Path must start with '$': {path!r}")
-
-    # Recursive descent: $..Key
-    if path.startswith("$.."):
-        return _descend(root, path[3:], "$")
-
-    tokens = _tokenize(path[1:])
-    return _eval([("$", root)], tokens)
+    return _eval([("$", root)], _tokenize(path[1:]))
 
 
-def _tokenize(path: str) -> list[str]:
-    """Split '.Foo[].Bar' into ['Foo', '[]', 'Bar']."""
-    tokens: list[str] = []
+def eval_relative(node: Any, path: str, base: str) -> list[tuple[str, Any]]:
+    """Evaluate a path that has no leading '$' against *node*, whose own path is *base*."""
+    return _eval([(base, node)], _tokenize(path if path.startswith(".") else "." + path))
+
+
+def _tokenize(path: str) -> list[tuple[str, str]]:
+    """Split '.Foo[]..Bar.Baz' into [('key','Foo'), ('iter',''), ('desc','Bar'), ('key','Baz')]."""
+    tokens: list[tuple[str, str]] = []
     i = 0
     while i < len(path):
         if path[i] == ".":
+            kind = "key"
             i += 1
+            if i < len(path) and path[i] == ".":
+                kind = "desc"
+                i += 1
             j = i
             while j < len(path) and path[j] not in (".", "["):
                 j += 1
-            if j > i:
-                tokens.append(path[i:j])
+            if j == i:
+                raise ValueError(f"Empty property name in path: {path!r}")
+            tokens.append((kind, path[i:j]))
             i = j
         elif path[i:i+2] == "[]":
-            tokens.append("[]")
+            tokens.append(("iter", ""))
             i += 2
         elif path[i] == "[":
             # Skip numeric index (not used in catalog paths)
             end = path.find("]", i)
             i = end + 1 if end != -1 else len(path)
         else:
-            i += 1
+            raise ValueError(f"Unexpected character {path[i]!r} in path: {path!r}")
     return tokens
 
 
-def _eval(current: list[tuple[str, Any]], tokens: list[str]) -> list[tuple[str, Any]]:
-    for token in tokens:
+def _eval(current: list[tuple[str, Any]], tokens: list[tuple[str, str]]) -> list[tuple[str, Any]]:
+    for kind, name in tokens:
         nxt: list[tuple[str, Any]] = []
         for path_str, node in current:
-            if token == "[]":
+            if kind == "iter":
                 if isinstance(node, list):
                     for idx, item in enumerate(node):
                         nxt.append((f"{path_str}[{idx}]", item))
-            else:
-                if isinstance(node, dict) and token in node:
-                    nxt.append((f"{path_str}.{token}", node[token]))
+            elif kind == "desc":
+                nxt.extend(_descendants(node, name, path_str))
+            elif isinstance(node, dict) and name in node:
+                nxt.append((f"{path_str}.{name}", node[name]))
         current = nxt
     return current
 
 
+def _descendants(node: Any, key: str, path: str) -> list[tuple[str, Any]]:
+    """The '..Key' step: every value of a property named *key* at any depth below *node*.
+
+    Where such a value is a sequence its items are selected, as the catalog's path
+    notation states; so `$..Policy` reaches a standalone Policy and every Policy in a
+    Bundle alike. Matches nested inside a match are found too (a Policy within a Policy).
+    """
+    results: list[tuple[str, Any]] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            child = f"{path}.{k}"
+            if k == key:
+                if isinstance(v, list):
+                    results.extend((f"{child}[{i}]", item) for i, item in enumerate(v))
+                else:
+                    results.append((child, v))
+            results.extend(_descendants(v, key, child))
+    elif isinstance(node, list):
+        for i, item in enumerate(node):
+            results.extend(_descendants(item, key, f"{path}[{i}]"))
+    return results
+
+
 def _descend(root: Any, key: str, path: str) -> list[tuple[str, Any]]:
-    """Find all values named *key* at any depth."""
+    """Find all values named *key* at any depth, without unpacking sequences."""
     results: list[tuple[str, Any]] = []
     if isinstance(root, dict):
         if key in root:
@@ -105,12 +136,31 @@ def _descend(root: Any, key: str, path: str) -> list[tuple[str, Any]]:
     return results
 
 
+def _scoped(root: Any, applies_to: dict, path_key: str) -> list[tuple[str, Any]]:
+    """Resolve an AppliesTo path that may be scoped by ObjectLocations.
+
+    An absolute path ('$...') is evaluated against the document. A relative path is
+    evaluated once per object that ObjectLocations reaches, so a rule such as
+    "Parameter names within a PolicyType MUST be unique" is checked per Policy.
+    """
+    path = applies_to.get(path_key, "") or ""
+    if path.startswith("$"):
+        return eval_path(root, path)
+    locations = applies_to.get("ObjectLocations") or []
+    if not locations:
+        raise ValueError(f"Relative {path_key} {path!r} has no ObjectLocations to scope it")
+    results: list[tuple[str, Any]] = []
+    for loc in locations:
+        for obj_path, obj in eval_path(root, loc):
+            results.extend(eval_relative(obj, path, obj_path))
+    return results
+
+
 def _resolve_relative(node: Any, rel_path: str) -> list[tuple[str, Any]]:
     """Evaluate a dot-separated relative path against *node*."""
     if not rel_path:
         return [("$", node)]
-    full = "$." + rel_path
-    return eval_path(node, full)
+    return eval_relative(node, rel_path, "$")
 
 
 # ---------------------------------------------------------------------------
@@ -129,13 +179,12 @@ def _provenance(rule: dict) -> str | None:
 
 def _unique_by_property(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
-    coll_path = applies_to.get("CollectionPath", "")
     keys = rule.get("KeyProperties", [])
     ignore_missing = bool(rule.get("IgnoreMissingKey", False))
     rule_id = rule["Id"]
     spec = _provenance(rule)
 
-    for coll_str, coll in eval_path(root, coll_path):
+    for coll_str, coll in _scoped(root, applies_to, "CollectionPath"):
         if not isinstance(coll, list):
             continue
         seen: dict[tuple, str] = {}
@@ -166,11 +215,10 @@ def _unique_by_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
     no KeyProperties list to project through.
     """
     applies_to = rule.get("AppliesTo", {}) or {}
-    coll_path = applies_to.get("CollectionPath", "")
     rule_id = rule["Id"]
     spec = _provenance(rule)
 
-    for coll_str, coll in eval_path(root, coll_path):
+    for coll_str, coll in _scoped(root, applies_to, "CollectionPath"):
         if not isinstance(coll, list):
             continue
         seen: dict[Any, str] = {}
@@ -192,11 +240,10 @@ def _unique_by_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
 
 def _unique_by_concrete_subtype(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
     applies_to = rule.get("AppliesTo", {}) or {}
-    coll_path = applies_to.get("CollectionPath", "")
     rule_id = rule["Id"]
     spec = _provenance(rule)
 
-    for coll_str, coll in eval_path(root, coll_path):
+    for coll_str, coll in _scoped(root, applies_to, "CollectionPath"):
         if not isinstance(coll, list):
             continue
         seen: dict[str, int] = {}
@@ -572,10 +619,9 @@ def _unique_by_derived_set(root: Any, rule: dict, out: list[ValidationIssue]) ->
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
-    coll_path = applies_to.get("CollectionPath", "")
     derived_path = applies_to.get("DerivedSetPath", "")
 
-    for coll_str, coll in eval_path(root, coll_path):
+    for coll_str, coll in _scoped(root, applies_to, "CollectionPath"):
         if not isinstance(coll, list):
             continue
         seen_sets: list[tuple[frozenset, str]] = []
@@ -607,13 +653,12 @@ def _no_nested_expression_kind(root: Any, rule: dict, out: list[ValidationIssue]
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
-    expr_path = applies_to.get("ExpressionPath", "")
     prohibited = rule.get("ProhibitedWrapperKey")
 
     if not prohibited:
         return
 
-    for path_str, expr in eval_path(root, expr_path):
+    for path_str, expr in _scoped(root, applies_to, "ExpressionPath"):
         for found_path, _ in _descend(expr, prohibited, path_str):
             out.append(ValidationIssue(
                 severity=Severity.ERROR,
@@ -639,10 +684,12 @@ def _graph_acyclic(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
         return
 
     nodes: dict[Any, Any] = {}
+    node_paths: dict[Any, str] = {}
     for loc in locations:
-        for _, node in eval_path(root, loc):
+        for node_path, node in eval_path(root, loc):
             if isinstance(node, dict) and id_prop in node:
                 nodes[node[id_prop]] = node
+                node_paths[node[id_prop]] = node_path
 
     WHITE, GRAY, BLACK = 0, 1, 2
     color: dict[Any, int] = {nid: WHITE for nid in nodes}
@@ -682,6 +729,7 @@ def _graph_acyclic(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
                 out.append(ValidationIssue(
                     severity=Severity.ERROR,
                     message=f"Cycle detected in {rule_id} graph involving '{nid}'",
+                    path=node_paths[nid],
                     rule_id=f"jacal:{rule_id}",
                     spec_ref=spec,
                 ))
@@ -699,10 +747,12 @@ def _graph_no_repeat(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
         return
 
     nodes: dict[Any, Any] = {}
+    node_paths: dict[Any, str] = {}
     for loc in locations:
-        for _, node in eval_path(root, loc):
+        for node_path, node in eval_path(root, loc):
             if isinstance(node, dict) and id_prop in node:
                 nodes[node[id_prop]] = node
+                node_paths[node[id_prop]] = node_path
 
     def walk(nid: Any, visited: set) -> bool:
         node = nodes.get(nid)
@@ -729,6 +779,7 @@ def _graph_no_repeat(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
             out.append(ValidationIssue(
                 severity=Severity.ERROR,
                 message=f"Node '{nid}' directly references another node more than once ({rule_id})",
+                path=node_paths[nid],
                 rule_id=f"jacal:{rule_id}",
                 spec_ref=spec,
             ))
@@ -736,6 +787,7 @@ def _graph_no_repeat(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
             out.append(ValidationIssue(
                 severity=Severity.ERROR,
                 message=f"Node '{nid}' indirectly revisits a node in the {rule_id} graph",
+                path=node_paths[nid],
                 rule_id=f"jacal:{rule_id}",
                 spec_ref=spec,
             ))
@@ -1151,6 +1203,16 @@ _SUPPLEMENTARY_CHECKS = [
 ]
 
 
+def _bare_rule_id(rule_id: str | None) -> str:
+    return (rule_id or "").split(":", 1)[-1]
+
+
+def _norm_path(path: str | None) -> str:
+    """Paths from the catalog start with '$.'; the supplementary checks' do not."""
+    path = path or ""
+    return path[2:] if path.startswith("$.") else path
+
+
 def evaluate(
     document: Any, catalog: dict, extra_docs: list[Any] | None = None
 ) -> tuple[list[ValidationIssue], int, int, int]:
@@ -1205,10 +1267,26 @@ def evaluate(
         else:
             evaluated += 1
 
+    catalog_found = {
+        (_bare_rule_id(i.rule_id), _norm_path(i.path)) for i in issues if i.path
+    }
+    provenance = {
+        rule.get("Id"): _provenance(rule) for rule in catalog.get("Rule", []) or []
+    }
     for check in _SUPPLEMENTARY_CHECKS:
         total += 1
         try:
-            check(document, issues)
+            found: list[ValidationIssue] = []
+            check(document, found)
+            for issue in found:
+                bare = _bare_rule_id(issue.rule_id)
+                # These checks back up catalog rules whose paths once reached nothing. Where
+                # the catalog rule now reaches the same node, its finding is the one kept.
+                if (bare, _norm_path(issue.path)) in catalog_found:
+                    continue
+                if provenance.get(bare):
+                    issue.spec_ref = provenance[bare]
+                issues.append(issue)
         except Exception as exc:
             issues.append(ValidationIssue(
                 severity=Severity.WARNING,
