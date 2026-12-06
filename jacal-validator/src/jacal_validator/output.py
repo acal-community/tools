@@ -23,7 +23,7 @@ def human(result: ValidationResult, filename: str, file: TextIO = sys.stdout) ->
         sc = result.constraints_skipped
         print(
             f"INCOMPLETE  {label} — {filename}  "
-            f"({sc} constraint{'s' if sc != 1 else ''} not evaluated — use --include)",
+            f"({sc} constraint{'s' if sc != 1 else ''} not evaluated — see the warnings)",
             file=file,
         )
         _print_constraint_summary(result, file)

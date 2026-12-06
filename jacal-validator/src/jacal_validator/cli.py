@@ -64,7 +64,8 @@ def main(
     Exit codes:
       0  valid and fully evaluated
       1  validation failed (one or more errors)
-      2  incomplete (cross-file references could not be resolved — use --include)
+      2  incomplete (a constraint could not be evaluated — e.g. a cross-file
+         reference that needs --include, or a rule kind this version does not implement)
          or tool error (bad input, network failure, missing schemas)
 
     \b

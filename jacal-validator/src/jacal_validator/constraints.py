@@ -1157,9 +1157,11 @@ def evaluate(
     """Run every rule in *catalog* against *document*, plus supplementary checks.
 
     Returns (issues, total, evaluated, skipped).
-    - total:     catalog rules with a known Kind + supplementary checks
+    - total:     every catalog rule, plus the supplementary checks
     - evaluated: rules/checks that ran to completion
-    - skipped:   rules that emitted a jacal-skip issue (cross-document dependency)
+    - skipped:   rules that did not: a rule kind this validator does not implement, a rule
+                 that raised, or a rule that emitted a jacal-skip issue (a cross-document
+                 dependency). Any of these makes the result incomplete, never a clean pass.
     """
     issues: list[ValidationIssue] = []
     total = 0
@@ -1171,9 +1173,20 @@ def evaluate(
     for rule in catalog.get("Rule", []) or []:
         kind = rule.get("Kind")
         checker = _CHECKERS.get(kind)
-        if not checker:
-            continue
         total += 1
+        if not checker:
+            # A rule this validator cannot evaluate is reported, never dropped: an
+            # unrecognised kind is how an upstream catalog change first shows up.
+            issues.append(ValidationIssue(
+                severity=Severity.WARNING,
+                message=(
+                    f"Constraint '{rule.get('Id', '?')}' uses rule kind {kind!r}, which this "
+                    "validator does not implement; it was not evaluated."
+                ),
+                rule_id=f"jacal-skip:{rule.get('Id', '?')}",
+            ))
+            skipped += 1
+            continue
         before = len(issues)
         try:
             if kind == "propertyAgreement":
@@ -1187,7 +1200,7 @@ def evaluate(
                 rule_id=f"jacal-eval-error:{rule.get('Id', '?')}",
             ))
         new_issues = issues[before:]
-        if any((i.rule_id or "").startswith("jacal-skip:") for i in new_issues):
+        if any((i.rule_id or "").startswith(("jacal-skip:", "jacal-eval-error:")) for i in new_issues):
             skipped += 1
         else:
             evaluated += 1
@@ -1202,6 +1215,8 @@ def evaluate(
                 message=f"Supplementary check '{check.__name__}' could not be evaluated: {exc}",
                 rule_id=f"jacal-eval-error:{check.__name__}",
             ))
+            skipped += 1
+            continue
         evaluated += 1
 
     return issues, total, evaluated, skipped
