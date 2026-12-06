@@ -23,16 +23,15 @@ jobs:
         with:
           submodules: true
 
-      # The validators test against the ACAL spec schemas. TEMPORARY PIN: spec main now
-      # carries CSD-02, which restructures the constraint catalog and the profile schemas,
-      # and the validators have not been adapted yet. 139db15 is spec main as of
-      # 2026-08-12, the last version the validators fully pass against. Move this back to
-      # `main` as part of the CSD-02 work.
+      # The validators test against the ACAL spec schemas, pinned to a published committee
+      # specification draft rather than the spec's main branch, so upstream work in
+      # progress cannot break CI unannounced. Move the pin deliberately, as part of the work
+      # that adapts the tools to the next draft.
       - name: Check out ACAL spec
         uses: actions/checkout@v7
         with:
           repository: oasis-tcs/xacml-spec
-          ref: 139db1589bee0b8d7998a8b87a118ecd82738d7f
+          ref: v1.0-csd02
           path: xacml-spec
 
       - name: Set up Python ${{ matrix.python-version }}
