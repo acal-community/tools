@@ -315,7 +315,7 @@ large stack, that serves one clearly separable feature. (→ simulate-a-ci-workf
 
 A `NoticeExpression`/`Notice` `Id` in the ACAL spec is a **concept** identifier, not an instance identifier: it names *what the obligation means and how the PEP must process it*. It is therefore **not** required to be unique within a Policy, Rule, or Result — the same `Id` may appear repeatedly with different `AttributeAssignment`s.
 
-**WHY**: ACAL's `Id` properties are deliberately non-uniform. `PolicyId` is an instance identifier (must be unique); attribute `Id`, `FunctionId`, and notice `Id` are concept identifiers (repeats are legal and meaningful). The pull toward "every property named `Id` should be unique" is intuitive and wrong, and it was acted on once (spec commit 851ebc9) before Steven Legg caught it.
+**WHY**: ACAL's `Id` properties are deliberately non-uniform. `PolicyId` is an instance identifier (must be unique); attribute `Id`, `FunctionId`, and notice `Id` are concept identifiers (repeats are legal and meaningful). The pull toward "every property named `Id` should be unique" is intuitive and wrong, and it has already been acted on once and had to be reversed.
 
 Requiring uniqueness forces the obligation's *semantics* out of the `Id` and into an overloaded `AttributeAssignment` (`action = send-mail`), which breaks every preexisting XACML 3.0 obligation definition — their published `ObligationId` URIs become decorative, and the `Id` degrades into a per-occurrence instance tag nobody needs. It also blocks legitimate patterns: emitting `add-history` twice with different parameters, or emitting the same obligation from two rules that permit access for two different reasons.
 
@@ -602,12 +602,6 @@ Format detection sniffs the file content first and uses the file extension only 
 
 **Why:** The stated product goal is language-first detection — a `.json` file that actually contains XML should be validated as XACML, not JACAL. Extension-first would silently send it to the wrong validator and report a syntax error. One special case: a `.yaml`/`.yml` file whose content starts with `{` is treated as YACAL (not JACAL) because YAML is a strict superset of JSON and YACAL documents may use JSON-compatible syntax.
 
-## diary-initialized (June 2026)
-
-Memtoad diary scaffolded at project inception. No architectural decisions have been made yet — the first real entry should be added when the initial tool scope and language/stack are chosen.
-
-**Why:** Project is pre-alpha with no committed tooling code. Capturing the initialization event establishes the baseline and reminds future contributors to fill this in as the project takes shape.
-
 ## import-model-skill-documents-before-code (June 2026)
 
 The `import-model` skill requires Phase 3 (writing the expressiveness doc section with all gap dispositions) to be confirmed by the user before Phase 4 (implementation) begins.
@@ -660,7 +654,7 @@ Schema files are not vendored into the tool. Instead, a configurable source (loc
 
 The XACML → YACAL converter is implemented in pure Python using `xml.etree.ElementTree` (stdlib), with no XSLT, no Java, and no Saxon dependency.
 
-**Why:** The issue author (Cyril Dangerville) suggested XSLT because XACML is XML. The prior lesson about Saxon EE licensing made Java/XSLT seem necessary, but that concern only applies to XML *schema validation* (checking input against XSD 1.1). A *converter* only needs to *parse* XML elements and attributes, which Python's stdlib handles for any well-formed XML regardless of version. Pure Python keeps the tool in the same ecosystem as `yacal-validator`, enabling direct pipeline integration (`--validate` flag calls yacal-validator after conversion), and eliminates a Java runtime dependency. (→ saxon-he-schema-not-licensed)
+**Why:** The issue author suggested XSLT because XACML is XML. The prior lesson about Saxon EE licensing made Java/XSLT seem necessary, but that concern only applies to XML *schema validation* (checking input against XSD 1.1). A *converter* only needs to *parse* XML elements and attributes, which Python's stdlib handles for any well-formed XML regardless of version. Pure Python keeps the tool in the same ecosystem as `yacal-validator`, enabling direct pipeline integration (`--validate` flag calls yacal-validator after conversion), and eliminates a Java runtime dependency. (→ saxon-he-schema-not-licensed)
 
 ## xacml-converter-yacal-target (June 2026)
 
@@ -685,11 +679,6 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 `_patch_core_schema_shape_bugs()` removes `unevaluatedProperties: false` from `AttributeSelectorType` and `EntityAttributeSelectorType` in the JACAL core schema at runtime.
 
 **WHY**: The JACAL core schema's abstract base types use `unevaluatedProperties: false`, which prevents the XPath profile from adding `ContextSelectorId`. This is a spec bug — the abstract base type cannot know about subtype-specific properties. Upstream bug report is pending. The workaround must stay in the validator until fixed upstream.
-Design principles and the reasoning behind non-obvious choices. Add an entry when a future
-engineer would reasonably ask "why did they do it this way?" — and the answer isn't obvious
-from the code.
-
-Most recent decisions at top. No archiving.
 
 ## separate-tools-per-language (prior session)
 
@@ -704,10 +693,8 @@ The validator uses a two-layer architecture (JSON Schema structural pass → con
 **WHY**: Constraint evaluation is expensive and meaningless on structurally broken documents. Separating layers allows constraints to assume a well-formed document and focus only on semantic rules. The third exit code (incomplete) models the case where a cross-document reference can't be resolved without `--include`; silently passing would hide real gaps.
 
 
-# Carried over from 2.0, not yet sorted
+# No longer in force
 
-> **Cross-cutting structural decisions have a public home: [`docs/design/`](../docs/design/) (ADRs).**
-> This file is the internal working log — dated entries, the session-level "why". The ADRs are
-> the durable, contributor-facing statement with explicit consequences. When a decision here is
-> structural enough to shape the whole toolchain, write or update the ADR and keep this entry as
-> the log record; the ADRs cite these slugs back. Entries with an ADR are tagged `(→ ADR-NNNN)`.
+Superseded or retired: history and what did not work, never current rules.
+
+- diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.

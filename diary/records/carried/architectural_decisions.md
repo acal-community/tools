@@ -3,6 +3,10 @@
   "date": "2026-12-05",
   "id": "architectural_decisions",
   "kind": "carried",
+  "retired": {
+    "date": "2026-12-06",
+    "reason": "The 2.0 file preamble. Its convention (structural decisions get an ADR in docs/design/, and the diary entry points to it) is stated in docs/design/README.md, and records keep their (\u2192 ADR-NNNN) tags."
+  },
   "source": "diary/architectural_decisions.md"
 }
 ---

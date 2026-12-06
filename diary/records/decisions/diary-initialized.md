@@ -3,7 +3,11 @@
   "date": "2026-06",
   "id": "diary-initialized",
   "kind": "decision",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-06",
+    "reason": "A scaffolding placeholder, not a decision; the diary has long since been populated."
+  }
 }
 ---
 ## diary-initialized (June 2026)
