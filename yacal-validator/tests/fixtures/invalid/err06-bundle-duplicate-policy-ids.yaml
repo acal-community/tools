@@ -1,6 +1,7 @@
 # ERROR FIXTURE: Duplicate PolicyId values within a Bundle
-# Within a Bundle, each Policy must have a unique PolicyId
-# (constraint bundle-policy-policyid-unique).
+# Within a Bundle, each (PolicyId, Version) combination must be unique
+# (constraint bundle-policy-policyid-unique). Both policies share a Version: since CSD-02
+# the same PolicyId at two different Versions is valid.
 Bundle:
   Policy:
     - PolicyId: "urn:example:policy:access-control"
@@ -19,7 +20,7 @@ Bundle:
                       Category: "{access-subject}"
                       AttributeId: "{role}"
     - PolicyId: "urn:example:policy:access-control"
-      Version: "2.0"
+      Version: "1.0"
       CombiningAlgId: "{deny-unless-permit}"
       CombinerInput:
         - Rule:

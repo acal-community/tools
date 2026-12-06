@@ -98,6 +98,16 @@ CONSTRAINT_INVALID_RULES = {
     "err47-graph-indirect-repeat.yaml": "shortidset-reference-no-repeat",
     "err48-sharedvar-nested-variable-reference.yaml": "shared-variable-definition-no-variable-reference",
     "err50-bag-in-single-value-function.yaml": "no-bag-in-single-value-function",
+    "err51-bundle-duplicate-shortid-names.yaml": "bundle-shortidset-shortid-name-unique",
+    "err52-missingattributedetail-datatype-mismatch.yaml": "missingattributedetail-valuetype-datatype-agreement",
+    "err53-quantified-iterant-not-boolean.yaml": "quantified-iterant-valuetype-datatype-boolean",
+}
+
+# Rules that first appear in the CSD-02 catalog. Against an earlier catalog their fixtures
+# are skipped, not failed: CI may be pinned to an earlier spec while the move is under way.
+CATALOG_RULES_SINCE_CSD02 = {
+    "missingattributedetail-valuetype-datatype-agreement",
+    "quantified-iterant-valuetype-datatype-boolean",
 }
 
 YAML_INVALID_RULES = {
@@ -118,6 +128,11 @@ def schema_paths(store):
         "xpath": store.try_resolve(SCHEMA_FILES["xpath_structure"]),
         "jsonpath": store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
     }
+
+
+def _catalog_rule_ids(schema_paths: dict) -> set[str]:
+    from yacal_validator.constraints import load_catalog
+    return {r.get("Id") for r in load_catalog(schema_paths["constraints"]).get("Rule", []) or []}
 
 
 def _validate(path: Path, schema_paths: dict, include_paths: list[Path] | None = None):
@@ -212,6 +227,8 @@ def test_err07_rule_with_target_fails(schema_paths):
 
 @pytest.mark.parametrize("filename, expected_rule", CONSTRAINT_INVALID_RULES.items())
 def test_constraint_error_fixture_fails_for_expected_rule(filename, expected_rule, schema_paths):
+    if expected_rule in CATALOG_RULES_SINCE_CSD02 and expected_rule not in _catalog_rule_ids(schema_paths):
+        pytest.skip(f"{expected_rule} is not in the loaded constraint catalog")
     result = _validate(INVALID_DIR / filename, schema_paths)
     assert not result.valid
     constraint_errors = [

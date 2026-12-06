@@ -1,0 +1,19 @@
+# ERROR FIXTURE: Duplicate ShortId Names in a ShortIdSet inside a Bundle
+# ShortId Name values must be unique within each ShortIdSet
+# (constraint bundle-shortidset-shortid-name-unique).
+Bundle:
+  ShortIdSet:
+    - Id: "urn:example:yacal:shortidset:one"
+      ShortId:
+        - Name: alpha
+          Value: "urn:example:yacal:a"
+        - Name: alpha
+          Value: "urn:example:yacal:b"
+  Policy:
+    - PolicyId: "urn:example:yacal:policy:p1"
+      Version: "1.0"
+      CombiningAlgId: "{deny-unless-permit}"
+      CombinerInput:
+        - Rule:
+            Id: r1
+            Effect: Permit

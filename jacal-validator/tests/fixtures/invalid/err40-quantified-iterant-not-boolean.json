@@ -1,0 +1,30 @@
+{
+  "Policy": {
+    "PolicyId": "urn:example:jacal:policy:quantified-iterant",
+    "Version": "1.0",
+    "CombiningAlgId": "{deny-unless-permit}",
+    "CombinerInput": [
+      {
+        "Rule": {
+          "Id": "r1",
+          "Effect": "Permit",
+          "Condition": {
+            "ForAll": {
+              "VariableId": "currentRole",
+              "Domain": {
+                "AttributeDesignator": {
+                  "Category": "{access-subject}",
+                  "AttributeId": "{role}",
+                  "MustBePresent": true
+                }
+              },
+              "Iterant": {
+                "Value": {"DataType": "urn:oasis:names:tc:acal:1.0:data-type:integer", "Value": "1"}
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

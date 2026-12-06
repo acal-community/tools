@@ -9,7 +9,7 @@
       },
       {
         "PolicyId": "urn:example:policy:duplicate",
-        "Version": "2.0",
+        "Version": "1.0",
         "CombiningAlgId": "{deny-unless-permit}",
         "CombinerInput": [{"Rule": {"Id": "r1", "Effect": "Deny"}}]
       }

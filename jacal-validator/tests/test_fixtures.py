@@ -84,7 +84,7 @@ CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
     # err04 / err28 / err29 fixtures are now valid (see VALID_FIXTURES, ex18–ex20).
     "err05-bundle-duplicate-policy-ids.json": "jacal:bundle-policy-policyid-unique",
     "err06-duplicate-rule-ids.json": "jacal:rule-id-unique-within-policy",
-    "err07-duplicate-shortid-names.json": "jacal:shortidset-shortid-name-unique",
+    "err07-duplicate-shortid-names.json": "jacal:bundle-shortidset-shortid-name-unique",
     "err08-request-duplicate-entity-ids.json": "jacal:request-entity-id-unique",
     "err38-bag-in-single-value-function.json": "jacal:no-bag-in-single-value-function",
     "err09-request-duplicate-attribute-ids.json": "jacal:request-attribute-id-unique-within-entity",
@@ -108,7 +108,22 @@ CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
     "err31-result-duplicate-applicablepolicyreference-ids.json": "jacal:result-applicablepolicyreference-id-unique",
     "err32-resultentity-duplicate-attribute-ids.json": "jacal:resultentity-attribute-attributeid-unique",
     "err37-shortidset-indirect-revisit.json": "jacal:shortidset-reference-no-repeat",
+    "err39-missingattributedetail-datatype-mismatch.json": "jacal:missingattributedetail-valuetype-datatype-agreement",
+    "err40-quantified-iterant-not-boolean.json": "jacal:quantified-iterant-valuetype-datatype-boolean",
 }
+
+# Rules that first appear in the CSD-02 catalog. Against an earlier catalog their fixtures
+# are skipped, not failed: CI may be pinned to an earlier spec while the move is under way.
+CATALOG_RULES_SINCE_CSD02 = {
+    "jacal:missingattributedetail-valuetype-datatype-agreement",
+    "jacal:quantified-iterant-valuetype-datatype-boolean",
+}
+
+
+def _catalog_rule_ids(store) -> set[str]:
+    from jacal_validator.constraints import load_catalog
+    catalog = load_catalog(store.resolve(SCHEMA_FILES["core_constraints"]))
+    return {f"jacal:{r.get('Id')}" for r in catalog.get("Rule", []) or []}
 
 # JSON conformance: caught before schema or constraint evaluation
 JSON_INVALID_FIXTURES: dict[str, str] = {
@@ -190,6 +205,8 @@ def test_structural_invalid_fixture_fails(filename: str, description: str, store
 
 @pytest.mark.parametrize("filename,expected_rule", CONSTRAINT_INVALID_FIXTURES.items(), ids=list(CONSTRAINT_INVALID_FIXTURES))
 def test_constraint_invalid_fixture_fails(filename: str, expected_rule: str, store) -> None:
+    if expected_rule in CATALOG_RULES_SINCE_CSD02 and expected_rule not in _catalog_rule_ids(store):
+        pytest.skip(f"{expected_rule} is not in the loaded constraint catalog")
     result = _run("invalid", filename, store)
     assert not result.valid, f"{filename} should be INVALID but passed"
     error_rules = _error_rule_ids(result)

@@ -304,6 +304,7 @@ def _conditional_presence(root: Any, rule: dict, out: list[ValidationIssue]) -> 
     when_value = when.get("Value")
     forbidden = rule.get("ForbiddenProperty")
     allowed_statusdetail_keys = set(rule.get("AllowedStatusDetailKeys") or [])
+    required_statusdetail_keys = set(rule.get("RequiredStatusDetailKeys") or [])
     rule_id = rule["Id"]
     spec = _provenance(rule)
 
@@ -350,6 +351,18 @@ def _conditional_presence(root: Any, rule: dict, out: list[ValidationIssue]) -> 
                 message=(
                     "StatusDetail contains unsupported keys "
                     f"{invalid_keys!r} when '{when_prop_path}' equals '{when_value}'"
+                ),
+                path=f"{path_str}.StatusDetail",
+                rule_id=f"jacal:{rule_id}",
+                spec_ref=spec,
+            ))
+        missing_keys = sorted(required_statusdetail_keys - set(status_detail))
+        if missing_keys:
+            out.append(ValidationIssue(
+                severity=Severity.ERROR,
+                message=(
+                    f"StatusDetail is present but lacks {missing_keys!r}, required when "
+                    f"'{when_prop_path}' equals '{when_value}'"
                 ),
                 path=f"{path_str}.StatusDetail",
                 rule_id=f"jacal:{rule_id}",
@@ -649,24 +662,117 @@ def _unique_by_derived_set(root: Any, rule: dict, out: list[ValidationIssue]) ->
             seen_sets.append((derived, item_path))
 
 
+_QUANTIFIED_WRAPPER_KEYS = ("ForAny", "ForAll", "Select", "Map")
+
+
 def _no_nested_expression_kind(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
     rule_id = rule["Id"]
     spec = _provenance(rule)
     applies_to = rule.get("AppliesTo", {}) or {}
     prohibited = rule.get("ProhibitedWrapperKey")
+    excepted = rule.get("ExceptReferenceTargets")
 
     if not prohibited:
         return
 
-    for path_str, expr in _scoped(root, applies_to, "ExpressionPath"):
-        for found_path, _ in _descend(expr, prohibited, path_str):
-            out.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message=f"Prohibited expression type '{prohibited}' found at {found_path}",
-                path=found_path,
-                rule_id=f"jacal:{rule_id}",
-                spec_ref=spec,
-            ))
+    if excepted and prohibited != "VariableReference":
+        # ExceptReferenceTargets is prose. Its one meaning this evaluator knows is the
+        # exception for VariableReference; any other must not be guessed at.
+        out.append(ValidationIssue(
+            severity=Severity.WARNING,
+            message=(
+                f"Constraint '{rule_id}' excepts reference targets for {prohibited!r}, "
+                "which this validator does not know how to interpret; it was not evaluated."
+            ),
+            rule_id=f"jacal-skip:{rule_id}",
+            spec_ref=spec,
+        ))
+        return
+
+    def flag(path: str) -> None:
+        out.append(ValidationIssue(
+            severity=Severity.ERROR,
+            message=f"Prohibited expression type '{prohibited}' found at {path}",
+            path=path,
+            rule_id=f"jacal:{rule_id}",
+            spec_ref=spec,
+        ))
+
+    def walk(node: Any, path: str, allowed: frozenset) -> None:
+        # A VariableReference may name a Parameter of the object the rule applies to, or
+        # the variable of a quantified expression that encloses the reference.
+        if isinstance(node, dict):
+            for key, value in node.items():
+                child = f"{path}.{key}"
+                if key == prohibited:
+                    target = value.get("VariableId") if isinstance(value, dict) else None
+                    if not (excepted and target is not None and str(target) in allowed):
+                        flag(child)
+                bound = allowed
+                if excepted and key in _QUANTIFIED_WRAPPER_KEYS and isinstance(value, dict):
+                    if value.get("VariableId") is not None:
+                        bound = allowed | {str(value["VariableId"])}
+                walk(value, child, bound)
+        elif isinstance(node, list):
+            for i, item in enumerate(node):
+                walk(item, f"{path}[{i}]", allowed)
+
+    expr_path = applies_to.get("ExpressionPath", "") or ""
+    if expr_path.startswith("$"):
+        for path_str, expr in eval_path(root, expr_path):
+            walk(expr, path_str, frozenset())
+        return
+    for loc in applies_to.get("ObjectLocations") or []:
+        for obj_path, obj in eval_path(root, loc):
+            if not isinstance(obj, dict):
+                continue
+            params = frozenset(
+                str(p["Name"]) for p in obj.get("Parameter") or []
+                if isinstance(p, dict) and p.get("Name") is not None
+            )
+            for path_str, expr in eval_relative(obj, expr_path, obj_path):
+                walk(expr, path_str, params)
+
+
+def _is_short_identifier(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith("{") and value.endswith("}")
+
+
+def _property_fixed_value(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
+    """A property that is present must identify the stated constant.
+
+    Values written as a short identifier ('{boolean}') are left alone: deciding what one
+    identifies needs short-identifier expansion, which this evaluator does not perform.
+    """
+    rule_id = rule["Id"]
+    spec = _provenance(rule)
+    applies_to = rule.get("AppliesTo", {}) or {}
+    child_expr = applies_to.get("ChildExpressionPath", "")
+    child_prop = applies_to.get("ChildProperty")
+    expected = applies_to.get("ExpectedValue")
+    if not (child_expr and child_prop and expected):
+        raise ValueError("propertyFixedValue needs ChildExpressionPath, ChildProperty and ExpectedValue")
+
+    for loc in applies_to.get("ContainerLocations") or []:
+        for path_str, container in eval_path(root, loc):
+            if not isinstance(container, dict):
+                continue
+            for child_path, child in eval_relative(container, child_expr, path_str):
+                if not isinstance(child, dict):
+                    continue
+                actual = child.get(child_prop)
+                if actual is None or _is_short_identifier(actual) or actual == expected:
+                    continue
+                out.append(ValidationIssue(
+                    severity=Severity.ERROR,
+                    message=(
+                        f"{child_prop} at {child_path} is {actual!r}; it must identify "
+                        f"{expected!r}"
+                    ),
+                    path=f"{child_path}.{child_prop}",
+                    rule_id=f"jacal:{rule_id}",
+                    spec_ref=spec,
+                ))
 
 
 def _graph_acyclic(root: Any, rule: dict, out: list[ValidationIssue]) -> None:
@@ -803,6 +909,7 @@ _CHECKERS = {
     "referenceMustResolve": _reference_must_resolve,
     "uniqueByDerivedSet": _unique_by_derived_set,
     "noNestedExpressionKind": _no_nested_expression_kind,
+    "propertyFixedValue": _property_fixed_value,
     "graphMustBeAcyclic": _graph_acyclic,
     "graphMustNotRepeatNode": _graph_no_repeat,
 }
@@ -891,7 +998,12 @@ def _check_shortid_name_unique(document: Any, out: list[ValidationIssue]) -> Non
                             f"first at {seen[name]}"
                         ),
                         path=item_path,
-                        rule_id="jacal:shortidset-shortid-name-unique",
+                        # The catalog names the rule for a Bundle's sets separately.
+                        rule_id=(
+                            "jacal:bundle-shortidset-shortid-name-unique"
+                            if sid_path.startswith("Bundle.")
+                            else "jacal:shortidset-shortid-name-unique"
+                        ),
                         spec_ref=spec,
                     ))
                 else:

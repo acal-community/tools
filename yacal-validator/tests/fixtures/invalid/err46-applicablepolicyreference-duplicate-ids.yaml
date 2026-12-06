@@ -1,3 +1,7 @@
+# ERROR FIXTURE: Duplicate ApplicablePolicyReference within a Result
+# Within a Result, each (Id, Version) combination must be unique
+# (constraint result-applicablepolicyreference-id-unique). Both references share a
+# Version: since CSD-02 the same Id at two different Versions is valid.
 Response:
   Result:
     - Decision: Permit
@@ -5,4 +9,4 @@ Response:
         - Id: "urn:example:yacal:policy:matching"
           Version: "1.0"
         - Id: "urn:example:yacal:policy:matching"
-          Version: "2.0"
+          Version: "1.0"

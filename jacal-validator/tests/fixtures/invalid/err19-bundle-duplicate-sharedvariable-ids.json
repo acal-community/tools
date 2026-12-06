@@ -8,7 +8,7 @@
       },
       {
         "Id": "urn:example:shared:is-weekend",
-        "Version": "2.0",
+        "Version": "1.0",
         "Expression": {"Value": false}
       }
     ],

@@ -204,3 +204,141 @@ def test_graph_findings_carry_the_node_path():
 
     cyc = [i for i in issues if i.rule_id == "jacal:shortidset-reference-acyclic"]
     assert cyc and cyc[0].path == "$.Bundle.ShortIdSet[0]"
+
+
+# ---------------------------------------------------------------------------
+# propertyFixedValue
+# ---------------------------------------------------------------------------
+
+_BOOLEAN = "urn:oasis:names:tc:acal:1.0:data-type:boolean"
+_ITERANT_RULE = {
+    "Id": "iterant-boolean",
+    "Kind": "propertyFixedValue",
+    "AppliesTo": {
+        "ContainerLocations": ["$..ForAny", "$..ForAll", "$..Select"],
+        "ChildExpressionPath": "Iterant.Value",
+        "ChildProperty": "DataType",
+        "ExpectedValue": _BOOLEAN,
+    },
+}
+
+
+def _for_all(iterant):
+    return {"Policy": {"CombinerInput": [{"Rule": {"Condition": {"ForAll": {
+        "VariableId": "v", "Domain": {}, "Iterant": iterant}}}}]}}
+
+
+def test_fixed_value_flags_a_different_identifier():
+    doc = _for_all({"Value": {"DataType": "urn:example:integer", "Value": "1"}})
+    issues, *_ = evaluate(doc, {"Rule": [_ITERANT_RULE]})
+    assert [i.path for i in issues if i.rule_id == "jacal:iterant-boolean"] == [
+        "$.Policy.CombinerInput[0].Rule.Condition.ForAll.Iterant.Value.DataType"
+    ]
+
+
+def test_fixed_value_accepts_the_constant_an_absent_property_and_a_short_identifier():
+    for iterant in (
+        {"Value": {"DataType": _BOOLEAN, "Value": True}},
+        {"Value": True},
+        {"Value": {"DataType": "{boolean}", "Value": True}},  # needs expansion: left alone
+        {"Apply": {"FunctionId": "{string-equal}"}},
+    ):
+        issues, *_ = evaluate(_for_all(iterant), {"Rule": [_ITERANT_RULE]})
+        assert not [i for i in issues if i.rule_id == "jacal:iterant-boolean"], iterant
+
+
+# ---------------------------------------------------------------------------
+# noNestedExpressionKind with ExceptReferenceTargets
+# ---------------------------------------------------------------------------
+
+_NO_VARREF = {
+    "Id": "svd-no-varref",
+    "Kind": "noNestedExpressionKind",
+    "AppliesTo": {
+        "ObjectLocations": ["$.SharedVariableDefinition", "$.Bundle.SharedVariableDefinition[]"],
+        "ExpressionPath": "Expression",
+    },
+    "ProhibitedWrapperKey": "VariableReference",
+    "ExceptReferenceTargets": "A Parameter of the same SharedVariableDefinitionType, or the "
+                              "quantified variable of an enclosing quantified expression",
+}
+
+
+def _ref(name):
+    return {"VariableReference": {"VariableId": name}}
+
+
+def _svd(expression, params=("p",)):
+    return {"SharedVariableDefinition": {
+        "Id": "s", "Parameter": [{"Name": n} for n in params], "Expression": expression}}
+
+
+def _flagged(doc, rule=_NO_VARREF):
+    issues, *_ = evaluate(doc, {"Rule": [rule]})
+    return [i.path for i in issues if i.rule_id == f"jacal:{rule['Id']}"]
+
+
+def test_a_reference_to_the_definitions_own_parameter_is_allowed():
+    assert _flagged(_svd({"Apply": {"Argument": [_ref("p")]}})) == []
+
+
+def test_a_reference_to_an_enclosing_quantified_variable_is_allowed():
+    expr = {"ForAny": {"VariableId": "x", "Domain": {}, "Iterant": {"Apply": {"Argument": [_ref("x")]}}}}
+    assert _flagged(_svd(expr)) == []
+
+
+def test_a_reference_to_anything_else_is_still_prohibited():
+    expr = {"Apply": {"Argument": [
+        _ref("policy-variable"),
+        {"ForAny": {"VariableId": "x", "Domain": {}, "Iterant": _ref("x")}},
+        _ref("x"),  # outside the ForAny that binds it
+    ]}}
+    assert _flagged(_svd(expr)) == [
+        "$.SharedVariableDefinition.Expression.Apply.Argument[0].VariableReference",
+        "$.SharedVariableDefinition.Expression.Apply.Argument[2].VariableReference",
+    ]
+
+
+def test_without_the_exception_every_reference_is_prohibited():
+    rule = {k: v for k, v in _NO_VARREF.items() if k != "ExceptReferenceTargets"}
+    assert len(_flagged(_svd({"Apply": {"Argument": [_ref("p")]}}), rule)) == 1
+
+
+def test_an_exception_for_another_wrapper_key_is_not_guessed_at():
+    rule = dict(_NO_VARREF, ProhibitedWrapperKey="SomethingElse")
+    issues, total, evaluated, skipped = evaluate(_svd({}), {"Rule": [rule]})
+    assert skipped == 1
+    assert "jacal-skip:svd-no-varref" in _rule_ids(issues)
+
+
+# ---------------------------------------------------------------------------
+# conditionalPresence: required StatusDetail keys
+# ---------------------------------------------------------------------------
+
+_MISSING_ATTR = "urn:oasis:names:tc:acal:1.0:status:missing-attribute"
+_SHAPE_RULE = {
+    "Id": "statusdetail-shape",
+    "Kind": "conditionalPresence",
+    "AppliesTo": {"ContainerPath": "$.Response.Result[].Status"},
+    "WhenPropertyEquals": {"PropertyPath": "StatusCode.Value", "Value": _MISSING_ATTR},
+    "AllowedStatusDetailKeys": ["MissingAttributeDetail", "Content"],
+    "RequiredStatusDetailKeys": ["MissingAttributeDetail"],
+}
+
+
+def _status(detail):
+    status = {"StatusCode": {"Value": _MISSING_ATTR}}
+    if detail is not None:
+        status["StatusDetail"] = detail
+    return {"Response": {"Result": [{"Decision": "Indeterminate", "Status": status}]}}
+
+
+def test_status_detail_without_a_required_key_is_flagged():
+    issues, *_ = evaluate(_status({"Content": [{}]}), {"Rule": [_SHAPE_RULE]})
+    assert any("lacks ['MissingAttributeDetail']" in i.message for i in issues)
+
+
+def test_status_detail_with_required_and_allowed_keys_or_absent_passes():
+    for detail in ({"MissingAttributeDetail": [{}], "Content": [{}]}, None):
+        issues, *_ = evaluate(_status(detail), {"Rule": [_SHAPE_RULE]})
+        assert not [i for i in issues if i.rule_id == "jacal:statusdetail-shape"], detail

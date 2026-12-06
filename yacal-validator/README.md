@@ -68,9 +68,9 @@ yacal-validate [OPTIONS] FILE
 
 | Code | Meaning |
 |---|---|
-| `0` | Document is valid |
+| `0` | Document is valid, and every constraint was evaluated |
 | `1` | Validation failed (one or more errors) |
-| `2` | Tool error (unreadable file, missing schemas, network failure) |
+| `2` | Incomplete — a constraint could not be evaluated (a cross-file reference that needs `--include`, or a catalog rule kind this version does not implement); or a tool error (unreadable file, missing schemas, network failure) |
 
 ---
 
