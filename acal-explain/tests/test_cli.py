@@ -104,15 +104,15 @@ def test_cli_explicit_from(runner):
 # Input validation
 # ---------------------------------------------------------------------------
 
-def test_cli_alfa_accepted_without_writing_a_policy_file(runner, tmp_path):
+def test_cli_alfa_accepted_without_writing_a_policy_file(runner, tmp_path, monkeypatch):
     """ALFA is converted in memory; the only artifact is the explanation itself."""
-    with runner.isolated_filesystem(temp_dir=tmp_path) as cwd:
-        with patch("acal_explain.llm.litellm") as mock_litellm:
-            mock_litellm.completion.side_effect = _mock_completion()
-            result = runner.invoke(main, ["--format", "text", str(_ALFA)])
-        assert result.exit_code == 0, result.output
-        assert _MOCK_SUMMARY in result.output
-        assert list(Path(cwd).iterdir()) == []
+    monkeypatch.chdir(tmp_path)
+    with patch("acal_explain.llm.litellm") as mock_litellm:
+        mock_litellm.completion.side_effect = _mock_completion()
+        result = runner.invoke(main, ["--format", "text", str(_ALFA)])
+    assert result.exit_code == 0, result.output
+    assert _MOCK_SUMMARY in result.output
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_cli_alfa_reports_import_fidelity(runner):
