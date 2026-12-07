@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 
 import pytest
-import yaml
 
 from jacal_validator.constraints import evaluate
 from jacal_validator.schemas import PREDEFINED_SHORT_ID_SETS, SCHEMA_FILES
@@ -151,7 +150,10 @@ def test_identifier_properties_are_found_by_parent_where_the_name_is_ambiguous()
 
 def _load(path: Path):
     text = path.read_text(encoding="utf-8")
-    return json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    if path.suffix == ".json":
+        return json.loads(text)
+    from ruamel.yaml import YAML  # a declared dependency of both validators
+    return YAML(typ="safe").load(text)
 
 
 def test_every_predefined_set_file_declares_the_set_id_it_is_registered_under(store):

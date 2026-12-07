@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.25",
     "jsonschema[format-nongpl]>=4.21",
     "referencing>=0.35",
+    "ruamel.yaml>=0.18",
 ]
 
 [project.scripts]
