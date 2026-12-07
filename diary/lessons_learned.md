@@ -575,12 +575,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why:** The JACAL example files (`Rule1.json`, `Rule2.json`, `Rule3.json`) use `Apply.Expression` but the normative schema defines `Apply.Argument` with `additionalProperties: false`. The examples predate a field rename. A test that validated these files against the schema would fail correctly — but if the test was written to assert PASS, it would hide the validator's correct rejection as a false failure. The adoption guide (not the examples) is authoritative for intended usage.
 
-## supplementary-shortidset-check-dead-for-bundles (June 2026)
-
-**Rule**: When adding a supplementary Python check that mirrors a catalog-level rule, verify that the path filter (`if sid_path != "ShortIdSet": continue`) actually matches real documents — otherwise the supplementary check is silently skipped on every input.
-
-**Why**: The `_check_shortidset_reference_graph` supplementary check has `if sid_path != "ShortIdSet": continue`. Since `_find_all(document, "ShortIdSet")` returns `("Bundle.ShortIdSet", ...)` for Bundle documents, the filter never matches and the check never runs. The catalog-level `_graph_no_repeat` (at `$.Bundle.ShortIdSet[]`) is the real enforcement path. The backtracking bug in the supplementary `walk()` went unnoticed for this reason. Discovering it required tracing the path string construction in `_find_all` — the mismatch between `"ShortIdSet"` and `"Bundle.ShortIdSet"` is easy to miss.
-
 ## typed-value-boolean-is-not-valid (June 2026)
 
 **Rule**: In JACAL `TypedValueType`, `Value` must be a number or string — boolean `true`/`false` are NOT valid. Use the raw boolean `true`/`false` (PrimitiveValueType) instead of `{"DataType": "{boolean}", "Value": true}`.
@@ -623,29 +617,18 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why:** The eval_path evaluator matches exact absolute paths. A PolicyReference nested two levels deep inside a Bundle's Policy's CombinerInput is at `$.Bundle.Policy[0].CombinerInput[0].PolicyReference`, which matches neither catalog location. Discovered when Phase 2 test fixtures produced 0 skips instead of 1 because the checker never visited the PolicyReference.
 
-## yacal-profile-and-statusdetail-hooks-need-local-normalization (June 2026)
-
-**Rule:** Treat the upstream YACAL structural schemas as close to normative intent, not as perfectly executable artifacts. Before relying on profile selectors, defaults arrays, `StatusDetail`, or exact-match ID references, normalize the schema locally in `validator.py`.
-
-**Why:** Full coverage work exposed several issues that do not show up in policy-only smoke tests:
-- `PolicyDefaults` / `RequestDefaults` were modeled as single objects even though the spec and constraint catalog treat them as collections
-- selector profile composition was wired to inner selector types rather than the wrapper-key forms actually used in YACAL (`AttributeSelector`, `EntityAttributeSelector`)
-- `StatusDetailTypeExtensionsDisabled: not: true` made even core `MissingAttributeDetail` values structurally invalid
-- `IdReferenceType` / `ExactMatchIdReferenceType` were malformed, which made `ApplicablePolicyReference` effectively untestable
-
-Without local normalization, entire rule families appear "covered" in theory but are unreachable in practice. For a gold-standard validator, unreachable rules are defects, not acceptable caveats.
-
-## yacal-spec-schema-has-three-yaml-bugs (June 2026)
-
-**Rule:** Patch `acal-core-yaml-v1.0-structure.schema.yaml` before handing it to the `referencing` library. Three YAML authoring bugs cause crashes:
-1. `ExactMatchIdReferenceType.allOf[1]` has `properties: null` — strip the key
-2. `$defs.QuantifiedExpressionTypeTree` is a bare YAML list — wrap it in `{"oneOf": [...]}`
-3. `ArgumentTypeTree.oneOf[1].required` is a scalar string — promote to `[string]`
-
-**Why:** These bugs exist in the upstream spec repo. The `referencing` library raises `AttributeError: 'NoneType' object has no attribute 'values'` (or similar) when it encounters them during schema resolution. The fix lives in `_patch_schema()` in `validator.py`. These have been filed upstream; remove the patches when the spec repo fixes them.
-
 
 # Index of the other entries in force
 
+- [A schema patched at load time silently replaces the published one in every test](records/lessons/a-load-time-schema-patch-becomes-the-spec-you-test-against.md)
 - [A rule-driven checker must report rules it skipped or crashed on, never count them as run](records/lessons/an-unevaluated-rule-must-never-count-as-evaluated.md)
+- [Text-level JSON lints must skip string literals: a URL contains //](records/lessons/lint-json-outside-string-literals.md)
 - [ACAL_SPEC_DIR steers the test suites, not the validator CLIs](records/lessons/validator-cli-does-not-read-acal-spec-dir.md)
+
+# No longer in force
+
+Superseded or retired: history and what did not work, never current rules.
+
+- supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.
+- yacal-profile-and-statusdetail-hooks-need-local-normalization — superseded by [validators-use-the-published-schemas-as-published](records/decisions/validators-use-the-published-schemas-as-published.md)
+- yacal-spec-schema-has-three-yaml-bugs — retired 2026-12-06: The three YAML authoring bugs are fixed in the CSD-02 schema, and the patch that worked around them is removed.

@@ -1088,9 +1088,7 @@ def _find_all(document: Any, key: str) -> list[tuple[str, Any]]:
 
 def _check_rule_id_unique_within_policy(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
     spec = "JACAL §5.3.2 / ACAL §7.6"
-    for policy_path, policy in _find_all(document, "Policy"):
-        if not isinstance(policy, dict):
-            continue
+    for policy_path, policy, _ in _walk_policies(document):
         combiner_input = policy.get("CombinerInput", [])
         if not isinstance(combiner_input, list):
             continue
@@ -1120,45 +1118,6 @@ def _check_rule_id_unique_within_policy(document: Any, out: list[ValidationIssue
                 seen[rule_id_val] = item_path
 
 
-def _check_shortid_name_unique(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
-    spec = "JACAL §5.11.2 / ACAL §7.2"
-    for sid_path, shortidset in _find_all(document, "ShortIdSet"):
-        items = shortidset if isinstance(shortidset, list) else [shortidset]
-        for obj_idx, obj in enumerate(items):
-            if not isinstance(obj, dict):
-                continue
-            obj_path = f"{sid_path}[{obj_idx}]" if isinstance(shortidset, list) else sid_path
-            short_ids = obj.get("ShortId", [])
-            if not isinstance(short_ids, list):
-                continue
-            seen: dict[Any, str] = {}
-            for i, sid in enumerate(short_ids):
-                if not isinstance(sid, dict):
-                    continue
-                name = sid.get("Name")
-                if name is None:
-                    continue
-                item_path = f"{obj_path}.ShortId[{i}]"
-                if name in seen:
-                    out.append(ValidationIssue(
-                        severity=Severity.ERROR,
-                        message=(
-                            f"Duplicate ShortId Name {name!r} at {item_path}; "
-                            f"first at {seen[name]}"
-                        ),
-                        path=item_path,
-                        # The catalog names the rule for a Bundle's sets separately.
-                        rule_id=(
-                            "jacal:bundle-shortidset-shortid-name-unique"
-                            if sid_path.startswith("Bundle.")
-                            else "jacal:shortidset-shortid-name-unique"
-                        ),
-                        spec_ref=spec,
-                    ))
-                else:
-                    seen[name] = item_path
-
-
 def _walk_policies(document: Any) -> list[tuple[str, dict, list[str]]]:
     """Return (path, policy, ancestor_variable_ids) for every Policy object."""
     results: list[tuple[str, dict, list[str]]] = []
@@ -1178,9 +1137,16 @@ def _walk_policies(document: Any) -> list[tuple[str, dict, list[str]]]:
             if isinstance(nested, dict):
                 walk(nested, f"{path}.CombinerInput[{idx}].Policy", next_ancestor_ids)
 
-    for root_path, root_policy in _find_all(document, "Policy"):
-        if isinstance(root_policy, dict):
-            walk(root_policy, root_path, [])
+    # Top-level policies only: a standalone Policy, or each Policy in a Bundle. walk()
+    # reaches the nested ones itself, carrying the variables in scope from their ancestors.
+    if isinstance(document, dict):
+        if isinstance(document.get("Policy"), dict):
+            walk(document["Policy"], "Policy", [])
+        bundle = document.get("Bundle")
+        if isinstance(bundle, dict):
+            for i, policy in enumerate(bundle.get("Policy") or []):
+                if isinstance(policy, dict):
+                    walk(policy, f"Bundle.Policy[{i}]", [])
     return results
 
 
@@ -1274,84 +1240,6 @@ def _check_rule_variable_scope(document: Any, out: list[ValidationIssue], contex
                     seen_local[var_id_str] = item_path
 
 
-def _check_shortidset_reference_graph(document: Any, out: list[ValidationIssue], context: dict | None = None) -> None:
-    spec = "JACAL §5.11.1 / ACAL §7.2"
-    nodes: dict[str, tuple[str, dict]] = {}
-    for sid_path, shortidset in _find_all(document, "ShortIdSet"):
-        if sid_path != "ShortIdSet":
-            continue
-        items = shortidset if isinstance(shortidset, list) else [shortidset]
-        for idx, obj in enumerate(items):
-            if not isinstance(obj, dict) or "Id" not in obj:
-                continue
-            obj_path = f"{sid_path}[{idx}]" if isinstance(shortidset, list) else sid_path
-            nodes[str(obj["Id"])] = (obj_path, obj)
-
-    WHITE, GRAY, BLACK = 0, 1, 2
-    color: dict[str, int] = {nid: WHITE for nid in nodes}
-
-    def refs_for(node: dict) -> list[str]:
-        refs = node.get("ShortIdSetReference", [])
-        if isinstance(refs, str):
-            return [refs]
-        return [str(r) for r in refs] if isinstance(refs, list) else []
-
-    def dfs(nid: str) -> bool:
-        color[nid] = GRAY
-        _, node = nodes[nid]
-        for ref in refs_for(node):
-            if ref not in nodes:
-                continue
-            if color[ref] == GRAY:
-                return True
-            if color[ref] == WHITE and dfs(ref):
-                return True
-        color[nid] = BLACK
-        return False
-
-    for nid in list(nodes):
-        if color[nid] == WHITE and dfs(nid):
-            path, _ = nodes[nid]
-            out.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message=f"Cycle detected in ShortIdSetReference graph involving {nid!r}",
-                path=path,
-                rule_id="jacal:shortidset-reference-acyclic",
-                spec_ref=spec,
-            ))
-
-    def walk(nid: str, visited: set[str]) -> bool:
-        _, node = nodes[nid]
-        for ref in refs_for(node):
-            if ref not in nodes:
-                continue
-            if ref in visited:
-                return True
-            visited.add(ref)
-            if walk(ref, visited):
-                return True
-        return False
-
-    for nid, (path, node) in nodes.items():
-        refs = refs_for(node)
-        if len(refs) != len(set(refs)):
-            out.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message=f"ShortIdSet {nid!r} references another ShortIdSet more than once",
-                path=path,
-                rule_id="jacal:shortidset-reference-no-repeat",
-                spec_ref=spec,
-            ))
-        if walk(nid, set()):
-            out.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message=f"ShortIdSet {nid!r} indirectly revisits another ShortIdSet",
-                path=path,
-                rule_id="jacal:shortidset-reference-no-repeat",
-                spec_ref=spec,
-            ))
-
-
 _ACAL_FN_PREFIX = "urn:oasis:names:tc:acal:1.0:function:"
 
 # Function families that take single values in *every* argument position. Deliberately an
@@ -1401,7 +1289,9 @@ def _is_bag_valued_expression(node: Any) -> bool:
     """Whether an expression yields a bag rather than a single value."""
     if not isinstance(node, dict):
         return False
-    if "AttributeDesignator" in node or "AttributeSelector" in node:
+    # A designator, or a selector under any profile's wrapper key (XPathAttributeSelector,
+    # JSONPathEntityAttributeSelector, ...), yields a bag.
+    if any(key == "AttributeDesignator" or key.endswith("AttributeSelector") for key in node):
         return True
     if "Apply" in node and isinstance(node["Apply"], dict):
         name = _function_local_name(node["Apply"].get("FunctionId"))
@@ -1502,14 +1392,52 @@ def _check_short_identifiers_resolve(
                 ))
 
 
+# ACAL XPath Profile, Section 6: the only XPath versions, each with a single identifier.
+# The former XACML 3.0 XPath 2.0 identifier is deliberately not an alias.
+_XPATH_VERSIONS = frozenset({
+    "https://www.w3.org/TR/xpath20/",
+    "https://www.w3.org/TR/xpath-30/",
+    "https://www.w3.org/TR/xpath-31/",
+})
+
+
+def _check_xpath_version_supported(
+    document: Any, out: list[ValidationIssue], context: dict | None = None
+) -> None:
+    """Every XPathVersion must evaluate to one of the supported XPath version identifiers.
+
+    Catalog gap: the profile states this as a MUST and no catalog rule checks it. A value
+    that cannot be evaluated is left to short-identifier-resolves.
+    """
+    spec = "ACAL XPath Profile §6"
+    sets: ShortIdSets = (context or {}).get("shortids") or ShortIdSets()
+    for path, value, refs in identifier_values(document):
+        if not path.endswith(".XPathVersion"):
+            continue
+        try:
+            evaluated = sets.scope(refs).evaluate(value)
+        except Unresolvable:
+            continue
+        if evaluated not in _XPATH_VERSIONS:
+            out.append(ValidationIssue(
+                severity=Severity.ERROR,
+                message=(
+                    f"XPathVersion {value!r} at {path} is not a supported XPath version; it "
+                    f"must identify one of {', '.join(sorted(_XPATH_VERSIONS))}"
+                ),
+                path=path,
+                rule_id="jacal:xpath-version-supported",
+                spec_ref=spec,
+            ))
+
+
 _SUPPLEMENTARY_CHECKS = [
     _check_short_identifiers_resolve,
+    _check_xpath_version_supported,
     _check_no_bag_in_single_value_function,
     _check_rule_id_unique_within_policy,
-    _check_shortid_name_unique,
     _check_policy_variable_scope,
     _check_rule_variable_scope,
-    _check_shortidset_reference_graph,
 ]
 
 
@@ -1598,8 +1526,9 @@ def evaluate(
             check(document, found, context)
             for issue in found:
                 bare = _bare_rule_id(issue.rule_id)
-                # These checks back up catalog rules whose paths once reached nothing. Where
-                # the catalog rule now reaches the same node, its finding is the one kept.
+                # A supplementary check may overlap a catalog rule (the variable-scope checks
+                # also catch the duplicates the catalog's uniqueness rules catch). Where both
+                # reach the same node, the catalog's finding is the one kept.
                 if (bare, _norm_path(issue.path)) in catalog_found:
                     continue
                 if provenance.get(bare):

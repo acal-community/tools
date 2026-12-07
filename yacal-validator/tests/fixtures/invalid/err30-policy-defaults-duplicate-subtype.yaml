@@ -5,6 +5,6 @@ Policy:
   CombiningAlgId: "{deny-unless-permit}"
   PolicyDefaults:
     - XPathPolicyDefaults:
-        XPathVersion: "urn:example:xpath:1.0"
+        XPathVersion: "https://www.w3.org/TR/xpath-31/"
     - XPathPolicyDefaults:
-        XPathVersion: "urn:example:xpath:2.0"
+        XPathVersion: "https://www.w3.org/TR/xpath-30/"

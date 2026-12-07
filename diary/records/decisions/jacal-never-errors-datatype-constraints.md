@@ -3,7 +3,11 @@
   "date": "2026-06",
   "id": "jacal-never-errors-datatype-constraints",
   "kind": "decision",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-06",
+    "reason": "CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture."
+  }
 }
 ---
 ## jacal-never-errors-datatype-constraints (June 2026)

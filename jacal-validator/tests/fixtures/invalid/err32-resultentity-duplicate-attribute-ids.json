@@ -10,14 +10,12 @@
               {
                 "AttributeId": "urn:example:role",
                 "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
-                "Value": ["clinician"],
-                "IncludeInResult": true
+                "Value": ["clinician"]
               },
               {
                 "AttributeId": "urn:example:role",
                 "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
-                "Value": ["auditor"],
-                "IncludeInResult": true
+                "Value": ["auditor"]
               }
             ]
           }

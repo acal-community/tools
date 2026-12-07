@@ -1,0 +1,21 @@
+{
+  "Request": {
+    "RequestEntity": [
+      {
+        "Category": "urn:oasis:names:tc:acal:1.0:subject-category:access-subject",
+        "RequestAttribute": [
+          {
+            "AttributeId": "urn:example:jacal:subject:level",
+            "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
+            "Value": [
+              {
+                "DataType": "urn:oasis:names:tc:acal:1.0:data-type:integer",
+                "Value": "3"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

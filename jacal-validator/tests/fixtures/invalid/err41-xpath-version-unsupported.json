@@ -1,0 +1,11 @@
+{
+  "Policy": {
+    "PolicyId": "urn:example:jacal:policy:xpath-version",
+    "Version": "1.0",
+    "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit",
+    "PolicyDefaults": [
+      {"XPathPolicyDefaults": {"XPathVersion": "http://www.w3.org/TR/2007/REC-xpath20-20070123"}}
+    ],
+    "CombinerInput": [{"Rule": {"Id": "permit-all", "Effect": "Permit"}}]
+  }
+}

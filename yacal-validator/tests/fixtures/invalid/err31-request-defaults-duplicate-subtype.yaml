@@ -1,8 +1,8 @@
 Request:
   RequestDefaults:
     - XPathRequestDefaults:
-        XPathVersion: "urn:example:xpath:1.0"
+        XPathVersion: "https://www.w3.org/TR/xpath-31/"
     - XPathRequestDefaults:
-        XPathVersion: "urn:example:xpath:2.0"
+        XPathVersion: "https://www.w3.org/TR/xpath-30/"
   RequestEntity:
     - Category: "urn:oasis:names:tc:acal:1.0:subject-category:access-subject"

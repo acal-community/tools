@@ -3,7 +3,11 @@
   "date": null,
   "id": "patch-attributeselectortype-unevaluateditems",
   "kind": "decision",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-06",
+    "reason": "No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published)."
+  }
 }
 ---
 ## patch-attributeselectortype-unevaluateditems (prior session)

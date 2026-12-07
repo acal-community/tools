@@ -69,6 +69,26 @@ expanded identifiers, and the owner chose strict conformance: the core set is op
 never implied. Resolving names is also what turned up converter output, from the Cedar and ALFA
 readers, that had never been conforming.
 
+## validators-use-the-published-schemas-as-published (December 6, 2026)
+
+The validators load the specification's structure schemas exactly as published. There are no
+load-time repairs. The only change a schema may undergo is a proposal applied by name
+(`--proposal`), which is reported on the outcome line (→ unadopted-spec-changes-are-applied-by-name-never-by-leniency).
+
+A defect found in a published schema is raised upstream and worked around, if at all, by a
+named, visible mechanism. It is never fixed by a silent patch.
+
+**WHY**: `yacal-validator` used to rewrite the core schema at load time. It replaced the
+attribute-selector trees, `IdReferenceType`, `ExactMatchIdReferenceType` and the Defaults
+shapes with its own definitions, and it repaired YAML authoring bugs. Each change was
+reasonable against the draft it was written for. Against CSD-02 the replaced definitions
+silently *became the spec*. YACAL documents were validated against a selector shape (an
+`AttributeSelector` wrapper around the profile key) that CSD-02 does not have. A fixture
+rewrite then followed the patched schema instead of the published one and passed, which is
+exactly how a patch hides drift. Removing every patch left all fixtures passing against the
+published CSD-02 schemas once the fixtures used the published shapes. The JSON validator had
+already dropped its equivalent patch.
+
 ## acal-explain-reads-every-source-language (July 2026)
 
 `acal-explain` accepts every format `acal-core` can read, converts non-native input in
@@ -654,12 +674,6 @@ The `import-model` skill requires Phase 3 (writing the expressiveness doc sectio
 
 **WHY**: Gap decisions made during analysis are easy to silently reverse during implementation — a construct that was agreed to raise an error gets quietly mapped instead, and the documentation is updated after the fact to match the code. Requiring written documentation and explicit user confirmation before any code is written makes the decisions reviewable and reversible. It also produces a paper trail for why each gap was handled the way it was, which matters for security-critical policy conversion tools where silent semantic changes can be dangerous.
 
-## jacal-never-errors-datatype-constraints (June 2026)
-
-JACAL constraint fixtures for DataType agreement rules are categorized as "structurally prevented" rather than "constraint-level errors."
-
-**WHY**: The JACAL JSON Schema uses `dependentSchemas` with `"not": true` on `Value.DataType` in multiple contexts (AttributeType, SharedVariableReferenceType.Argument, PolicyReferenceType.Argument, ParameterType.Expression) — making the DataType-bearing forms structurally invalid. The catalog rules evaluate on every document but can never produce constraint errors for schema-valid input. Trying to create fixture documents that trigger these constraint errors inevitably produces schema errors instead, because the only inputs that would trigger the constraint are inputs the schema rejects first.
-
 ## jacal-profile-composition-via-dynamic-ref (June 2026)
 
 Profile activation (XPath, JSONPath) is implemented by constructing an in-memory "composed root" schema with `$dynamicAnchor` entries in `$defs`, registered in the `referencing` registry alongside the core and profile schemas.
@@ -720,12 +734,6 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 **WHY**: The JACAL XPath profile schema was authored to use `*TypeTree` as the `$ref` target for dynamic anchors. YACAL requires a corrective patch at runtime (`*TypeTree` → `*TypeExtension`); JACAL uses the correct names as-authored and requires no patch.
 
-## patch-attributeselectortype-unevaluateditems (prior session)
-
-`_patch_core_schema_shape_bugs()` removes `unevaluatedProperties: false` from `AttributeSelectorType` and `EntityAttributeSelectorType` in the JACAL core schema at runtime.
-
-**WHY**: The JACAL core schema's abstract base types use `unevaluatedProperties: false`, which prevents the XPath profile from adding `ContextSelectorId`. This is a spec bug — the abstract base type cannot know about subtype-specific properties. Upstream bug report is pending. The workaround must stay in the validator until fixed upstream.
-
 ## separate-tools-per-language (prior session)
 
 Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (YAML) rather than a single `acal-validator`.
@@ -735,12 +743,16 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 
 # Index of the other entries in force
 
-- [A supplementary check that backs up a catalog rule yields to the catalog's own finding](records/decisions/catalog-findings-take-precedence-over-supplementary-backups.md)
+- [CI validates against a tagged committee draft of the spec, moved deliberately](records/decisions/ci-pins-a-published-spec-draft.md)
+- [Where a supplementary check and a catalog rule report the same node, the catalog's finding is kept](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
 
 # No longer in force
 
 Superseded or retired: history and what did not work, never current rules.
 
+- A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
+- jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.
+- patch-attributeselectortype-unevaluateditems (prior session) — retired 2026-12-06: No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published).
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)

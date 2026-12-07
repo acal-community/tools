@@ -1,0 +1,26 @@
+{
+  "Response": {
+    "Result": [
+      {
+        "Decision": "Permit",
+        "Notice": [
+          {
+            "Id": "urn:example:jacal:notice:log",
+            "AttributeAssignment": [
+              {
+                "AttributeId": "urn:example:jacal:notice:level",
+                "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
+                "Value": [
+                  {
+                    "DataType": "urn:oasis:names:tc:acal:1.0:data-type:integer",
+                    "Value": "3"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

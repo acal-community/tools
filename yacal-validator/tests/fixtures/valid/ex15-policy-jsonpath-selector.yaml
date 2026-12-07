@@ -7,7 +7,7 @@ Policy:
         Id: permit-patient-records
         Effect: Permit
         Condition:
-          AttributeSelector:
+          JSONPathAttributeSelector:
             Category: "urn:oasis:names:tc:acal:1.0:attribute-category:resource"
             Path: "$.patient.id"
             DataType: "urn:oasis:names:tc:acal:1.0:data-type:string"

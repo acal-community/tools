@@ -37,5 +37,18 @@
     "state": "open",
     "subject": "yacal-catalog-gaps-must-be-patched-locally",
     "suspects": []
+  },
+  {
+    "by": "jacal-never-errors-datatype-constraints",
+    "evidence": "But many container types add `dependentSchemas` that forbid `DataType` in the Value when the parent already declares DataType.",
+    "found_by": "capture",
+    "id": "q-0004",
+    "opened_at": "e151f8088ec8c09e98ec7f508ac19feb810e9490",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "expression-value-datatype-is-context-dependent",
+    "suspects": []
   }
 ]

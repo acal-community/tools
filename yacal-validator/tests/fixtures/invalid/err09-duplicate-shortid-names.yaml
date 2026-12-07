@@ -1,7 +1,6 @@
 # ERROR FIXTURE: Duplicate ShortId Names in a standalone ShortIdSet document
 # ShortId Name values must be unique within a ShortIdSet (YACAL §5.11.2 / ACAL §7.2).
-# Constraint shortidset-shortid-name-unique. Before CSD-02 the catalog path for this rule
-# ($.ShortIdSet[].ShortId) matched no real document form, and a supplementary check caught it.
+# Constraint shortidset-shortid-name-unique.
 ShortIdSet:
   Id: "urn:example:shortids:dup-names"
   ShortId:

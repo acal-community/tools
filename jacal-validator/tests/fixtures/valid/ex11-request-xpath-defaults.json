@@ -3,13 +3,7 @@
     "RequestDefaults": [
       {
         "XPathRequestDefaults": {
-          "XPathVersion": "urn:example:xpath:1.0",
-          "Namespace": [
-            {
-              "Prefix": "doc",
-              "Name": "urn:example:jacal:doc"
-            }
-          ]
+          "XPathVersion": "https://www.w3.org/TR/xpath-31/"
         }
       }
     ],

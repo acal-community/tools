@@ -70,12 +70,9 @@ STRUCTURAL_INVALID_FIXTURES: dict[str, str] = {
     "err17-bundle-policyreference-without-policy.json": "dependentRequired: Policy required when PolicyReference present",
     "err25-shortidset-reference-repeated-node.json": "uniqueItems: ShortIdSetReference must not repeat entries",
     # An upstream spec change flattened RequestEntityReference to a bare LocalIdentifier
-    # list and gave it "uniqueItems": true in the JSON schema. Duplicates are now rejected
-    # structurally, before the constraint layer runs, so this is no longer a constraint
-    # fixture. The YAML structure schema has no such uniqueItems, so the YACAL twin of this
-    # fixture (err13) still exercises the uniqueByValue constraint checker.
+    # list with "uniqueItems": true, so duplicates are rejected structurally, before the
+    # constraint layer runs. Since CSD-02 the YAML schema does the same (see YACAL err13).
     "err10-duplicate-requestentityreference-ids.json": "uniqueItems: RequestEntityReference must not repeat ids",
-    "err33-parameter-expression-valuetype-datatype-forbidden.json": "dependentSchemas: Parameter.Expression.Value.DataType is forbidden",
 }
 
 # Constraint: semantic rule from the catalog or supplementary checker
@@ -94,7 +91,9 @@ CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
     "err13-statusdetail-forbidden-for-ok.json": "jacal:statusdetail-forbidden-for-ok",
     "err14-statusdetail-forbidden-for-syntax-error.json": "jacal:statusdetail-forbidden-for-syntax-error",
     "err15-statusdetail-forbidden-for-processing-error.json": "jacal:statusdetail-forbidden-for-processing-error",
-    "err16-statusdetail-invalid-key-for-missing-attribute.json": "jacal:statusdetail-missing-attribute-shape",
+    # CSD-02 closed StatusDetail, so an unknown key is now rejected by the schema; the
+    # constraint's remaining job is the required MissingAttributeDetail.
+    "err16-statusdetail-missing-attribute-without-detail.json": "jacal:statusdetail-missing-attribute-shape",
     "err18-bundle-duplicate-shortidset-ids.json": "jacal:bundle-shortidset-id-unique",
     "err19-bundle-duplicate-sharedvariable-ids.json": "jacal:bundle-sharedvariabledefinition-id-unique",
     "err20-policy-duplicate-parameter-names.json": "jacal:policy-parameter-name-unique",
@@ -110,20 +109,19 @@ CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
     "err37-shortidset-indirect-revisit.json": "jacal:shortidset-reference-no-repeat",
     "err39-missingattributedetail-datatype-mismatch.json": "jacal:missingattributedetail-valuetype-datatype-agreement",
     "err40-quantified-iterant-not-boolean.json": "jacal:quantified-iterant-valuetype-datatype-boolean",
+    "err41-xpath-version-unsupported.json": "jacal:xpath-version-supported",
+    # CSD-02 dropped the schema's ban on a DataType here, so a mismatch is now caught by the
+    # catalog's agreement rule rather than structurally.
+    "err33-parameter-expression-valuetype-datatype-mismatch.json": "jacal:parameter-valuetype-datatype-agreement",
+    # Since CSD-02 the JACAL schema admits a typed value in each of these positions, so the
+    # catalog's DataType-agreement rules are reachable and need their own error fixtures.
+    "err42-policyissuer-attribute-valuetype-datatype-mismatch.json": "jacal:attribute-valuetype-datatype-agreement",
+    "err43-requestattribute-valuetype-datatype-mismatch.json": "jacal:requestattribute-valuetype-datatype-agreement",
+    "err44-attributeassignment-valuetype-datatype-mismatch.json": "jacal:attributeassignment-valuetype-datatype-agreement",
+    "err45-sharedvariablereference-argument-datatype-mismatch.json": "jacal:sharedvariablereference-argument-datatype-agreement",
 }
 
-# Rules that first appear in the CSD-02 catalog. Against an earlier catalog their fixtures
-# are skipped, not failed: CI may be pinned to an earlier spec while the move is under way.
-CATALOG_RULES_SINCE_CSD02 = {
-    "jacal:missingattributedetail-valuetype-datatype-agreement",
-    "jacal:quantified-iterant-valuetype-datatype-boolean",
-}
 
-
-def _catalog_rule_ids(store) -> set[str]:
-    from jacal_validator.constraints import load_catalog
-    catalog = load_catalog(store.resolve(SCHEMA_FILES["core_constraints"]))
-    return {f"jacal:{r.get('Id')}" for r in catalog.get("Rule", []) or []}
 
 # JSON conformance: caught before schema or constraint evaluation
 JSON_INVALID_FIXTURES: dict[str, str] = {
@@ -205,8 +203,6 @@ def test_structural_invalid_fixture_fails(filename: str, description: str, store
 
 @pytest.mark.parametrize("filename,expected_rule", CONSTRAINT_INVALID_FIXTURES.items(), ids=list(CONSTRAINT_INVALID_FIXTURES))
 def test_constraint_invalid_fixture_fails(filename: str, expected_rule: str, store) -> None:
-    if expected_rule in CATALOG_RULES_SINCE_CSD02 and expected_rule not in _catalog_rule_ids(store):
-        pytest.skip(f"{expected_rule} is not in the loaded constraint catalog")
     result = _run("invalid", filename, store)
     assert not result.valid, f"{filename} should be INVALID but passed"
     error_rules = _error_rule_ids(result)

@@ -151,38 +151,61 @@ def test_relative_expression_path_is_scoped_by_object_locations():
 # Supplementary checks and the catalog rules they back up
 # ---------------------------------------------------------------------------
 
+_VAR_RULE = {
+    "Id": "policy-variable-id-scoped-unique",
+    "Kind": "uniqueByProperty",
+    "AppliesTo": {"ObjectLocations": ["$..Policy"], "CollectionPath": "VariableDefinition"},
+    "KeyProperties": ["VariableId"],
+    "Provenance": {"ACALSection": "9.9"},
+}
+
+
+def _vars(*ids):
+    return [{"VariableId": v, "Expression": {"Value": True}} for v in ids]
+
+
 def test_a_finding_reported_by_both_the_catalog_and_a_supplementary_check_appears_once():
-    rule = {
-        "Id": "shortidset-shortid-name-unique",
-        "Kind": "uniqueByProperty",
-        "AppliesTo": {"CollectionPath": "$.ShortIdSet.ShortId"},
-        "KeyProperties": ["Name"],
-        "Provenance": {"ACALSection": "9.9"},
-    }
-    doc = {"ShortIdSet": {"Id": "s", "ShortId": [{"Name": "a", "Value": "x"}, {"Name": "a", "Value": "y"}]}}
+    # The supplementary variable-scope check also reports a duplicate VariableId.
+    doc = {"Bundle": {"Policy": [{"PolicyId": "urn:x:p", "VariableDefinition": _vars("a", "a")}]}}
 
-    issues, *_ = evaluate(doc, {"Rule": [rule]})
+    issues, *_ = evaluate(doc, {"Rule": [_VAR_RULE]})
 
-    dup = [i for i in issues if i.rule_id == "jacal:shortidset-shortid-name-unique"]
-    assert len(dup) == 1
+    dup = [i for i in issues if i.rule_id == "jacal:policy-variable-id-scoped-unique"]
+    assert [i.path for i in dup] == ["$.Bundle.Policy[0].VariableDefinition[1]"]
 
 
-def test_a_supplementary_finding_the_catalog_missed_is_kept_with_the_catalog_provenance():
-    rule = {
-        "Id": "shortidset-shortid-name-unique",
-        "Kind": "uniqueByProperty",
-        # An old-catalog path that reaches no real document form.
-        "AppliesTo": {"CollectionPath": "$.ShortIdSet[].ShortId"},
-        "KeyProperties": ["Name"],
-        "Provenance": {"ACALSection": "9.9"},
-    }
-    doc = {"ShortIdSet": {"Id": "s", "ShortId": [{"Name": "a", "Value": "x"}, {"Name": "a", "Value": "y"}]}}
+def test_a_supplementary_finding_the_catalog_has_no_rule_for_is_kept_with_the_catalog_provenance():
+    # Overriding an enclosing policy's variable: the catalog states it (ScopeModel) but its
+    # uniqueness rule cannot check it, so the supplementary finding stands.
+    doc = {"Bundle": {"Policy": [{"PolicyId": "urn:x:outer", "VariableDefinition": _vars("a"),
+                                  "CombinerInput": [{"Policy": {"PolicyId": "urn:x:inner",
+                                                                "VariableDefinition": _vars("a")}}]}]}}
 
-    issues, *_ = evaluate(doc, {"Rule": [rule]})
+    issues, *_ = evaluate(doc, {"Rule": [_VAR_RULE]})
 
-    dup = [i for i in issues if i.rule_id == "jacal:shortidset-shortid-name-unique"]
-    assert len(dup) == 1
-    assert dup[0].spec_ref == "ACAL §9.9"
+    found = [i for i in issues if i.rule_id == "jacal:policy-variable-id-scoped-unique"]
+    assert [i.path for i in found] == ["Bundle.Policy[0].CombinerInput[0].Policy.VariableDefinition[0]"]
+    assert found[0].spec_ref == "ACAL §9.9"
+
+
+def test_rule_ids_are_checked_inside_bundle_policies():
+    rule = {"Rule": {"Id": "r", "Effect": "Permit"}}
+    doc = {"Bundle": {"Policy": [{"PolicyId": "urn:x:p", "CombinerInput": [rule, rule]}]}}
+
+    issues, *_ = evaluate(doc, {"Rule": []})
+
+    assert [i.rule_id for i in issues if "rule-id-unique" in i.rule_id] == ["jacal:rule-id-unique-within-policy"]
+
+
+def test_an_xpath_selector_counts_as_a_bag():
+    doc = {"Policy": {"PolicyId": "urn:x:p", "CombinerInput": [{"Rule": {"Id": "r", "Effect": "Permit",
+        "Condition": {"Apply": {"FunctionId": "urn:oasis:names:tc:acal:1.0:function:string-equal",
+                                "Argument": [{"Value": "x"},
+                                             {"XPathAttributeSelector": {"Category": "urn:x:c", "Path": "/a"}}]}}}}]}}
+
+    issues, *_ = evaluate(doc, {"Rule": []})
+
+    assert any(i.rule_id == "jacal:no-bag-in-single-value-function" for i in issues)
 
 
 def test_graph_findings_carry_the_node_path():

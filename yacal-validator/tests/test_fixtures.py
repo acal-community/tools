@@ -58,6 +58,9 @@ STRUCTURAL_INVALID_FIXTURES = [
     "err05-missing-required-fields.yaml",
     "err07-rule-with-target.yaml",
     "err49-condition-literal-value.yaml",
+    # Since CSD-02 the YAML structure schema, like the JSON one, gives RequestEntityReference
+    # "uniqueItems": true, so a repeated id is rejected before the constraint layer runs.
+    "err13-requestreference-duplicate-entity-ids.yaml",
 ]
 
 CONSTRAINT_INVALID_RULES = {
@@ -69,7 +72,6 @@ CONSTRAINT_INVALID_RULES = {
     "err10-sharedvar-datatype-mismatch.yaml": "sharedvariablereference-argument-datatype-agreement",
     "err11-request-duplicate-entity-ids.yaml": "request-entity-id-unique",
     "err12-request-duplicate-attribute-ids.yaml": "request-attribute-id-unique-within-entity",
-    "err13-requestreference-duplicate-entity-ids.yaml": "requestreference-requestentityreference-id-unique",
     "err14-requestreference-unresolved-entity-id.yaml": "requestreference-requestentityreference-resolves",
     "err15-multirequests-duplicate-reference-set.yaml": "multirequests-requestreference-unique-by-entity-id-set",
     "err16-response-statusdetail-forbidden-ok.yaml": "statusdetail-forbidden-for-ok",
@@ -101,14 +103,9 @@ CONSTRAINT_INVALID_RULES = {
     "err51-bundle-duplicate-shortid-names.yaml": "bundle-shortidset-shortid-name-unique",
     "err52-missingattributedetail-datatype-mismatch.yaml": "missingattributedetail-valuetype-datatype-agreement",
     "err53-quantified-iterant-not-boolean.yaml": "quantified-iterant-valuetype-datatype-boolean",
+    "err54-xpath-version-unsupported.yaml": "xpath-version-supported",
 }
 
-# Rules that first appear in the CSD-02 catalog. Against an earlier catalog their fixtures
-# are skipped, not failed: CI may be pinned to an earlier spec while the move is under way.
-CATALOG_RULES_SINCE_CSD02 = {
-    "missingattributedetail-valuetype-datatype-agreement",
-    "quantified-iterant-valuetype-datatype-boolean",
-}
 
 YAML_INVALID_RULES = {
     "err39-yaml-tag.yaml": "yaml:disallowed-tag",
@@ -129,10 +126,6 @@ def schema_paths(store):
         "jsonpath": store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
     }
 
-
-def _catalog_rule_ids(schema_paths: dict) -> set[str]:
-    from yacal_validator.constraints import load_catalog
-    return {r.get("Id") for r in load_catalog(schema_paths["constraints"]).get("Rule", []) or []}
 
 
 def _validate(path: Path, schema_paths: dict, include_paths: list[Path] | None = None):
@@ -227,8 +220,6 @@ def test_err07_rule_with_target_fails(schema_paths):
 
 @pytest.mark.parametrize("filename, expected_rule", CONSTRAINT_INVALID_RULES.items())
 def test_constraint_error_fixture_fails_for_expected_rule(filename, expected_rule, schema_paths):
-    if expected_rule in CATALOG_RULES_SINCE_CSD02 and expected_rule not in _catalog_rule_ids(schema_paths):
-        pytest.skip(f"{expected_rule} is not in the loaded constraint catalog")
     result = _validate(INVALID_DIR / filename, schema_paths)
     assert not result.valid
     constraint_errors = [

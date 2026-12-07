@@ -6,7 +6,7 @@
     "PolicyDefaults": [
       {
         "XPathPolicyDefaults": {
-          "XPathVersion": "urn:example:xpath:1.0"
+          "XPathVersion": "https://www.w3.org/TR/xpath-31/"
         }
       }
     ],

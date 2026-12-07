@@ -246,21 +246,19 @@ class TestExitCodeContract:
 # ---------------------------------------------------------------------------
 
 class TestDataTypeConstraintsNeverFire:
-    """These constraints evaluate on every document but never produce errors
-    for structurally valid JACAL documents because the schema structurally
-    forbids the DataType-in-Value patterns they check.
+    """The DataType-agreement constraints raise no false positives on valid documents.
 
-    Covered rules (evaluate on any valid doc, never error for valid input):
+    Before CSD-02 the JACAL schema forbade a typed value in these positions, so the rules
+    could never fire. CSD-02 admits it, and each rule now has an error fixture (err33,
+    err42-err45 in test_fixtures.py). These tests keep the other half: on valid input they
+    evaluate and stay silent.
+
+    Covered rules:
       - attribute-valuetype-datatype-agreement
       - requestattribute-valuetype-datatype-agreement
       - attributeassignment-valuetype-datatype-agreement
       - parameter-valuetype-datatype-agreement
       - sharedvariablereference-argument-datatype-agreement
-
-    Note: request-defaults-unique-concrete-subtype and
-    policy-defaults-unique-concrete-subtype are also structurally prevented
-    from firing at constraint level, but are only exercised when the document
-    contains RequestDefaults or PolicyDefaults respectively (see ex11/ex09).
     """
 
     def _validate_valid(self, filename: str, store) -> ValidationResult:

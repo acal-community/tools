@@ -124,10 +124,7 @@ Policy:
   CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit"
   PolicyDefaults:
     - XPathPolicyDefaults:
-        XPathVersion: "urn:example:xpath:1.0"
-        Namespace:
-          - Prefix: med
-            Name: "urn:example:yacal:medical"
+        XPathVersion: "https://www.w3.org/TR/xpath-31/"
   CombinerInput:
     - Rule:
         Id: permit-resource-entity
@@ -137,10 +134,12 @@ Policy:
             Expression:
               Value: "urn:oasis:names:tc:acal:1.0:attribute-category:resource"
         Condition:
-          EntityAttributeSelector:
+          XPathEntityAttributeSelector:
             Path: "/med:record/@ward"
             DataType: "urn:oasis:names:tc:acal:1.0:data-type:string"
             ContextSelectorId: "urn:example:yacal:selector:resource-content"
+            Namespaces:
+              med: "urn:example:yacal:medical"
             Expression:
               VariableReference:
                 VariableId: current_entity

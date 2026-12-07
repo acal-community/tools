@@ -3,7 +3,11 @@
   "date": "2026-06",
   "id": "yacal-spec-schema-has-three-yaml-bugs",
   "kind": "lesson",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-06",
+    "reason": "The three YAML authoring bugs are fixed in the CSD-02 schema, and the patch that worked around them is removed."
+  }
 }
 ---
 ## yacal-spec-schema-has-three-yaml-bugs (June 2026)

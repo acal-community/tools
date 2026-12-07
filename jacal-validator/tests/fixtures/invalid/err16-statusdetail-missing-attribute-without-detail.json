@@ -7,9 +7,8 @@
           "StatusCode": {
             "Value": "urn:oasis:names:tc:acal:1.0:status:missing-attribute"
           },
-          "StatusMessage": "Required attribute missing.",
           "StatusDetail": {
-            "UnknownKey": "not-allowed-here"
+            "Content": [{"MediaType": "application/json", "Body": {"note": "no MissingAttributeDetail"}}]
           }
         }
       }
