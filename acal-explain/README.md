@@ -290,9 +290,9 @@ explaining a policy that differs from the one on disk:
 
 ```
 Import fidelity (alfa → ACAL)
-  - Attribute 'docPath' declares type 'xpath', which has no ACAL 1.0 equivalent
-    (ACAL 1.0 does not include the xpathExpression data type). The attribute will
-    pass through as-is; XPath-dependent evaluation at the PDP may fail.
+  - Attribute 'docPath' declares type 'xpath', which acal-convert does not map to
+    the xpathExpression data type of ACAL's XPath profile. The attribute will pass
+    through as-is; XPath-dependent evaluation at the PDP may fail.
 ```
 
 These notes appear in all three output formats (as an `import_notes` array in `--format

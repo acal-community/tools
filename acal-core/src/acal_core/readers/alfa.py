@@ -392,7 +392,7 @@ _NAMED_FUNCTION_MAP: dict[str, str] = {
     "dnsNameRegexpMatch":            "urn:oasis:names:tc:acal:1.0:function:dnsName-regexp-match",
     "rfc822NameRegexpMatch":         "urn:oasis:names:tc:acal:1.0:function:rfc822Name-regexp-match",
     "x500NameRegexpMatch":           "urn:oasis:names:tc:acal:1.0:function:x500Name-regexp-match",
-    # --- XPath functions (noted: xpath type has no ACAL 1.0 equivalent) ---
+    # --- XPath functions (noted: the xpath type is not mapped to the XPath profile's) ---
     "xpathNodeCount":                "urn:oasis:names:tc:acal:1.0:function:xpath-node-count",
     "xpathNodeEqual":                "urn:oasis:names:tc:acal:1.0:function:xpath-node-equal",
     "xpathNodeMatch":                "urn:oasis:names:tc:acal:1.0:function:xpath-node-match",
@@ -406,7 +406,7 @@ _ACAL_STRING_DATATYPE = _ACAL_DATATYPE + "string"
 # ALFA declares a datatype by short name (`type = boolean`); ACAL identifies it by URN.
 # Every name here was checked to exist as urn:oasis:names:tc:acal:1.0:data-type:<name>.
 # Two ALFA type names are deliberately absent:
-#   `xpath` — has no ACAL 1.0 equivalent, already reported by _process_attribute;
+#   `xpath` — not mapped to the XPath profile's xpathExpression; reported by _process_attribute;
 #   `bag`   — a cardinality modifier, stripped at declaration time and never a DataType.
 _ALFA_DATATYPE_NAMES: frozenset[str] = frozenset({
     "string", "boolean", "integer", "double", "date", "dateTime", "time",
@@ -838,8 +838,8 @@ def _process_attribute(
 
     if attr_type == "xpath":
         msg = (
-            f"Attribute {local_name!r} declares type 'xpath', which has no ACAL 1.0 equivalent "
-            "(ACAL 1.0 does not include the xpathExpression data type). "
+            f"Attribute {local_name!r} declares type 'xpath', which acal-convert does not map to "
+            "the xpathExpression data type of ACAL's XPath profile. "
             "The attribute will pass through as-is; XPath-dependent evaluation at the PDP may fail."
         )
         if strict:

@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from enum import Enum
 from typing import Any
 
+from ._local_ids import LOCAL_ID_RE, to_local_id
 from ._xacml_identifiers import optional_datatype, remap_identifier
 
 
@@ -37,6 +38,29 @@ class XACMLVersion(Enum):
 XACML2_NS = "urn:oasis:names:tc:xacml:2.0:core:schema:os"
 XACML3_NS = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
+# The ACAL XPath profile's XML schema: XPathAttributeSelector and XPathPolicyDefaults arrive in
+# this namespace, as substitution-group members of the core abstract elements.
+XACML4_XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
+
+# XPath version identifiers. XACML 3.0 named XPath 2.0 by its W3C Recommendation URL; the ACAL
+# XPath profile names it differently and states no equivalence, so translation substitutes it.
+# XPath 1.0 is not a supported XPath version in ACAL at all.
+_XACML_XPATH20 = "http://www.w3.org/TR/2007/REC-xpath20-20070123"
+_XPATH10 = "http://www.w3.org/TR/1999/REC-xpath-19991116"
+_ACAL_XPATH20 = "https://www.w3.org/TR/xpath20/"
+
+_ACAL_XPATH_EXPRESSION_DT = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
+
+# XACML 3.0's xpath-node-match took its arguments ancestor first; the ACAL function of the same
+# name takes the candidate first. The generic identifier remap would carry the 3.0 call across
+# with its arguments in the old order, inverting what it tests.
+_XACML3_XPATH_NODE_MATCH = "urn:oasis:names:tc:xacml:3.0:function:xpath-node-match"
+# XACML 1.0/2.0's XPath functions take XPath 1.0 expressions as plain strings, evaluated over
+# the whole request context. ACAL has no equivalent.
+_XACML1_XPATH_FUNCTIONS = frozenset(
+    f"urn:oasis:names:tc:xacml:1.0:function:{name}"
+    for name in ("xpath-node-count", "xpath-node-equal", "xpath-node-match")
+)
 
 _ACAL_OR = "urn:oasis:names:tc:acal:1.0:function:or"
 _ACAL_AND = "urn:oasis:names:tc:acal:1.0:function:and"
@@ -138,12 +162,41 @@ def load(path: str, strict: bool = False) -> dict[str, Any]:
     If strict=True, deprecated but semantically harmless constructs
     (e.g. IncludeInResult) raise XACMLUnsupportedFeatureError.
     """
-    tree = ET.parse(path)
-    root = tree.getroot()
+    root, in_scope = _parse_with_namespaces(path)
     ns = _extract_ns(root)
     version = _version_for_namespace(ns)
-    doc = _Converter(ns, version, strict=strict).convert_root(root)
+    doc = _Converter(ns, version, strict=strict, in_scope=in_scope).convert_root(root)
     return _strip_nulls(doc)
+
+
+def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict[str, str]]]:
+    """Parse, keeping each element's in-scope namespace bindings.
+
+    ElementTree resolves prefixes in tags and then discards the declarations, but an XPath
+    `Path` is attribute text whose prefixes resolve against the in-scope namespaces of the
+    selector element. YACAL and JACAL have no XML namespaces, so those bindings have to be
+    carried across explicitly, and that needs them recorded while parsing.
+    """
+    in_scope: dict[ET.Element, dict[str, str]] = {}
+    stack: list[dict[str, str]] = [{}]
+    declared: dict[str, str] = {}
+    root = None
+    for event, item in ET.iterparse(path, events=("start-ns", "start", "end")):
+        if event == "start-ns":
+            prefix, uri = item
+            declared[prefix] = uri
+        elif event == "start":
+            scope = {**stack[-1], **declared} if declared else stack[-1]
+            declared = {}
+            stack.append(scope)
+            in_scope[item] = scope
+            if root is None:
+                root = item
+        else:
+            stack.pop()
+    if root is None:
+        raise ValueError(f"Empty XACML document: {path!r}")
+    return root, in_scope
 
 
 def _version_for_namespace(ns: str) -> XACMLVersion:
@@ -190,8 +243,17 @@ def _strip_nulls(value):
 
 
 class _Converter:
-    def __init__(self, ns: str, version: XACMLVersion, strict: bool = False) -> None:
+    def __init__(
+        self,
+        ns: str,
+        version: XACMLVersion,
+        strict: bool = False,
+        in_scope: dict[ET.Element, dict[str, str]] | None = None,
+    ) -> None:
         self._ns = ns
+        self._in_scope = in_scope or {}
+        # rewritten local identifier -> the source identifier it came from
+        self._local_ids: dict[str, str] = {}
         self._version = version
         self._strict = strict
         self._remap: bool = version in (XACMLVersion.V2_0, XACMLVersion.V3_0)
@@ -204,6 +266,36 @@ class _Converter:
 
     def _dt(self, value: str | None) -> str | None:
         return optional_datatype(value) if self._remap else value
+
+    def _local_id(self, value: str | None, what: str) -> str | None:
+        """A rule Id or VariableId, rewritten to fit ACAL's LocalIdentifierType if it must be.
+
+        XACML 2.0/3.0 typed these as xs:string, and RuleIds are often URNs. The rewrite is the
+        shared one (`to_local_id`): `urn:example:rules:permit` reads
+        `urn.example.rules.permit`. Nothing in XACML or ACAL refers to a rule by its Id, and
+        every VariableReference is rewritten the same way as its definition, so the rewrite
+        does not change a decision; it is reported because the label a person reads in a log
+        has changed. XACML 4.0 is the hub and is never rewritten.
+        """
+        if value is None or not self._remap or LOCAL_ID_RE.match(value):
+            return value
+        rewritten = to_local_id(value)
+        previous = self._local_ids.get(rewritten)
+        if previous is not None and previous != value:
+            raise XACMLUnsupportedFeatureError(
+                f"{what} {value!r} and {previous!r} both become {rewritten!r} when rewritten "
+                "to an ACAL local identifier. Rename one of them."
+            )
+        if previous is None:
+            self._local_ids[rewritten] = value
+            msg = (
+                f"{what} {value!r} is not a valid ACAL local identifier; it was rewritten "
+                f"to {rewritten!r}."
+            )
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=2)
+        return rewritten
 
     def _text(self, parent: ET.Element, child_name: str) -> str | None:
         child = parent.find(self._t(child_name))
@@ -249,8 +341,6 @@ class _Converter:
         return version
 
     def _policy(self, elem: ET.Element) -> dict:
-        self._check_xpath_version(elem)
-
         p: dict = {}
         _set_if(p, "PolicyId", elem.get("PolicyId"))
         _set_if(p, "Version", self._version_attr(elem))
@@ -260,6 +350,7 @@ class _Converter:
         ))
         _set_if(p, "Description", self._text(elem, "Description"))
         _set_if(p, "MaxDelegationDepth", _int_attr(elem, "MaxDelegationDepth"))
+        _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicyDefaults"))
 
         meta = elem.find(self._t("Metadata"))
         if meta is not None:
@@ -283,13 +374,12 @@ class _Converter:
 
     # XACML 3.0 PolicySet → ACAL Policy (Policy absorbs PolicySet per ACAL 1.0)
     def _policyset(self, elem: ET.Element) -> dict:
-        self._check_xpath_version(elem)
-
         p: dict = {}
         _set_if(p, "PolicyId", elem.get("PolicySetId"))
         _set_if(p, "Version", self._version_attr(elem))
         _set_if(p, "CombiningAlgId", self._ident(elem.get("PolicyCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
+        _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicySetDefaults"))
 
         target = elem.find(self._t("Target"))
         if target is not None:
@@ -327,6 +417,7 @@ class _Converter:
             attr: dict = {}
             _set_if(attr, "AttributeId", child.get("AttributeId"))
             _set_if(attr, "Issuer", child.get("Issuer"))
+            self._reject_xpath_expression_value(child.get("DataType"), "A <Metadata> <Attribute>")
             _set_if(attr, "DataType", self._dt(child.get("DataType")))
             values = [
                 (v.text or "") for v in child.findall(self._t("AttributeValue"))
@@ -351,23 +442,88 @@ class _Converter:
             )
         return {"Attribute": attrs}
 
-    def _check_xpath_version(self, policy_elem: ET.Element) -> None:
-        """Raise if PolicyDefaults/XPathVersion is present."""
-        defaults = policy_elem.find(self._t("PolicyDefaults"))
+    def _policy_defaults(self, policy_elem: ET.Element, element_name: str) -> list | None:
+        """The policy's XPath defaults, as ACAL `PolicyDefaults`.
+
+        XACML 2.0/3.0 carry them in <PolicyDefaults> (<PolicySetDefaults> on a PolicySet)
+        whose only child is <XPathVersion>. XACML 4.0 carries the XPath profile's
+        <XPathPolicyDefaults> element directly under the policy.
+
+        The version matters even though it is a single field: in ACAL a selector's Path takes
+        its XPath version from the nearest enclosing XPathPolicyDefaults and is Indeterminate
+        without one, so a selector converted without its defaults is valid but dead.
+        """
+        if self._version == XACMLVersion.V4_0:
+            found = [{"XPathPolicyDefaults": {"XPathVersion": d.get("XPathVersion")}}
+                     for d in policy_elem.findall(f"{{{XACML4_XPATH_NS}}}XPathPolicyDefaults")]
+            return found or None
+
+        defaults = policy_elem.find(self._t(element_name))
         if defaults is None:
-            return
-        xpath_ver = defaults.find(self._t("XPathVersion"))
-        if xpath_ver is not None:
+            return None
+        for child in defaults:
+            if _local(child) != "XPathVersion":
+                raise XACMLUnsupportedFeatureError(
+                    f"<{_local(child)}> inside <{element_name}> is not a recognised child element."
+                )
+        version = self._text(defaults, "XPathVersion")
+        if version is None:
+            return None
+        if version == _XACML_XPATH20:
+            return [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
+        if not self._uses_xpath(policy_elem):
+            # The declaration governs nothing, so dropping it loses nothing and the output
+            # declares no XPath version it cannot support. Many XACML 2.0/3.0 policies carry
+            # an XPath 1.0 declaration as boilerplate.
+            return None
+        if version == _XPATH10:
             raise XACMLUnsupportedFeatureError(
-                "<XPathVersion> inside <PolicyDefaults> is not supported. "
-                "XPath profile conversion is not currently implemented in this tool. "
-                "Remove <XPathVersion> from your policy or contact the XACML TC for guidance."
+                f"<XPathVersion> {version} is XPath 1.0, which ACAL does not support: the ACAL "
+                "XPath profile defines attribute selectors only for XPath 2.0, 3.0 and 3.1, "
+                "whose data model differs from XPath 1.0's. Rewrite the policy's XPath "
+                "expressions for XPath 2.0 and declare that version instead."
             )
+        raise XACMLUnsupportedFeatureError(
+            f"<XPathVersion> {version!r} is not an XPath version identifier XACML "
+            f"{self._version.value} defines."
+        )
+
+    _DEFAULTS_ELEMENTS = ("PolicyDefaults", "PolicySetDefaults")
+
+    def _uses_xpath(self, policy_elem: ET.Element) -> bool:
+        """Whether anything this policy's XPath declaration governs uses XPath.
+
+        A nested policy with its own XPath declaration is governed by that one, not by this.
+        """
+        def declares_own(elem: ET.Element) -> bool:
+            return any(d.find(self._t("XPathVersion")) is not None
+                       for name in self._DEFAULTS_ELEMENTS
+                       for d in elem.findall(self._t(name)))
+
+        def walk(elem: ET.Element) -> bool:
+            for child in elem:
+                name = _local(child)
+                if name in ("Policy", "PolicySet") and declares_own(child):
+                    continue
+                if name in self._DEFAULTS_ELEMENTS:
+                    continue
+                if name == "AttributeSelector":
+                    return True
+                if any(":function:xpath-node-" in (child.get(a) or "")
+                       for a in ("FunctionId", "MatchId")):
+                    return True
+                if (child.get("DataType") or "").endswith("xpathExpression"):
+                    return True
+                if walk(child):
+                    return True
+            return False
+
+        return walk(policy_elem)
 
     # Children of a Policy element that are handled elsewhere and are not combiner inputs.
     # "Obligations" is the XACML 2.0 name; "ObligationExpressions" is XACML 3.0+.
     _POLICY_NON_COMBINER_CHILDREN = frozenset({
-        "Description", "PolicyIssuer", "PolicyDefaults", "Metadata",
+        "Description", "PolicyIssuer", "PolicyDefaults", "XPathPolicyDefaults", "Metadata",
         "Target", "VariableDefinition",
         "Obligations", "ObligationExpressions", "AdviceExpressions", "NoticeExpression",
     })
@@ -465,6 +621,7 @@ class _Converter:
             return self._expr_child(elem)  # malformed 2.0 or 3.0 document
         args = [expr for child in elem
                 for expr in [self._expr_elem(child)] if expr is not None]
+        self._reject_xpath_function(fn_id)
         apply: dict = {"FunctionId": self._ident(fn_id)}
         if args:
             apply["Argument"] = args
@@ -486,7 +643,7 @@ class _Converter:
     def _rule(self, elem: ET.Element) -> dict:
         r: dict = {}
         # XACML 3.0 uses RuleId; XACML 4.0 uses Id
-        _set_if(r, "Id", elem.get("Id") or elem.get("RuleId"))
+        _set_if(r, "Id", self._local_id(elem.get("Id") or elem.get("RuleId"), "RuleId"))
         _set_if(r, "Effect", elem.get("Effect"))
         _set_if(r, "Description", self._text(elem, "Description"))
 
@@ -580,6 +737,7 @@ class _Converter:
 
     def _xacml2_match(self, elem: ET.Element) -> dict | None:
         """Convert a XACML 2.0 *Match element to an Apply expression."""
+        self._reject_xpath_function(elem.get("MatchId"))
         fn_id = self._ident(elem.get("MatchId"))
         av = elem.find(self._t("AttributeValue"))
         arg0 = self._attribute_value(av)
@@ -596,7 +754,7 @@ class _Converter:
                 break
         else:
             as_ = elem.find(self._t("AttributeSelector"))
-            arg1 = {"AttributeSelector": self._attr_sel(as_)} if as_ is not None else {"Value": None}
+            arg1 = self._selector(as_) if as_ is not None else {"Value": None}
 
         return {"Apply": {"FunctionId": fn_id, "Argument": [arg0, arg1]}}
 
@@ -644,6 +802,7 @@ class _Converter:
         return {"Apply": {"FunctionId": _ACAL_AND, "Argument": match_exprs}}
 
     def _match(self, elem: ET.Element) -> dict:
+        self._reject_xpath_function(elem.get("MatchId"))
         fn_id = self._ident(elem.get("MatchId"))
         av = elem.find(self._t("AttributeValue"))
         ad = elem.find(self._t("AttributeDesignator"))
@@ -652,7 +811,7 @@ class _Converter:
         arg1 = (
             {"AttributeDesignator": self._attr_desig(ad)}
             if ad is not None
-            else {"AttributeSelector": self._attr_sel(as_)}
+            else self._selector(as_)
         )
         return {"Apply": {"FunctionId": fn_id, "Argument": [arg0, arg1]}}
 
@@ -677,14 +836,23 @@ class _Converter:
             return {"AttributeDesignator": self._attr_desig(elem)}
         if name in _XACML2_DESIG_CATEGORY or name == "SubjectAttributeDesignator":
             return {"AttributeDesignator": self._xacml2_attr_desig(elem, name)}
-        if name == "AttributeSelector":
-            return {"AttributeSelector": self._attr_sel(elem)}
+        if name in ("AttributeSelector", "XPathAttributeSelector"):
+            return self._selector(elem)
         if name == "VariableReference":
-            return {"VariableReference": {"VariableId": elem.get("VariableId")}}
+            return {"VariableReference": {
+                "VariableId": self._local_id(elem.get("VariableId"), "VariableId")}}
         if name == "SharedVariableReference":
             return {"SharedVariableReference": {"Id": elem.get("Id")}}
         if name == "Function":
-            return {"Function": {"FunctionId": self._ident(elem.get("FunctionId"))}}
+            raw = elem.get("FunctionId")
+            self._reject_xpath_function(raw)
+            if raw == _XACML3_XPATH_NODE_MATCH:
+                raise XACMLUnsupportedFeatureError(
+                    f"<Function FunctionId=\"{raw}\"> passes XACML 3.0's xpath-node-match to a "
+                    "higher-order function. ACAL's xpath-node-match takes its arguments in the "
+                    "opposite order, and the reader cannot reorder arguments it does not see."
+                )
+            return {"Function": {"FunctionId": self._ident(raw)}}
         if name in ("ForAny", "ForAll", "Select", "Map"):
             return {name: self._quantified_expr(elem)}
         raise XACMLUnsupportedFeatureError(
@@ -694,7 +862,9 @@ class _Converter:
         )
 
     def _apply(self, elem: ET.Element) -> dict:
-        apply: dict = {"FunctionId": self._ident(elem.get("FunctionId"))}
+        raw_fn = elem.get("FunctionId")
+        self._reject_xpath_function(raw_fn)
+        apply: dict = {"FunctionId": self._ident(raw_fn)}
         _set_if(apply, "Description", self._text(elem, "Description"))
         args: list = []
         named: list = []
@@ -708,9 +878,34 @@ class _Converter:
                 expr = self._expr_elem(child)
                 if expr is not None:
                     args.append(expr)
+        if raw_fn == _XACML3_XPATH_NODE_MATCH and len(args) == 2:
+            # ACAL's xpath-node-match takes the candidate node first; XACML 3.0's took it second.
+            args.reverse()
         _set_if(apply, "Argument", args or None)
         _set_if(apply, "NamedArgument", named or None)
         return apply
+
+    def _reject_xpath_function(self, fn_id: str | None) -> None:
+        if fn_id in _XACML1_XPATH_FUNCTIONS:
+            raise XACMLUnsupportedFeatureError(
+                f"{fn_id} takes an XPath 1.0 expression as a string, evaluated over the whole "
+                "request context. ACAL's XPath functions take xpathExpression values evaluated "
+                "against a category's <Content> with XPath 2.0 or later; there is no faithful "
+                "translation."
+            )
+
+    def _reject_xpath_expression_value(self, data_type: str | None, where: str) -> None:
+        """Refuse an xpathExpression value rather than flatten it to a string.
+
+        In XACML 3.0 such a value carries its XPathCategory, and in ACAL also its XPath
+        version and namespace bindings, as separate properties. Emitting only the text would
+        drop all three without a word.
+        """
+        if data_type and self._ident(data_type) == _ACAL_XPATH_EXPRESSION_DT:
+            raise XACMLUnsupportedFeatureError(
+                f"{where} has the xpathExpression data type. Converting xpathExpression values "
+                "is not yet implemented in acal-convert."
+            )
 
     def _named_argument(self, elem: ET.Element) -> dict:
         entry: dict = {"Name": elem.get("Name")}
@@ -722,6 +917,7 @@ class _Converter:
     def _attribute_value(self, elem: ET.Element | None) -> dict:
         if elem is None:
             return {"Value": None}
+        self._reject_xpath_expression_value(elem.get("DataType"), f"<{_local(elem)}>")
         text = (elem.text or "").strip()
         return {"Value": _coerce_value(text, elem.get("DataType", ""))}
 
@@ -736,16 +932,67 @@ class _Converter:
         _set_if(d, "Issuer", elem.get("Issuer"))
         return d
 
-    def _attr_sel(self, elem: ET.Element) -> dict:
-        path = elem.get("Path") or elem.get("RequestContextPath", "")
+    def _selector(self, elem: ET.Element) -> dict:
+        """An attribute selector, as the ACAL XPath profile's XPathAttributeSelector.
+
+        ACAL's core AttributeSelector is abstract: a selector is always some profile's, keyed
+        by that profile's name. XACML 2.0/3.0 selectors are XPath, as is XACML 4.0's
+        <XPathAttributeSelector>.
+        """
+        name = _local(elem)
+        if self._version == XACMLVersion.V2_0:
+            raise XACMLUnsupportedFeatureError(
+                "XACML 2.0 <AttributeSelector> selects with RequestContextPath, an XPath 1.0 "
+                "expression over the whole request context. ACAL's XPath profile evaluates a "
+                "selector's Path against one category's <Content> with XPath 2.0 or later; "
+                "there is no faithful translation."
+            )
+        if self._version == XACMLVersion.V4_0 and (
+            name != "XPathAttributeSelector" or _extract_ns(elem) != XACML4_XPATH_NS
+        ):
+            raise XACMLUnsupportedFeatureError(
+                f"<{name}> in namespace {_extract_ns(elem)!r} is not an attribute selector "
+                "acal-convert implements. Only the XPath profile's <XPathAttributeSelector> is."
+            )
         d: dict = {
             "Category": self._ident(elem.get("Category")),
-            "Path": path,
+            "Path": elem.get("Path"),
         }
+        _set_if(d, "ContextSelectorId", self._ident(elem.get("ContextSelectorId")))
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
         if _bool_attr(elem, "MustBePresent"):
             d["MustBePresent"] = True
-        return d
+        _set_if(d, "Namespaces", self._namespaces(elem))
+        return {"XPathAttributeSelector": d}
+
+    def _namespaces(self, elem: ET.Element) -> dict | None:
+        """The prefixed namespace bindings in scope at `elem`, for a selector's Namespaces.
+
+        In XML a Path's prefixes resolve against the selector element's in-scope namespaces;
+        YACAL and JACAL carry the bindings on the selector instead. All prefixed bindings are
+        carried, not only those the Path appears to use: an unused binding is harmless, while
+        guessing usage from XPath text could miss one. `xml` is bound implicitly in every
+        representation. The default namespace is not carried: in XML it is normally the
+        XACML namespace itself, and binding unprefixed names in the Path to it would change
+        what they select.
+        """
+        scope = self._in_scope.get(elem, {})
+        default = scope.get("")
+        if default is not None and default != self._ns:
+            # Someone bound a default namespace other than the document's own, most likely
+            # for the Path's unprefixed names. ACAL's Namespaces map does admit a "" key, but
+            # whether XACML gave unprefixed Path names that default is not settled, so the
+            # binding is not carried and the loss is reported instead of swallowed.
+            msg = (
+                f"The <{_local(elem)}> element has the default namespace {default!r} in scope. "
+                "It is not carried into the selector's Namespaces, so any unprefixed name in "
+                f"its Path ({elem.get('Path')!r}) selects elements in no namespace."
+            )
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=2)
+        bindings = {prefix: uri for prefix, uri in scope.items() if prefix and prefix != "xml"}
+        return dict(sorted(bindings.items())) or None
 
     def _quantified_expr(self, elem: ET.Element) -> dict:
         q: dict = {"VariableId": elem.get("VariableId")}
@@ -760,7 +1007,7 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _variable_definition(self, elem: ET.Element) -> dict:
-        vd: dict = {"VariableId": elem.get("VariableId")}
+        vd: dict = {"VariableId": self._local_id(elem.get("VariableId"), "VariableId")}
         _set_if(vd, "Expression", self._expr_child(elem))
         return vd
 
@@ -807,6 +1054,7 @@ class _Converter:
             if cat:
                 entry["Category"] = self._ident(cat)
             _set_if(entry, "Issuer", aa.get("Issuer"))
+            self._reject_xpath_expression_value(aa.get("DataType"), "An <AttributeAssignment>")
             _set_if(entry, "DataType", self._dt(aa.get("DataType")))
             text = (aa.text or "").strip()
             entry["Expression"] = {"Value": _coerce_value(text, aa.get("DataType", ""))}
@@ -983,6 +1231,12 @@ class _Converter:
 
     def _request_entity(self, elem: ET.Element) -> dict:
         self._guard_children(elem, self._REQUEST_ENTITY_KNOWN_CHILDREN, "RequestEntity")
+        if elem.find(self._t("Content")) is not None:
+            # <Content> used to be accepted here and then never read, so it vanished from the
+            # converted request, and it is exactly what attribute selectors evaluate against.
+            raise XACMLUnsupportedFeatureError(
+                "<Content> in <RequestEntity> is not yet implemented in acal-convert."
+            )
         entity: dict = {"Category": self._ident(elem.get("Category"))}
         _set_if(entity, "Id", elem.get("Id"))
         attrs = [self._request_attribute(ra)
@@ -992,6 +1246,7 @@ class _Converter:
 
     def _request_attribute(self, elem: ET.Element) -> dict:
         attr: dict = {"AttributeId": self._ident(elem.get("AttributeId"))}
+        self._reject_xpath_expression_value(elem.get("DataType"), "A <RequestAttribute>")
         _set_if(attr, "DataType", self._dt(elem.get("DataType")))
         _set_if(attr, "Issuer", elem.get("Issuer"))
         # AttributeType.Value is a ValueArray in the ACAL 1.0 spec — always an array, even for

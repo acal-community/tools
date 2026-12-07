@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A PolicySet's XPath version lives in <PolicySetDefaults>, not <PolicyDefaults>. -->
+<PolicySet xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+           PolicySetId="urn:example:acal-convert:xacml3:policyset-xpath-defaults"
+           Version="1.0"
+           PolicyCombiningAlgId="urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:deny-unless-permit">
+  <PolicySetDefaults>
+    <XPathVersion>http://www.w3.org/TR/2007/REC-xpath20-20070123</XPathVersion>
+  </PolicySetDefaults>
+  <Target/>
+  <PolicyIdReference>urn:example:acal-convert:xacml3:elsewhere</PolicyIdReference>
+</PolicySet>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- XACML 3.0's xpath-node-match takes the ancestor node first; ACAL's takes the candidate
+     first. The reader must swap the arguments. The designators are passed straight in, as the
+     XPath profile's own example does; whether a bag may reach a single-value function is a
+     separate question (bag bridging), and this fixture tests only the argument order. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+        PolicyId="urn:example:acal-convert:xacml3:xpath-node-match"
+        Version="1.0"
+        RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-unless-permit">
+  <PolicyDefaults>
+    <XPathVersion>http://www.w3.org/TR/2007/REC-xpath20-20070123</XPathVersion>
+  </PolicyDefaults>
+  <Target/>
+  <Rule RuleId="permit-descendants" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-match">
+        <AttributeDesignator AttributeId="urn:example:attribute:ancestor"
+            Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
+            DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+            MustBePresent="true"/>
+        <AttributeDesignator AttributeId="urn:example:attribute:candidate"
+            Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
+            DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+            MustBePresent="true"/>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

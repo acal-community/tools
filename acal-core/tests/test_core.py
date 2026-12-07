@@ -220,9 +220,227 @@ def test_xacml_latest_version_raises():
         load_xacml(str(XACML3 / "latest-version.xml"))
 
 
-def test_xacml_xpath_version_raises():
-    with pytest.raises(XACMLUnsupportedFeatureError, match="XPathVersion"):
-        load_xacml(str(XACML3 / "xpath-version.xml"))
+def test_xacml_unused_xpath_1_0_declaration_is_dropped():
+    """A declaration that governs nothing is dropped: the output then declares no XPath
+    version it cannot support, and nothing that affects evaluation is lost."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        policy = load_xacml(str(XACML3 / "xpath-version.xml"))["Policy"]
+    assert "PolicyDefaults" not in policy
+
+
+def _with_xpath_version(tmp_path, version):
+    src = (XACML3 / "xpath-selector.xml").read_text().replace(
+        "http://www.w3.org/TR/2007/REC-xpath20-20070123", version)
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    return f
+
+
+def test_xacml_used_xpath_1_0_raises(tmp_path):
+    """ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1 only."""
+    f = _with_xpath_version(tmp_path, "http://www.w3.org/TR/1999/REC-xpath-19991116")
+    with pytest.raises(XACMLUnsupportedFeatureError, match="XPath 1.0"):
+        load_xacml(str(f))
+
+
+def test_xacml_used_unknown_xpath_version_raises(tmp_path):
+    f = _with_xpath_version(tmp_path, "urn:example:xpath:4.0")
+    with pytest.raises(XACMLUnsupportedFeatureError, match="not an XPath version identifier"):
+        load_xacml(str(f))
+
+
+def test_xacml_xpath_use_in_a_self_declaring_nested_policy_is_not_the_parents(tmp_path):
+    """A nested policy with its own declaration is governed by it, not by its parent's."""
+    inner = (XACML3 / "xpath-selector.xml").read_text().split("?>", 1)[1]
+    inner = inner.replace('xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"', "")
+    f = tmp_path / "p.xml"
+    f.write_text(
+        '<PolicySet xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" '
+        'PolicySetId="urn:example:outer" Version="1.0" PolicyCombiningAlgId='
+        '"urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:deny-unless-permit">'
+        "<PolicySetDefaults><XPathVersion>http://www.w3.org/TR/1999/REC-xpath-19991116"
+        "</XPathVersion></PolicySetDefaults><Target/>" + inner + "</PolicySet>"
+    )
+    outer = load_xacml(str(f))["Policy"]
+    assert "PolicyDefaults" not in outer
+    assert outer["CombinerInput"][0]["Policy"]["PolicyDefaults"] == [
+        {"XPathPolicyDefaults": {"XPathVersion": "https://www.w3.org/TR/xpath20/"}}]
+
+
+_ACAL_XPATH20 = "https://www.w3.org/TR/xpath20/"
+
+
+def test_xacml3_xpath_selector_becomes_the_xpath_profile_selector():
+    """CSD-02: the selector is written under its profile key, and YACAL/JACAL carry the
+    XML in-scope prefix bindings on it, from the selector and from its ancestors."""
+    policy = load_xacml(str(XACML3 / "xpath-selector.xml"))["Policy"]
+    # XACML 3.0's XPath 2.0 identifier is not an ACAL value; translation substitutes it.
+    assert policy["PolicyDefaults"] == [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
+    arg = policy["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
+    assert set(arg) == {"XPathAttributeSelector"}
+    assert arg["XPathAttributeSelector"] == {
+        "Category": "urn:oasis:names:tc:acal:1.0:attribute-category:resource",
+        "Path": "md:record/rec:role/text()",
+        "ContextSelectorId": "urn:oasis:names:tc:acal:1.0:content-selector",
+        "MustBePresent": True,
+        "Namespaces": {
+            "md": "urn:example:med:schemas:record",
+            "rec": "urn:example:med:schemas:recipient",
+        },
+    }
+
+
+def test_xacml3_policyset_xpath_defaults_are_read():
+    """A PolicySet carries its XPath version in <PolicySetDefaults>; it used to be ignored."""
+    policy = load_xacml(str(XACML3 / "policyset-xpath-defaults.xml"))["Policy"]
+    assert policy["PolicyDefaults"] == [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
+
+
+def test_xacml3_xpath_node_match_arguments_are_swapped():
+    """ACAL's xpath-node-match takes the candidate first; XACML 3.0's took the ancestor first."""
+    apply = load_xacml(str(XACML3 / "xpath-node-match.xml"))["Policy"][
+        "CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert apply["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:xpath-node-match"
+    ids = [a["AttributeDesignator"]["AttributeId"] for a in apply["Argument"]]
+    assert ids == ["urn:example:attribute:candidate", "urn:example:attribute:ancestor"]
+
+
+def test_xacml3_xpath_node_match_as_a_function_argument_raises(tmp_path):
+    src = (XACML3 / "xpath-node-match.xml").read_text()
+    src = src.replace(
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-match">',
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:any-of-any">'
+        '<Function FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-match"/>',
+    )
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="opposite order"):
+        load_xacml(str(f))
+
+
+def test_xacml3_xpath_expression_value_raises():
+    """Flattening an xpathExpression literal to a string would drop its XPathCategory."""
+    with pytest.raises(XACMLUnsupportedFeatureError, match="xpathExpression"):
+        load_xacml(str(XACML3 / "xpath-expression-value.xml"))
+
+
+def test_xacml2_attribute_selector_raises():
+    """XACML 2.0's RequestContextPath is XPath 1.0 over the whole request context."""
+    with pytest.raises(XACMLUnsupportedFeatureError, match="RequestContextPath"):
+        load_xacml(str(XACML2 / "attribute-selector.xml"))
+
+
+def test_xacml3_foreign_default_namespace_on_a_selector_warns(tmp_path):
+    """A default namespace other than the XACML one is not carried, so it must be reported."""
+    src = (XACML3 / "xpath-selector.xml").read_text().replace(
+        '<AttributeSelector xmlns:rec=', '<AttributeSelector xmlns="urn:example:med:default" xmlns:rec=')
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    with pytest.warns(UserWarning, match="default namespace 'urn:example:med:default'"):
+        load_xacml(str(f))
+    with pytest.raises(XACMLUnsupportedFeatureError, match="default namespace"):
+        load_xacml(str(f), strict=True)
+
+
+def test_xacml_document_default_namespace_on_a_selector_is_silent():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        load_xacml(str(XACML3 / "xpath-selector.xml"))
+
+
+def test_xacml4_request_content_raises(tmp_path):
+    """<Content> was accepted and then dropped; selectors evaluate against it."""
+    src = (XACML4 / "request.xml").read_text()
+    head, sep, tail = src.partition("</RequestEntity>")
+    assert sep, "fixture has no RequestEntity"
+    f = tmp_path / "r.xml"
+    f.write_text(head + "<Content><record xmlns=\"urn:example:med\"/></Content>" + sep + tail)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="<Content>"):
+        load_xacml(str(f))
+
+
+_URN_IDS_POLICY = """<?xml version="1.0" encoding="UTF-8"?>
+<Policy xmlns="urn:oasis:names:tc:xacml:{ver}:core:schema{suffix}"
+        PolicyId="urn:example:p" Version="1.0"
+        {alg}="{alg_value}">
+  {target}
+  <VariableDefinition VariableId="urn:example:var:is-doctor">
+    <Apply FunctionId="{fn}">
+      <Value DataType="{dt}">doctor</Value>
+      <AttributeDesignator Category="{cat}" AttributeId="urn:example:attribute:role"
+          DataType="{dt}" MustBePresent="true"/>
+    </Apply>
+  </VariableDefinition>
+  <Rule {rule_attr}="{rule_id}" Effect="Permit">
+    <Condition><VariableReference VariableId="urn:example:var:is-doctor"/></Condition>
+  </Rule>
+  <Rule {rule_attr}="{rule_id2}" Effect="Deny">
+    <Condition><VariableReference VariableId="urn:example:var:is-doctor"/></Condition>
+  </Rule>
+</Policy>
+"""
+
+
+def _urn_ids_policy(tmp_path, rule_id="urn:example:rules:permit-doctors",
+                    rule_id2="urn:example:rules:deny-doctors"):
+    f = tmp_path / "p.xml"
+    f.write_text(_URN_IDS_POLICY.format(
+        ver="3.0", suffix=":wd-17", alg="RuleCombiningAlgId",
+        alg_value="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-unless-permit",
+        target="<Target/>", rule_attr="RuleId", rule_id=rule_id, rule_id2=rule_id2,
+        fn="urn:oasis:names:tc:xacml:1.0:function:string-is-in",
+        dt="http://www.w3.org/2001/XMLSchema#string",
+        cat="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject",
+    ).replace("<Value ", "<AttributeValue ").replace("</Value>", "</AttributeValue>"))
+    return f
+
+
+def test_xacml3_urn_rule_and_variable_ids_are_rewritten_to_local_identifiers(tmp_path):
+    with pytest.warns(UserWarning) as caught:
+        policy = load_xacml(str(_urn_ids_policy(tmp_path)))["Policy"]
+    rules = [c["Rule"] for c in policy["CombinerInput"]]
+    assert [r["Id"] for r in rules] == [
+        "urn.example.rules.permit-doctors", "urn.example.rules.deny-doctors"]
+    assert policy["VariableDefinition"][0]["VariableId"] == "urn.example.var.is-doctor"
+    assert {r["Condition"]["VariableReference"]["VariableId"] for r in rules} == {
+        "urn.example.var.is-doctor"}
+    # one note per identifier, not one per reference
+    messages = [str(w.message) for w in caught if "local identifier" in str(w.message)]
+    assert len(messages) == 3
+    assert any("'urn:example:rules:permit-doctors'" in m for m in messages)
+
+
+def test_xacml3_id_rewrite_raises_under_strict(tmp_path):
+    """The rewrite is reported as lossy; --strict admits nothing lossy (as for Cedar @id)."""
+    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid ACAL local identifier"):
+        load_xacml(str(_urn_ids_policy(tmp_path)), strict=True)
+
+
+def test_xacml3_rewritten_ids_that_collide_raise(tmp_path):
+    f = _urn_ids_policy(tmp_path, rule_id="urn:example:r", rule_id2="urn.example:r")
+    with pytest.raises(XACMLUnsupportedFeatureError, match="both become 'urn.example.r'"):
+        load_xacml(str(f))
+
+
+def test_xacml3_valid_rule_ids_are_untouched():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        load_xacml(str(XACML3 / "xpath-selector.xml"))
+
+
+def test_xacml4_xpath_profile_elements_pass_through():
+    """XACML 4.0 is the hub: the profile's elements convert losslessly."""
+    policy = load_xacml(str(XACML4 / "xpath-selector.xml"))["Policy"]
+    assert policy["PolicyDefaults"] == [
+        {"XPathPolicyDefaults": {"XPathVersion": "https://www.w3.org/TR/xpath-31/"}}]
+    sel = policy["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1][
+        "XPathAttributeSelector"]
+    assert sel["Path"] == "md:record/md:role/text()"
+    assert sel["ContextSelectorId"] == "urn:oasis:names:tc:acal:1.0:content-selector"
+    assert sel["DataType"] == "urn:oasis:names:tc:acal:1.0:data-type:string"
+    assert sel["Namespaces"]["md"] == "urn:example:med:schemas:record"
+    assert "" not in sel["Namespaces"], "the default (XACML) namespace is not carried"
 
 
 def test_xacml_include_in_result_warns():
@@ -1085,14 +1303,14 @@ def test_alfa_portal_zero_unknown_function_warnings():
 
 
 def test_alfa_xpath_datatype_warns():
-    """Declaring type = xpath should emit a UserWarning (no ACAL 1.0 equivalent)."""
+    """Declaring type = xpath should emit a UserWarning (not mapped to xpathExpression)."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         doc = load_alfa(str(ALFA / "xpath-datatype.alfa"))
     assert "Policy" in doc
     xpath_warns = [w for w in caught if "xpath" in str(w.message).lower()]
-    assert xpath_warns, "Expected a UserWarning about xpath datatype with no ACAL 1.0 equivalent"
-    assert "ACAL 1.0" in str(xpath_warns[0].message)
+    assert xpath_warns, "Expected a UserWarning about the unmapped xpath datatype"
+    assert "xpathExpression" in str(xpath_warns[0].message)
 
 
 def test_alfa_malformed_syntax_raises_syntax_error():
@@ -1248,6 +1466,17 @@ def test_unexportable_features_are_reported():
         assert "SharedVariableDefinition" in gaps
         assert gaps["SharedVariableDefinition"]
     assert "SharedVariableDefinition" not in unexportable_features("xacml-4.0")
+
+
+def test_export_gaps_see_a_profile_selector():
+    """Matrices are keyed by document keys. ACAL's core AttributeSelector is abstract, so a
+    document carries XPathAttributeSelector; an entry keyed AttributeSelector matches nothing."""
+    from acal_core import export_gaps
+
+    doc = load_xacml(str(XACML3 / "xpath-selector.xml"))
+    assert "XPathAttributeSelector" in export_gaps(doc, "cedar")
+    assert "XPathAttributeSelector" in export_gaps(doc, "xacml-2.0")
+    assert "XPathAttributeSelector" not in export_gaps(doc, "xacml-3.0")  # partial, not false
 
 
 def test_detect_dialect_resolves_xacml_version():
@@ -2279,19 +2508,27 @@ def test_cedar_datamap_rejects_ambiguous_function_names(monkeypatch):
 def test_cedar_invalid_annotation_id_is_sanitized_and_reported():
     """Cedar @id is arbitrary text; an ACAL Rule Id is LocalIdentifierType. An @id with illegal
     characters is coerced to a legal id (and reported), not emitted as an invalid document."""
-    from acal_core.readers.cedar import _LOCAL_ID_RE
+    from acal_core.readers._local_ids import LOCAL_ID_RE
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         doc = load_cedar(str(CEDAR / "invalid-id.cedar"))
     rid = _cedar_main(doc)["CombinerInput"][0]["Policy"]["CombinerInput"][0]["Rule"]["Id"]
-    assert _LOCAL_ID_RE.match(rid), f"emitted an illegal Rule Id: {rid!r}"
+    assert LOCAL_ID_RE.match(rid), f"emitted an illegal Rule Id: {rid!r}"
     assert ":" not in rid
     assert any("not a valid ACAL identifier" in str(w.message) for w in caught)
 
 
-@cedar_required
-def test_cedar_id_sanitizer_always_yields_a_legal_id():
-    from acal_core.readers.cedar import _sanitize_local_id, _LOCAL_ID_RE
-    for raw in ["my policy", "urn:x:y", "123", "", "日本語", "$#@", "ok.id-v2", "_x"]:
-        sid, _ = _sanitize_local_id(raw, fallback="policy0")
-        assert _LOCAL_ID_RE.match(sid), f"{raw!r} -> {sid!r} is not legal"
+def test_local_id_rewrite_always_yields_a_legal_id():
+    from acal_core.readers._local_ids import LOCAL_ID_RE, to_local_id
+    for raw in ["my policy", "urn:x:y", "123", "", "日本語", "$#@", "ok.id-v2", "_x", "_1", "-a"]:
+        sid = to_local_id(raw)
+        assert LOCAL_ID_RE.match(sid), f"{raw!r} -> {sid!r} is not legal"
+
+
+def test_local_id_rewrite_is_shared_and_uses_dots():
+    """Every reader rewrites the same way, so one source id has one ACAL spelling."""
+    from acal_core.readers._local_ids import to_local_id
+    assert to_local_id("urn:acme:policy:read") == "urn.acme.policy.read"
+    assert to_local_id("template-edit for owner") == "template-edit.for.owner"
+    assert to_local_id("ok.id-v2") == "ok.id-v2"
+    assert to_local_id("123") == "id.123"

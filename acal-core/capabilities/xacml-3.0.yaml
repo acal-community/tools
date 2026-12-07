@@ -59,12 +59,22 @@ acal_features:
     exportable: true
     disposition: a
 
-  AttributeSelector:
+  # ACAL's core AttributeSelector is abstract; a document only ever carries a profile's
+  # selector, under that profile's key, so the matrix is keyed the same way.
+  XPathAttributeSelector:
     exportable: partial
-    disposition: c
+    disposition: a
     note: >
-      ACAL 1.0 moved XPath into a dedicated profile. XPathVersion in PolicyDefaults is a
-      hard error on import — the XPath profile mapping is not implemented.
+      XACML 3.0 selectors are XPath, but XACML 3.0 names only XPath 1.0 and 2.0, so a policy
+      whose XPathPolicyDefaults declare XPath 3.0 or 3.1 cannot be expressed. On import the
+      XPath 2.0 identifier is translated, XPath 1.0 is a hard error where XPath is used (an
+      unused declaration is dropped), xpath-node-match's
+      arguments are reordered, and xpathExpression literals are not yet converted.
+
+  JSONPathAttributeSelector:
+    exportable: false
+    disposition: c
+    note: XACML 3.0 has no JSONPath selector.
 
   NoticeExpression:
     exportable: true

@@ -67,12 +67,12 @@ acal_features:
       Exportable only if the attribute's category maps to one of ALFA's reserved category
       names, or an `attribute {}` declaration is emitted alongside the policy.
 
-  AttributeSelector:
+  XPathAttributeSelector:
     exportable: false
     disposition: b
     note: >
-      ALFA's `xpath` datatype has no ACAL 1.0 equivalent (ACAL 1.0 has no xpathExpression
-      data type). XPath-dependent evaluation may fail at the PDP.
+      ALFA's `xpath` datatype is passed through unmapped; it is not converted to the XPath
+      profile's xpathExpression. XPath-dependent evaluation may fail at the PDP.
 
   NoticeExpression:
     exportable: true

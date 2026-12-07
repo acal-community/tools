@@ -743,6 +743,10 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 
 # Index of the other entries in force
 
+- [While the toolchain is reset for CSD-02, GitHub issues are filed only for larger, architectural changes; small findings are fixed in the current work.](records/decisions/issues-are-for-architectural-changes-during-the-reset.md)
+- [A source rule Id or VariableId that is not an ACAL local identifier is rewritten by one shared rule: forbidden characters become '.'.](records/decisions/readers-rewrite-local-identifiers-one-way.md)
+- [XACML attribute selectors convert to XPathAttributeSelector carrying every prefixed in-scope namespace binding; a foreign default namespace is reported, not carried.](records/decisions/xacml-selectors-carry-their-in-scope-namespaces.md)
+- [Conversion drops an XPath version declaration that governs nothing and fails only when XPath is used with a version ACAL lacks; validation always fails such a declaration.](records/decisions/xpath-declarations-are-judged-by-the-output.md)
 - [CI validates against a tagged committee draft of the spec, moved deliberately](records/decisions/ci-pins-a-published-spec-draft.md)
 - [Where a supplementary check and a catalog rule report the same node, the catalog's finding is kept](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
 

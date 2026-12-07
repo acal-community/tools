@@ -298,7 +298,9 @@ When the converter encounters any of the following it **aborts with an error** (
 | `<PolicyCombinerParameters>` | Same as above. |
 | `EarliestVersion` on `<PolicyIdReference>` | Use an explicit `Version`, a version pattern, or a version-encoded `PolicyId` URI. |
 | `LatestVersion` on `<PolicyIdReference>` | Same as above. |
-| `<XPathVersion>` in `<PolicyDefaults>` | XPath profile conversion not yet implemented. Remove element or contact the XACML TC. |
+| XPath 1.0 `<XPathVersion>` in `<PolicyDefaults>`, where the policy uses XPath | ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1 only. Rewrite the expressions for XPath 2.0. A declaration nothing uses is dropped. |
+| XACML 2.0 `<AttributeSelector>` | Its `RequestContextPath` is XPath 1.0 over the whole request context; there is no faithful translation. |
+| XACML 1.0/2.0 `xpath-node-*` functions | They take XPath 1.0 strings over the whole request context; there is no faithful translation. |
 
 ### Not yet implemented (construct is valid, conversion is pending)
 
@@ -308,6 +310,9 @@ When the converter encounters any of the following it **aborts with an error** (
 | Any unrecognised child of `<Policy>` | Direct policy child | Element name is not a recognised child of `<Policy>`. |
 | Any unrecognised child of `<PolicySet>` | Direct policyset child | Element name is not a recognised child of `<PolicySet>`. |
 | `<Attributes>` in XACML 2.0/3.0 `<Request>` | Request body | XACML 2.0/3.0 request body conversion is not yet implemented; use XACML 4.0 `<RequestEntity>` structure. |
+| `<Content>` in XACML 4.0 `<RequestEntity>` | Request body | Request content conversion is not yet implemented. |
+| `xpathExpression` values | Literals, request attributes, assignments | Their `XPathCategory`, version and namespaces would be lost as a plain string. |
+| XACML 3.0 `xpath-node-match` passed as a `<Function>` | Higher-order function argument | ACAL's takes its arguments in the opposite order, which cannot be fixed without seeing them. |
 
 ### Warnings (conversion continues)
 
@@ -345,7 +350,9 @@ The test suite (`tests/test_converter.py`) covers:
 - Round-trip JACAL → YACAL → JACAL (lossless)
 - XACML 3.0 → ACAL happy path
 - XACML 2.0 structural conversion (target, condition, obligations)
-- `XACMLUnsupportedFeatureError` for all removed constructs (CombinerParameters, EarliestVersion, LatestVersion, XPathVersion)
+- `XACMLUnsupportedFeatureError` for all removed constructs (CombinerParameters, EarliestVersion, LatestVersion, XPath 1.0)
+- RuleIds and VariableIds that are not valid ACAL local identifiers (URNs, typically) are rewritten, each forbidden character becoming `.`, with a note per identifier
+- XPath: attribute selectors become `XPathAttributeSelector` with their in-scope prefix bindings as `Namespaces`; XACML 3.0's XPath 2.0 identifier is translated; `xpath-node-match` arguments are reordered
 - `XACMLUnsupportedFeatureError` for all unimplemented constructs (unknown expression elements, unknown Policy children, XACML 2.0/3.0 request bodies)
 - `IncludeInResult` warning (emitted before the request-body error)
 - `XACMLUnsupportedFeatureError` is catchable as `ValueError`

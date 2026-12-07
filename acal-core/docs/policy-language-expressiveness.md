@@ -155,11 +155,17 @@ evaluating XPath expressions in `AttributeSelector` elements. ACAL 1.0 moved
 XPath support into a dedicated *XPath Profile*, separating it from core so that
 PDPs that do not support XPath do not need to implement it.
 
-**Disposition:** Error. XPath profile conversion is not yet implemented in this
-tool. The error message invites the user to contact the XACML TC or remove the
-element if their policy does not actually use XPath selectors. A future
-`--xpath-profile` option could enable conversion of XPath-related elements when
-the profile mapping is fully implemented.
+**Disposition:** XPath 2.0 is translated: XACML 3.0's identifier for it is not a
+valid ACAL value, so `XPathPolicyDefaults` carries the profile's
+`https://www.w3.org/TR/xpath20/` instead. A `PolicySet`'s `PolicySetDefaults` is
+read the same way. A declaration that nothing in the policy uses is dropped, since it
+governs nothing; many policies carry an XPath 1.0 declaration as boilerplate. XPath 1.0
+in a policy that does use XPath is an error, because the profile does not support it.
+
+Attribute selectors become the profile's `XPathAttributeSelector`. YACAL and JACAL
+have no XML namespaces, so the prefix bindings in scope at the selector element are
+carried on it as `Namespaces`. A default namespace other than the document's own is
+not carried; the reader warns, or errors under `--strict`.
 
 #### `IncludeInResult` on request `<Attribute>`
 
@@ -219,7 +225,7 @@ ALFA is a DSL, not a structured data format. The reader uses the `lark` parsing 
 | Unknown function names | `Apply` with `urn:custom:function:{name}` + `UserWarning` | (b) Lossy/warn | Error under `--strict` |
 | Infix `==` / `!=` on **bag** attributes | `<type>-is-in(scalar, bag)`, negated for `!=` | (d) Supplementary | N/A |
 | Bag element type with no `is-in` function | Falls back to `string-equal` + `UserWarning` | (b) Lossy/warn | Error under `--strict` |
-| `xpath` attribute datatype | Passed through; no ACAL 1.0 equivalent | (b) Lossy/warn | Error under `--strict` |
+| `xpath` attribute datatype | Passed through; not mapped to the XPath profile's `xpathExpression` | (b) Lossy/warn | Error under `--strict` |
 | `import` statement | No-op; symbol loading is handled by `--include` | (d) Supplementary | N/A |
 | `system.alfa` declarations | Discarded — PDP runtime config, no ACAL equivalent | (d) Supplementary | N/A |
 | `obligation` in `on permit` / `on deny` | `NoticeExpression { IsObligation: true, AppliesTo: Permit/Deny }` | (a) Direct | N/A |
@@ -283,8 +289,8 @@ promoted to `ALFAUnsupportedFeatureError` under `--strict`.
 ### Datatypes
 
 All 17 datatypes listed on alfa.guide pass through from attribute declarations to the
-neutral dict. The one exception is `xpath`, which has no ACAL 1.0 equivalent (ACAL 1.0
-does not include the `xpathExpression` data type) and emits a `UserWarning` at
+neutral dict. The one exception is `xpath`, which acal-convert does not map to the
+`xpathExpression` data type of ACAL's XPath profile, and which emits a `UserWarning` at
 attribute-declaration parse time — disposition (b).
 
 ### Functions

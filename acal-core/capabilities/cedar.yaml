@@ -284,7 +284,12 @@ acal_features:
       resource, context). ACAL allows arbitrary attribute-category URNs; anything outside
       those four has no Cedar home.
 
-  AttributeSelector:
+  XPathAttributeSelector:
+    exportable: false
+    disposition: c
+    note: Cedar has no XPath/JSONPath selector mechanism.
+
+  JSONPathAttributeSelector:
     exportable: false
     disposition: c
     note: Cedar has no XPath/JSONPath selector mechanism.

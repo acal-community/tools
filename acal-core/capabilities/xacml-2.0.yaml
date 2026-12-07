@@ -65,10 +65,20 @@ acal_features:
       by the element rather than named. An ACAL policy using any category outside the four
       built-ins cannot be expressed.
 
-  AttributeSelector:
-    exportable: partial
+  # ACAL's core AttributeSelector is abstract; a document only ever carries a profile's
+  # selector, under that profile's key, so the matrix is keyed the same way.
+  XPathAttributeSelector:
+    exportable: false
     disposition: c
-    note: ACAL 1.0 moved XPath into a dedicated profile; the mapping is not implemented.
+    note: >
+      XACML 2.0's AttributeSelector takes an XPath 1.0 RequestContextPath over the whole
+      request context. ACAL's selects within one category's Content with XPath 2.0 or later.
+      Neither direction translates faithfully.
+
+  JSONPathAttributeSelector:
+    exportable: false
+    disposition: c
+    note: XACML 2.0 has no JSONPath selector.
 
   NoticeExpression:
     exportable: partial

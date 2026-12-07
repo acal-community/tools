@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An XPath 2.0 attribute selector. The md prefix is declared on the root, an ancestor of the
+     selector; rec is declared on the selector itself. The reader must carry both bindings. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+        xmlns:md="urn:example:med:schemas:record"
+        PolicyId="urn:example:acal-convert:xacml3:xpath-selector"
+        Version="1.0"
+        RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-unless-permit">
+  <PolicyDefaults>
+    <XPathVersion>http://www.w3.org/TR/2007/REC-xpath20-20070123</XPathVersion>
+  </PolicyDefaults>
+  <Target/>
+  <Rule RuleId="permit-physicians" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">
+        <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">physician</AttributeValue>
+        <AttributeSelector xmlns:rec="urn:example:med:schemas:recipient"
+            Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
+            Path="md:record/rec:role/text()"
+            ContextSelectorId="urn:oasis:names:tc:xacml:3.0:content-selector"
+            DataType="http://www.w3.org/2001/XMLSchema#string"
+            MustBePresent="true"/>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

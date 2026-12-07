@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- XACML 2.0 selectors use an XPath 1.0 RequestContextPath over the whole request context. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:2.0:core:schema:os"
+        PolicyId="urn:example:acal-convert:xacml2:attribute-selector"
+        RuleCombiningAlgId="urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:permit-overrides">
+  <Target/>
+  <Rule RuleId="permit-physicians" Effect="Permit">
+    <Condition FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">
+      <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">physician</AttributeValue>
+      <AttributeSelector RequestContextPath="//Resource/ResourceContent/role/text()"
+          DataType="http://www.w3.org/2001/XMLSchema#string"/>
+    </Condition>
+  </Rule>
+</Policy>
