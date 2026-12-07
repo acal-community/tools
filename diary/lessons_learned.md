@@ -4,6 +4,31 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## check-new-imports-and-ci-changes-in-a-clean-env-before-pushing (December 6, 2026)
+
+**Rule**: Before pushing a change that edits a CI workflow, adds an `import` (in source *or*
+tests), or adds a dependency, run CI's exact install-and-test sequence in a throwaway clean
+environment: a fresh venv, the workflow's own `pip install` lines, an isolated `$HOME` for an
+empty cache, and the spec checked out at the ref CI pins. Confirm that a package imports when it
+is installed *alone*, not only beside its siblings. A dependency already on the dev machine, or
+pulled in by a sibling package, hides a failure that a fresh runner hits on the first run.
+
+**Why**: It happened twice, and the second time slipped through because the rule's wording
+was too narrow.
+
+- The CI setup installed `acal-explain`, whose `litellm` dependency failed to build in a fresh
+  venv. On the dev machine (anaconda) it was already installed, so the install "worked". The
+  simulation caught it, and litellm became an optional `[llm]` extra.
+- A new validator test imported PyYAML. Neither validator declares it, and the conda `base` env
+  has it, so every local run passed and the pushed commit failed CI at collection. The old rule
+  said "before committing a CI workflow", and this was a test file, so it was never applied. The
+  clean-venv run that confirmed the fix also exposed a second hidden dependency:
+  `jacal-validator` imported `ruamel.yaml` without declaring it and worked only when installed
+  beside `yacal-validator`.
+
+"It passes on my machine" is not evidence that it passes on a clean one. This pairs with
+`a-content-blind-cache-makes-a-test-suite-lie`: both are "green here, red there" failures.
+
 ## a-content-blind-cache-makes-a-test-suite-lie (July 2026)
 
 **Rule**: A cache keyed by *source identity* (path, URL, branch) but not by *content* will serve
@@ -365,24 +390,6 @@ The steps are sequential for a mundane reason — the packages' `tests/test_fixt
 share a basename, so pytest cannot collect them in one invocation — so this masking is structural
 to how the job is laid out, not a one-off.
 
-## simulate-a-ci-workflow-in-a-clean-env-before-committing-it (July 2026)
-
-**Rule**: Before committing a CI workflow, run its exact install-and-test sequence in a throwaway
-clean environment (fresh venv, isolated `$HOME` for an empty cache, freshly cloned dependencies).
-A dependency already present on the dev machine hides an install failure that a fresh runner will
-hit on the first run.
-
-**Why**: The CI setup installed `acal-explain`, whose `litellm` dependency pulls a heavy sdist
-stack (openai, tokenizers, tiktoken, aiohttp). On the dev machine litellm was already installed
-(anaconda), so `pip install -e ./acal-explain[dev]` "worked". In a fresh venv it failed to build,
-and — because it is a hard dependency — took acal-explain's own install down with it, which would
-have been a red first CI run debugged in the Actions UI instead of locally. The simulation caught
-it, and the fix was better than a workaround: litellm became an optional `[llm]` extra, since the
-code already imports it lazily and the tests mock it. The general trap: "it installs on my
-machine" is not evidence it installs on a clean one. (→ conversion-report-never-enters-the-document
-is unrelated; this pairs with a-content-blind-cache-makes-a-test-suite-lie — both are "green here,
-red there" failures.)
-
 ## strict-must-be-threaded-through-every-pass (July 2026)
 
 **Rule**: In a multi-pass reader, `strict` must reach *every* pass. A disposition-(b)
@@ -629,6 +636,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 Superseded or retired: history and what did not work, never current rules.
 
+- simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)
 - supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.
 - yacal-profile-and-statusdetail-hooks-need-local-normalization — superseded by [validators-use-the-published-schemas-as-published](records/decisions/validators-use-the-published-schemas-as-published.md)
 - yacal-spec-schema-has-three-yaml-bugs — retired 2026-12-06: The three YAML authoring bugs are fixed in the CSD-02 schema, and the patch that worked around them is removed.
