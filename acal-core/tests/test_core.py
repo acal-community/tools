@@ -1028,7 +1028,7 @@ def test_alfa_custom_combining_algo_warns():
         doc = load_alfa(str(ALFA / "custom-combining-algo.alfa"))
     assert any("myCustomAlgorithm" in str(x.message) for x in w), \
         f"Expected warning about custom algo, got: {[str(x.message) for x in w]}"
-    assert doc["Policy"]["CombiningAlgId"] == "myCustomAlgorithm"
+    assert doc["Policy"]["CombiningAlgId"] == "urn:custom:combining-algorithm:myCustomAlgorithm"
 
 
 def test_alfa_custom_combining_algo_strict_raises():
@@ -1385,7 +1385,7 @@ def test_load_with_report_does_not_swallow_non_user_warnings():
     with _w.catch_warnings(record=True) as caught:
         _w.simplefilter("always")
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr("acal_core.readers.load", lambda *a, **k: _emit())
+            mp.setattr("acal_core.readers._load_source", lambda *a, **k: _emit())
             from acal_core.readers import load_with_report as lwr
             doc, report = lwr("ignored", "yacal")
     assert not report.lossy
@@ -2162,7 +2162,8 @@ def test_cedar_template_becomes_parameterized_policy():
         doc = load_cedar(str(CEDAR / "template.cedar"))
     tmpl = [p for p in doc["Bundle"]["Policy"] if "Parameter" in p]
     assert len(tmpl) == 1
-    assert tmpl[0]["Parameter"] == [{"Name": "principal", "DataType": "{string}"}]
+    assert tmpl[0]["Parameter"] == [
+        {"Name": "principal", "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string"}]
     assert "VariableReference" in json.dumps(tmpl[0])
 
 
@@ -2532,3 +2533,208 @@ def test_local_id_rewrite_is_shared_and_uses_dots():
     assert to_local_id("template-edit for owner") == "template-edit.for.owner"
     assert to_local_id("ok.id-v2") == "ok.id-v2"
     assert to_local_id("123") == "id.123"
+
+
+# ---------------------------------------------------------------------------
+# Attribute ids a spoke cannot supply as URIs (Cedar names, non-URI ALFA ids)
+# ---------------------------------------------------------------------------
+
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE  # noqa: E402
+from acal_core.readers._attribute_ids import (  # noqa: E402
+    qualify_attribute_ids,
+    short_id_set_id,
+)
+
+_ATTR_SET = short_id_set_id(DEFAULT_ATTRIBUTE_ID_BASE)
+
+
+def _designator_ids(node) -> list[str]:
+    found = []
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if key == "AttributeDesignator":
+                found.append(child["AttributeId"])
+            found.extend(_designator_ids(child))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_designator_ids(item))
+    return found
+
+
+@cedar_required
+def test_cedar_attribute_names_get_the_base_as_a_short_identifier():
+    doc, report = load_with_report(str(CEDAR / "attr-chain.cedar"), "cedar")
+    bundle = doc["Bundle"]
+    assert bundle["ShortIdSet"] == [{"Id": _ATTR_SET, "ShortId": [
+        {"Name": "attr", "Value": DEFAULT_ATTRIBUTE_ID_BASE}]}]
+    ids = _designator_ids(doc)
+    assert "{attr}subscription.tier" in ids
+    # The reader made these ids up, so the mapping is published but is not a loss.
+    assert report.attribute_ids["subscription.tier"] == (
+        DEFAULT_ATTRIBUTE_ID_BASE + "subscription.tier")
+    assert not any("qualified" in n.message for n in report.notes)
+
+
+@cedar_required
+def test_cedar_generated_ids_do_not_trip_strict():
+    load(str(CEDAR / "simple-permit.cedar"), "cedar", strict=True)
+
+
+def _policies(node):
+    if isinstance(node, dict):
+        for key, child in node.items():
+            if key == "Policy":
+                for p in (child if isinstance(child, list) else [child]):
+                    yield p
+                    yield from _policies(p)
+            else:
+                yield from _policies(child)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _policies(item)
+
+
+@cedar_required
+def test_every_policy_that_uses_attr_references_the_set_and_no_other_does():
+    """References are not inherited: each scope object that uses the name needs its own."""
+    doc = load(str(CEDAR / "forbid-overrides.cedar"), "cedar")
+    def without_nested_scopes(node):
+        if isinstance(node, dict):
+            return {k: without_nested_scopes(v) for k, v in node.items()
+                    if k not in ("Policy", "SharedVariableDefinition")}
+        if isinstance(node, list):
+            return [without_nested_scopes(i) for i in node]
+        return node
+
+    checked = 0
+    for policy in _policies(doc):
+        uses = "{attr}" in json.dumps(without_nested_scopes(policy))
+        checked += uses
+        refs = policy.get("ShortIdSetReference", [])
+        assert (_ATTR_SET in refs) == uses, policy.get("PolicyId")
+    assert checked, "the fixture must exercise at least one policy that uses attr"
+
+
+def test_alfa_non_uri_ids_are_qualified_and_reported_as_lossy():
+    with pytest.warns(UserWarning, match="ALFA attribute id 'com.example.Attributes.subject.role'|"
+                                         "ALFA attribute id"):
+        doc = load(str(ALFA / "condition.alfa"), "alfa")
+    # A single policy is wrapped: the generated set can only live in a Bundle.
+    assert len(doc["Bundle"]["Policy"]) == 1
+    assert all(i.startswith("{attr}") or ":" in i for i in _designator_ids(doc))
+    _, report = load_with_report(str(ALFA / "condition.alfa"), "alfa")
+    assert report.lossy and report.attribute_ids
+
+
+def test_alfa_non_uri_ids_raise_under_strict():
+    with pytest.raises(ALFAUnsupportedFeatureError, match="not a valid absolute URI"):
+        load(str(ALFA / "condition.alfa"), "alfa", strict=True)
+
+
+def test_full_uris_writes_ids_out_and_keeps_a_bare_policy():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        doc = load(str(ALFA / "condition.alfa"), "alfa", full_uris=True)
+    assert "Policy" in doc and "ShortIdSet" not in json.dumps(doc)
+    assert all(i.startswith(DEFAULT_ATTRIBUTE_ID_BASE) or not i.startswith("{")
+               for i in _designator_ids(doc))
+
+
+def test_qualify_percent_encodes_names_and_leaves_uris_alone():
+    doc = {"Policy": {"PolicyId": "urn:x:p", "Version": "1", "CombiningAlgId": "urn:x:alg",
+                      "Target": {"Apply": {"FunctionId": "urn:x:f", "Argument": [
+                          {"AttributeDesignator": {"Category": "urn:x:c", "AttributeId": "my attr{x}"}},
+                          {"AttributeDesignator": {"Category": "urn:x:c", "AttributeId": "urn:xy:kept"}},
+                          {"AttributeDesignator": {"Category": "urn:x:c", "AttributeId": "https://x.example/kept"}},
+                          {"AttributeDesignator": {"Category": "urn:x:c", "AttributeId": "a/b:50%"}},
+                      ]}}}}
+    out, mapping = qualify_attribute_ids(doc, base="urn:acme:a:", full_uris=True)
+    # Everything outside the RFC 3986 unreserved set is encoded, % included, so the mapping
+    # is one-to-one and reversible, and a context handler applying it gets the same ids.
+    assert _designator_ids(out) == [
+        "urn:acme:a:my%20attr%7Bx%7D", "urn:xy:kept", "https://x.example/kept",
+        "urn:acme:a:a%2Fb%3A50%25"]
+    assert set(mapping) == {"my attr{x}", "a/b:50%"}
+
+
+@pytest.mark.parametrize("value,valid", [
+    ("urn:cedar:1.0:entity-uid", True),          # unregistered, but valid URN syntax
+    ("urn:custom:function:f", True),
+    ("urn:x:y", False),                          # namespace identifier shorter than 2
+    ("urn:com.github.example:y", False),         # dots are not allowed in a namespace id
+    ("urn:-ab:y", False),                        # nor a leading hyphen
+    ("urn:ab:", False),                          # empty namespace-specific string
+    ("https://github.com/acal-community/tools/id/attribute/", True),
+    ("role", False),
+])
+def test_identifier_validity_is_uri_plus_urn_syntax(value, valid):
+    from acal_core.readers._attribute_ids import is_valid_identifier_uri
+    assert is_valid_identifier_uri(value) is valid
+
+
+def test_qualify_rejects_a_relative_base():
+    with pytest.raises(ValueError, match="not a valid absolute URI"):
+        qualify_attribute_ids({"Policy": {}}, base="attributes/")
+
+
+def test_the_generated_set_id_follows_the_base():
+    """Two documents with different bases must not define one set Id differently."""
+    assert short_id_set_id("urn:acme:a:") != short_id_set_id(DEFAULT_ATTRIBUTE_ID_BASE)
+
+
+def test_provenance_carries_the_attribute_id_mapping():
+    from acal_core.metadata import ATTRIBUTE_IDS, provenance_attributes
+    _, report = load_with_report(str(ALFA / "condition.alfa"), "alfa")
+    attrs = {a["AttributeId"]: a for a in provenance_attributes(report)}
+    assert ATTRIBUTE_IDS in attrs
+    assert json.loads(attrs[ATTRIBUTE_IDS]["Value"][0]) == report.attribute_ids
+
+
+def test_matrix_id_base_defaults_match_the_code():
+    from acal_core.languages import capabilities
+    for dialect in ("cedar", "alfa", "xacml-3.0", "xacml-2.0"):
+        decision = capabilities(dialect)["decisions"]["attribute-id-base"]
+        assert decision["default"] == DEFAULT_ATTRIBUTE_ID_BASE, dialect
+
+
+def _xacml3_with(tmp_path, **attrs):
+    """rule-target-and-condition.xml with the given attribute values replaced."""
+    src = (XACML3 / "rule-target-and-condition.xml").read_text()
+    for old, new in attrs.items():
+        assert old in src, old
+        src = src.replace(old, new)
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    return f
+
+
+def test_xacml3_relative_attribute_id_is_qualified_and_reported(tmp_path):
+    """XACML 3.0 compared AttributeId="role" as a plain string; ACAL needs a URI."""
+    src = (XACML3 / "rule-target-and-condition.xml").read_text()
+    first = src.split('AttributeId="', 1)[1].split('"', 1)[0]
+    f = _xacml3_with(tmp_path, **{f'AttributeId="{first}"': 'AttributeId="role"'})
+    doc, report = load_with_report(str(f), "xacml")
+    assert "{attr}role" in _designator_ids(doc)
+    assert report.attribute_ids == {"role": DEFAULT_ATTRIBUTE_ID_BASE + "role"}
+    assert any("XACML attribute id 'role'" in n.message for n in report.notes)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid absolute URI"):
+        load(str(f), "xacml", strict=True)
+
+
+@pytest.mark.parametrize("attr", ["PolicyId", "FunctionId"])
+def test_xacml3_other_relative_identifiers_raise(tmp_path, attr):
+    src = (XACML3 / "rule-target-and-condition.xml").read_text()
+    first = src.split(f'{attr}="', 1)[1].split('"', 1)[0]
+    f = _xacml3_with(tmp_path, **{f'{attr}="{first}"': f'{attr}="mine"'})
+    with pytest.raises(XACMLUnsupportedFeatureError, match="'mine' is not a valid absolute URI"):
+        load(str(f), "xacml")
+
+
+def test_xacml4_attribute_ids_are_never_rewritten(tmp_path):
+    """XACML 4.0 is the hub: a bare name there is a short identifier, for validation to judge."""
+    src = (XACML4 / "simple-policy.xml").read_text().replace(
+        'AttributeId="urn:example:attribute:role"', 'AttributeId="role"')
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    doc, report = load_with_report(str(f), "xacml")
+    assert _designator_ids(doc) == ["role"] and not report.attribute_ids

@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from enum import Enum
 from typing import Any
 
+from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
 from ._xacml_identifiers import optional_datatype, remap_identifier
 
@@ -262,10 +263,39 @@ class _Converter:
         return f"{{{self._ns}}}{name}"
 
     def _ident(self, value: str | None) -> str | None:
+        if not self._remap:
+            return value
+        mapped = remap_identifier(value)
+        self._require_uri(mapped, value)
+        return mapped
+
+    def _policy_id(self, value: str | None) -> str | None:
+        """A PolicyId or reference: not remapped (it names the policy), but checked."""
+        if self._remap:
+            self._require_uri(value, value)
+        return value
+
+    def _attribute_id(self, value: str | None) -> str | None:
+        """An AttributeId: remapped, but not checked here. A relative one (XACML 2.0/3.0
+        allowed `role`) is qualified with a base after reading, like ALFA's, and reported."""
         return remap_identifier(value) if self._remap else value
 
     def _dt(self, value: str | None) -> str | None:
-        return optional_datatype(value) if self._remap else value
+        if not self._remap:
+            return value
+        self._require_uri(remap_identifier(value), value)
+        return optional_datatype(value)
+
+    def _require_uri(self, mapped: str | None, raw: str | None) -> None:
+        """XACML 2.0/3.0 typed identifiers as xs:anyURI, which admits relative values such as
+        `role`, compared as plain strings. ACAL identifiers are absolute URIs, so a relative
+        one other than an AttributeId (which is qualified automatically) is refused."""
+        if mapped and not is_valid_identifier_uri(mapped):
+            raise XACMLUnsupportedFeatureError(
+                f"Identifier {raw!r} is not a valid absolute URI. XACML {self._version.value} "
+                "compared it as a plain string; ACAL identifiers are absolute URIs. Give it "
+                "one in the source (attribute ids alone are qualified automatically)."
+            )
 
     def _local_id(self, value: str | None, what: str) -> str | None:
         """A rule Id or VariableId, rewritten to fit ACAL's LocalIdentifierType if it must be.
@@ -342,7 +372,7 @@ class _Converter:
 
     def _policy(self, elem: ET.Element) -> dict:
         p: dict = {}
-        _set_if(p, "PolicyId", elem.get("PolicyId"))
+        _set_if(p, "PolicyId", self._policy_id(elem.get("PolicyId")))
         _set_if(p, "Version", self._version_attr(elem))
         # XACML 3.0 uses RuleCombiningAlgId; 4.0 uses CombiningAlgId
         _set_if(p, "CombiningAlgId", self._ident(
@@ -375,7 +405,7 @@ class _Converter:
     # XACML 3.0 PolicySet → ACAL Policy (Policy absorbs PolicySet per ACAL 1.0)
     def _policyset(self, elem: ET.Element) -> dict:
         p: dict = {}
-        _set_if(p, "PolicyId", elem.get("PolicySetId"))
+        _set_if(p, "PolicyId", self._policy_id(elem.get("PolicySetId")))
         _set_if(p, "Version", self._version_attr(elem))
         _set_if(p, "CombiningAlgId", self._ident(elem.get("PolicyCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
@@ -597,7 +627,7 @@ class _Converter:
         # PolicyReferenceType (a PatternMatchIdReferenceType) uses "Id", not "PolicyId" —
         # the latter belongs to PolicyType/PolicySetType, the thing being referenced, not the
         # reference itself.
-        ref: dict = {"Id": (elem.text or "").strip()}
+        ref: dict = {"Id": self._policy_id((elem.text or "").strip())}
         _set_if(ref, "Version", elem.get("Version"))
         return ref
 
@@ -769,7 +799,7 @@ class _Converter:
             category = self._ident(elem.get("Category"))
         d: dict = {
             "Category": category,
-            "AttributeId": self._ident(elem.get("AttributeId")),
+            "AttributeId": self._attribute_id(elem.get("AttributeId")),
         }
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
         if _bool_attr(elem, "MustBePresent"):
@@ -924,7 +954,7 @@ class _Converter:
     def _attr_desig(self, elem: ET.Element) -> dict:
         d: dict = {
             "Category": self._ident(elem.get("Category")),
-            "AttributeId": self._ident(elem.get("AttributeId")),
+            "AttributeId": self._attribute_id(elem.get("AttributeId")),
         }
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
         if _bool_attr(elem, "MustBePresent"):
@@ -1049,7 +1079,7 @@ class _Converter:
         """
         result = []
         for aa in parent.findall(self._t("AttributeAssignment")):
-            entry: dict = {"AttributeId": self._ident(aa.get("AttributeId"))}
+            entry: dict = {"AttributeId": self._attribute_id(aa.get("AttributeId"))}
             cat = aa.get("Category")
             if cat:
                 entry["Category"] = self._ident(cat)
@@ -1104,7 +1134,7 @@ class _Converter:
     def _aae_list(self, parent: ET.Element) -> list:
         result = []
         for aae in parent.findall(self._t("AttributeAssignmentExpression")):
-            entry: dict = {"AttributeId": self._ident(aae.get("AttributeId"))}
+            entry: dict = {"AttributeId": self._attribute_id(aae.get("AttributeId"))}
             cat = aae.get("Category")
             if cat:
                 entry["Category"] = self._ident(cat)
@@ -1245,7 +1275,7 @@ class _Converter:
         return entity
 
     def _request_attribute(self, elem: ET.Element) -> dict:
-        attr: dict = {"AttributeId": self._ident(elem.get("AttributeId"))}
+        attr: dict = {"AttributeId": self._attribute_id(elem.get("AttributeId"))}
         self._reject_xpath_expression_value(elem.get("DataType"), "A <RequestAttribute>")
         _set_if(attr, "DataType", self._dt(elem.get("DataType")))
         _set_if(attr, "Issuer", elem.get("Issuer"))

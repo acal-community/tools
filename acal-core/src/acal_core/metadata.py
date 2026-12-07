@@ -76,11 +76,15 @@ CONVERSION_REPORT = PROVENANCE_NS + "conversion-report"
 #: The distinction is not ceremony: an identifier in the OASIS namespace is a claim that
 #: the TC has assigned it, and a payload whose structure only this repository defines has
 #: no business making that claim.
-TOOL_NS = "urn:com.github.acal-community.tools:1.0:provenance:"
+TOOL_NS = "https://github.com/acal-community/tools/id/provenance/"
 
 #: The source language's declarations, as a JSON object. Tool-namespaced because the shape
 #: is per-language and defined here — see `acal_core.readers.alfa.symbol_table_as_dict`.
 SOURCE_SYMBOLS = TOOL_NS + "source-symbols"
+#: The attribute ids the conversion gave a base, source id -> ACAL id, as a JSON object.
+#: Whoever builds requests for the converted policy needs it; tool-namespaced for the same
+#: reason as SOURCE_SYMBOLS.
+ATTRIBUTE_IDS = TOOL_NS + "attribute-ids"
 
 #: Document root keys a `Metadata` property may attach to. A YACAL/JACAL document is
 #: either ``{Policy: PolicyType}`` or ``{Bundle: BundleType}``, and both types take
@@ -152,6 +156,14 @@ def provenance_attributes(
             attribute(
                 SOURCE_SYMBOLS,
                 json.dumps(report.source_symbols, separators=(",", ":"), sort_keys=True),
+            )
+        )
+
+    if report.attribute_ids:
+        attrs.append(
+            attribute(
+                ATTRIBUTE_IDS,
+                json.dumps(report.attribute_ids, separators=(",", ":"), sort_keys=True),
             )
         )
 

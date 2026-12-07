@@ -6,7 +6,7 @@ import click
 
 from acal_core import metadata as acal_metadata
 from acal_core.languages import READ_FORMATS, WRITE_FORMATS
-from acal_core.readers import detect_format, load, load_with_report
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, detect_format, load, load_with_report
 from acal_core.writers import write
 
 
@@ -65,6 +65,25 @@ from acal_core.writers import write
     ),
 )
 @click.option(
+    "--id-base",
+    default=DEFAULT_ATTRIBUTE_ID_BASE,
+    show_default=True,
+    help=(
+        "Base URI for attribute ids the source language cannot supply as URIs: Cedar "
+        "attribute names, and ALFA attribute ids that are not absolute URIs. Each becomes "
+        "<base><name>. Requests for the converted policy must use the new ids."
+    ),
+)
+@click.option(
+    "--full-uris",
+    is_flag=True,
+    default=False,
+    help=(
+        "Write those attribute ids out in full. By default the base is defined once, as the "
+        "short identifier 'attr', and each id is written {attr}<name>."
+    ),
+)
+@click.option(
     "--provenance",
     is_flag=True,
     default=False,
@@ -93,7 +112,7 @@ from acal_core.writers import write
     ),
 )
 def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, include_files, debug,
-         fail_closed, provenance):
+         fail_closed, id_base, full_uris, provenance):
     if no_strict:
         strict = False
     """Convert ACAL policy documents between formats.
@@ -142,7 +161,7 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
         if provenance:
             data, report = load_with_report(
                 input_file, fmt, strict=strict, include=include_files,
-                debug=debug, fail_closed=fail_closed,
+                debug=debug, fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
             )
             acal_metadata.stamp_provenance(data, report, tool=_tool_identity())
             # load_with_report captures the fidelity warnings instead of letting them
@@ -151,7 +170,10 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
             for note in report.notes:
                 click.echo(f"Warning: {note.message}", err=True)
         else:
-            data = load(input_file, fmt, strict=strict, include=include_files, debug=debug, fail_closed=fail_closed)
+            data = load(
+                input_file, fmt, strict=strict, include=include_files, debug=debug,
+                fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
+            )
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
 

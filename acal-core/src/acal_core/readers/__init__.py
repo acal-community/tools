@@ -3,6 +3,7 @@ from pathlib import Path
 
 from ..languages import EXT_TO_FORMAT, READ_FORMATS, detect_dialect
 from ..report import LOSSY, ConversionReport
+from ._attribute_ids import DEFAULT_ATTRIBUTE_ID_BASE, qualify_attribute_ids
 
 # Re-export language-specific errors so callers can catch them by name.
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
@@ -71,6 +72,62 @@ def load(
     include: tuple[str, ...] = (),
     debug: bool = False,
     fail_closed: bool = False,
+    id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
+    full_uris: bool = False,
+) -> dict:
+    doc = _load_source(
+        path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+    )
+    doc, _ = _qualify(doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris)
+    return doc
+
+
+# Spokes whose attribute ids may not be valid identifier URIs, and how a rewrite is reported:
+# True means the source author chose the id (and requests sent it), so the rewrite is a loss;
+# False means the reader made the id up, so it is not.
+_QUALIFIED_SPOKES = {"cedar": False, "alfa": True, "xacml-2.0": True, "xacml-3.0": True}
+
+
+def _qualify(
+    doc: dict, path: str, fmt: str, *, strict: bool, id_base: str, full_uris: bool
+) -> tuple[dict, dict[str, str]]:
+    """Give a spoke's invalid attribute ids a base (see _attribute_ids).
+
+    Where the source author chose the id (ALFA, XACML 2.0/3.0), requests sent it, so each
+    rewrite is reported as a loss and refused under --strict. Cedar has no attribute ids to
+    lose: the reader made the id up, so the mapping is returned (for the conversion report)
+    but not reported as a loss. Hub input (XACML 4.0, YACAL, JACAL) is never rewritten.
+    """
+    key = fmt
+    if fmt == "xacml":
+        try:
+            key = detect_dialect(path, fmt)
+        except (ValueError, OSError):
+            return doc, {}
+    if key not in _QUALIFIED_SPOKES:
+        return doc, {}
+    doc, mapping = qualify_attribute_ids(doc, base=id_base, full_uris=full_uris)
+    if _QUALIFIED_SPOKES[key]:
+        error = XACMLUnsupportedFeatureError if fmt == "xacml" else ALFAUnsupportedFeatureError
+        language = "XACML" if fmt == "xacml" else "ALFA"
+        for source, uri in mapping.items():
+            msg = (
+                f"{language} attribute id {source!r} is not a valid absolute URI; it was "
+                f"qualified as {uri!r}. Requests for the converted policy must send the new id."
+            )
+            if strict:
+                raise error(msg)
+            warnings.warn(msg, UserWarning, stacklevel=3)
+    return doc, mapping
+
+
+def _load_source(
+    path: str,
+    fmt: str,
+    strict: bool = False,
+    include: tuple[str, ...] = (),
+    debug: bool = False,
+    fail_closed: bool = False,
 ) -> dict:
     if fmt not in READ_FORMATS:
         raise ValueError(
@@ -99,6 +156,8 @@ def load_with_report(
     include: tuple[str, ...] = (),
     debug: bool = False,
     fail_closed: bool = False,
+    id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
+    full_uris: bool = False,
 ) -> tuple[dict, ConversionReport]:
     """Load a policy and report what the reader had to compromise on.
 
@@ -122,9 +181,12 @@ def load_with_report(
                 path, strict=strict, include=include, debug=debug, fail_closed=fail_closed
             )
         else:
-            doc = load(
+            doc = _load_source(
                 path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
             )
+        doc, report.attribute_ids = _qualify(
+            doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris
+        )
 
     for entry in caught:
         if issubclass(entry.category, UserWarning):

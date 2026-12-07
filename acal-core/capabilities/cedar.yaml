@@ -118,6 +118,36 @@ decisions:
       reject:
         consequence: Refuse to convert rather than lose any metadata.
 
+  attribute-id-base:
+    question: >
+      Cedar has attribute names, not ids, so the reader makes each ACAL AttributeId up as
+      <base><name>. Requests for the converted policy must send these ids. Which base?
+    triggers: any AttributeDesignator is synthesized
+    default: "https://github.com/acal-community/tools/id/attribute/"
+    flag: "--id-base"
+    options:
+      default:
+        consequence: The project's own namespace. Fine for trying things out.
+      your-own:
+        consequence: >
+          An absolute URI your organization owns (e.g. urn:acme:attribute:), so converted
+          policies name attributes in your namespace.
+
+  attribute-id-form:
+    question: >
+      Write those ids as {attr}<name>, with the base defined once in a generated short
+      identifier set, or write each id out in full?
+    triggers: any AttributeDesignator is synthesized
+    default: short-identifier
+    flag: "--full-uris"
+    options:
+      short-identifier:
+        consequence: >
+          Readable, and the base is a one-line change. The output is a Bundle carrying the
+          set, and every policy that uses an id references it.
+      full-uris:
+        consequence: Self-contained ids; no generated set.
+
 # Note: there is deliberately no `template-handling` decision. A template *link* is a runtime
 # instantiation supplied through Cedar's policy-set / entities API, never present in policy
 # text, so a template in a .cedar file is always uninstantiated. There is nothing to expand

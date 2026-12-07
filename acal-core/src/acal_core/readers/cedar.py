@@ -302,7 +302,12 @@ class _Converter:
         """A Cedar template → an ACAL Policy with Parameter declarations."""
         params: list[dict] = []
         for slot in _template_slots(tmpl):
-            params.append({"Name": slot.lstrip("?"), "DataType": "{string}"})
+            # The full URN: "{string}" is a short identifier, and nothing references the core
+            # set that defines it (a set is never implied), so it did not resolve.
+            params.append({
+                "Name": slot.lstrip("?"),
+                "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
+            })
 
         inner_rule = self._rule(policy_id, tmpl)
         policy: dict[str, Any] = {

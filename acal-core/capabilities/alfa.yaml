@@ -7,6 +7,47 @@ dialect: alfa
 direction: import-only
 reference: https://alfa.guide/
 
+# ---------------------------------------------------------------------------
+# Decisions — see the cedar.yaml header for how these are consumed.
+# ---------------------------------------------------------------------------
+
+decisions:
+
+  attribute-id-base:
+    question: >
+      ALFA lets an attribute's `id` be any string. ACAL needs an absolute URI (or a short
+      identifier that resolves to one), so an id such as "role" is qualified as <base><name>.
+      The author chose that id and requests sent it; they must send the new one. Which base,
+      or refuse?
+    triggers: an attribute id is not an absolute URI
+    default: "https://github.com/acal-community/tools/id/attribute/"
+    flag: "--id-base"
+    options:
+      default:
+        consequence: The project's own namespace; each qualified id is reported as a loss.
+      your-own:
+        consequence: An absolute URI your organization owns; each id is reported as a loss.
+      reject:
+        flag: "--strict"
+        consequence: >
+          Refuse to convert, so the author qualifies the ids in the source and the request
+          contract stays theirs to define.
+
+  attribute-id-form:
+    question: >
+      Write qualified ids as {attr}<name>, with the base defined once in a generated short
+      identifier set, or write each id out in full?
+    triggers: an attribute id is not an absolute URI
+    default: short-identifier
+    flag: "--full-uris"
+    options:
+      short-identifier:
+        consequence: >
+          Readable, and the base is a one-line change. The output is a Bundle carrying the
+          set, and every policy that uses an id references it.
+      full-uris:
+        consequence: Self-contained ids; no generated set, and a single policy stays a Policy.
+
 acal_features:
 
   PolicyId:

@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 
 from acal_core.languages import DIALECTS, READ_FORMATS
-from acal_core.readers import detect_format, load_with_report
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, detect_format, load_with_report
 
 from .analyzer import analyze
 from .config import Config
@@ -64,6 +64,22 @@ from .output import render
     ),
 )
 @click.option(
+    "--id-base",
+    default=DEFAULT_ATTRIBUTE_ID_BASE,
+    show_default=True,
+    help=(
+        "Base URI for attribute ids the source language cannot supply as URIs (Cedar "
+        "attribute names, non-URI ALFA ids). Same meaning as acal-convert --id-base, so the "
+        "policy explained is the policy acal-convert writes."
+    ),
+)
+@click.option(
+    "--full-uris",
+    is_flag=True,
+    default=False,
+    help="Write those attribute ids out in full rather than as {attr}<name>, as acal-convert does.",
+)
+@click.option(
     "--check-export",
     "export_targets",
     multiple=True,
@@ -90,6 +106,8 @@ def main(
     include_files: tuple[str, ...],
     strict: bool,
     fail_closed: bool,
+    id_base: str,
+    full_uris: bool,
     export_targets: tuple[str, ...],
     model: str | None,
 ) -> None:
@@ -129,7 +147,8 @@ def main(
 
     try:
         doc, report = load_with_report(
-            input_file, fmt, strict=strict, include=include_files, fail_closed=fail_closed
+            input_file, fmt, strict=strict, include=include_files, fail_closed=fail_closed,
+            id_base=id_base, full_uris=full_uris,
         )
     except Exception as exc:
         raise click.ClickException(f"Failed to load policy: {exc}") from exc

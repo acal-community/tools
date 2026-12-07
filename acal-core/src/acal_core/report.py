@@ -49,6 +49,11 @@ class ConversionReport:
     # policy, so reporting it as fidelity loss would cry wolf. It is source material a
     # writer back to that language would need, and it is empty for every other reader.
     source_symbols: dict = field(default_factory=dict)
+    # Attribute ids the conversion gave a base, {source id: ACAL id}. Not a note: whoever
+    # builds requests for the converted policy must send these ids, which is a contract to
+    # publish, not necessarily a loss (for Cedar the reader made the id up). Where it is a loss
+    # (ALFA, whose author chose the id) the reader also adds a note.
+    attribute_ids: dict = field(default_factory=dict)
 
     @property
     def lossy(self) -> bool:
@@ -67,4 +72,5 @@ class ConversionReport:
                 {"kind": n.kind, "construct": n.construct, "message": n.message}
                 for n in self.notes
             ],
+            "attribute_ids": dict(self.attribute_ids),
         }

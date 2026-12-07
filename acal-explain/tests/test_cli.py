@@ -231,3 +231,14 @@ def test_cli_native_xacml4_input_reports_no_round_trip_gaps(runner):
     payload = json.loads(result.output)
     assert payload["source_dialect"] == "xacml-4.0"
     assert payload["export_gaps"] == {}
+
+
+def test_cli_id_base_reaches_the_loader(runner):
+    """The policy explained must be the one acal-convert writes, ids included."""
+    alfa = _CORE_FIXTURES / "alfa" / "condition.alfa"
+    with patch("acal_explain.llm.litellm") as mock_litellm:
+        mock_litellm.completion.side_effect = _mock_completion()
+        result = runner.invoke(main, [
+            "--format", "json", "--id-base", "urn:acme:attr:", "--full-uris", str(alfa)])
+    assert result.exit_code == 0, result.output
+    assert "urn:acme:attr:" in result.output

@@ -627,7 +627,9 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [Every reader UserWarning becomes a lossy report note and may raise under --strict; a fact that is not a loss needs its own report field.](records/lessons/a-report-fact-that-is-not-a-loss-needs-its-own-field.md)
 - [A capability-matrix entry is matched against document keys, so a spec key rename leaves the entry matching nothing, silently.](records/lessons/capability-matrices-are-keyed-by-document-keys.md)
+- [A urn: identifier can be a valid URI and an invalid URN; check RFC 8141 namespace syntax before adopting one.](records/lessons/check-urn-syntax-before-adopting-a-namespace.md)
 - [The validators do not check that a FunctionId names a defined function; check new fixture function ids against the spec's function tables.](records/lessons/passing-validation-does-not-prove-a-function-exists.md)
 - [A schema patched at load time silently replaces the published one in every test](records/lessons/a-load-time-schema-patch-becomes-the-spec-you-test-against.md)
 - [A rule-driven checker must report rules it skipped or crashed on, never count them as run](records/lessons/an-unevaluated-rule-must-never-count-as-evaluated.md)

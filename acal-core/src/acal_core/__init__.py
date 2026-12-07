@@ -23,7 +23,15 @@ from .report import ConversionNote, ConversionReport
 from .writers import write, write_to_string
 
 
-def convert(path: str, *, from_fmt: str | None = None, to_fmt: str, strict: bool = False) -> str:
+def convert(
+    path: str,
+    *,
+    from_fmt: str | None = None,
+    to_fmt: str,
+    strict: bool = False,
+    id_base: str | None = None,
+    full_uris: bool = False,
+) -> str:
     """Convert a policy file and return the serialized output as a string.
 
     Args:
@@ -31,6 +39,9 @@ def convert(path: str, *, from_fmt: str | None = None, to_fmt: str, strict: bool
         from_fmt: Input format. Auto-detected if None. See `READ_FORMATS`.
         to_fmt: Output format. See `WRITE_FORMATS`.
         strict: If True, treat non-semantic deprecations as errors.
+        id_base: Base URI for attribute ids a spoke cannot supply (Cedar, ALFA). None means
+            the project default.
+        full_uris: Write those ids out in full instead of as `{attr}<name>`.
 
     Returns:
         Serialized policy document as a string.
@@ -41,5 +52,6 @@ def convert(path: str, *, from_fmt: str | None = None, to_fmt: str, strict: bool
             "Cannot determine input format from file extension. "
             f"Use from_fmt= to specify one of: {sorted(READ_FORMATS)}."
         )
-    data = load(path, fmt, strict=strict)
+    kwargs = {"id_base": id_base} if id_base else {}
+    data = load(path, fmt, strict=strict, full_uris=full_uris, **kwargs)
     return write_to_string(data, to_fmt)

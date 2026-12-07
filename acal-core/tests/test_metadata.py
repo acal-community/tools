@@ -432,7 +432,7 @@ def test_source_symbols_use_the_tool_namespace_not_the_oasis_one():
     The generic provenance facts are candidates for standardisation and keep the OASIS
     namespace; a per-language symbol table is not.
     """
-    assert metadata.SOURCE_SYMBOLS.startswith("urn:com.github.acal-community.tools:")
+    assert metadata.SOURCE_SYMBOLS.startswith("https://github.com/acal-community/tools/id/")
     assert metadata.SOURCE_LANGUAGE.startswith("urn:oasis:names:tc:acal:")
 
 

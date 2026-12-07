@@ -13,6 +13,44 @@ dialect: xacml-3.0
 direction: import-only
 reference: http://docs.oasis-open.org/xacml/3.0/xacml-3.0-core-spec-os-en.html
 
+# ---------------------------------------------------------------------------
+# Decisions — see the cedar.yaml header for how these are consumed.
+# ---------------------------------------------------------------------------
+
+decisions:
+
+  attribute-id-base:
+    question: >
+      XACML 3.0 typed AttributeId as xs:anyURI, which admits relative values such as
+      "role", compared as plain strings. ACAL needs an absolute URI, so such an id is
+      qualified as <base><name>, percent-encoded. Requests must send the new id (a context
+      handler can apply the same mapping). Which base, or refuse? Other relative
+      identifiers (Category, DataType, FunctionId, PolicyId) are always refused.
+    triggers: an AttributeId is not a valid absolute URI
+    default: "https://github.com/acal-community/tools/id/attribute/"
+    flag: "--id-base"
+    options:
+      default:
+        consequence: The project's own namespace; each qualified id is reported as a loss.
+      your-own:
+        consequence: An absolute URI your organization owns; each id is reported as a loss.
+      reject:
+        flag: "--strict"
+        consequence: Refuse to convert, so the ids are given URIs in the source.
+
+  attribute-id-form:
+    question: Write qualified ids as {attr}<name>, or write each id out in full?
+    triggers: an AttributeId is not a valid absolute URI
+    default: short-identifier
+    flag: "--full-uris"
+    options:
+      short-identifier:
+        consequence: >
+          Readable; the output is a Bundle carrying the generated set, referenced by every
+          policy that uses an id.
+      full-uris:
+        consequence: Self-contained ids; no generated set.
+
 acal_features:
 
   PolicyId:

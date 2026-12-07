@@ -12,6 +12,8 @@ import pytest
 import ruamel.yaml
 from click.testing import CliRunner
 
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE
+
 from acal_converter import cli
 from acal_converter.cli import main
 from acal_core.readers.yacal import load as load_yacal
@@ -158,7 +160,40 @@ def test_cli_alfa_to_jacal(runner):
     ])
     assert result.exit_code == 0, result.output
     doc = json.loads(result.output)
-    assert "Policy" in doc
+    # Non-URI ALFA attribute ids are written {attr}<name>, and the set defining `attr` can
+    # only live in a Bundle, so the single policy arrives wrapped in one.
+    assert [s["ShortId"] for s in doc["Bundle"]["ShortIdSet"]] == [
+        [{"Name": "attr", "Value": DEFAULT_ATTRIBUTE_ID_BASE}]]
+    assert len(doc["Bundle"]["Policy"]) == 1
+
+
+def test_cli_full_uris_writes_attribute_ids_out(runner):
+    result = runner.invoke(main, [
+        "--from", "alfa", "--to", "jacal", "--full-uris",
+        str(ALFA / "condition.alfa"),
+    ])
+    assert result.exit_code == 0, result.output
+    doc = json.loads(result.output)
+    assert "Policy" in doc and "{attr}" not in result.output
+    assert DEFAULT_ATTRIBUTE_ID_BASE in result.output
+
+
+def test_cli_id_base_sets_the_base(runner):
+    result = runner.invoke(main, [
+        "--from", "alfa", "--to", "jacal", "--full-uris", "--id-base", "urn:acme:attr:",
+        str(ALFA / "condition.alfa"),
+    ])
+    assert result.exit_code == 0, result.output
+    assert "urn:acme:attr:" in result.output and DEFAULT_ATTRIBUTE_ID_BASE not in result.output
+
+
+def test_cli_id_base_must_be_an_absolute_uri(runner):
+    result = runner.invoke(main, [
+        "--from", "alfa", "--to", "jacal", "--id-base", "attributes/",
+        str(ALFA / "condition.alfa"),
+    ])
+    assert result.exit_code != 0
+    assert "not a valid absolute URI" in result.output
 
 
 def test_cli_alfa_strict_warns_exit_nonzero(runner):
@@ -260,7 +295,7 @@ def test_cli_alfa_axiomatics_portal(runner):
     ])
     assert result.exit_code == 0, result.output
     doc = json.loads(result.output)
-    assert "Policy" in doc
+    assert "Policy" in doc or "Policy" in doc.get("Bundle", {})
 
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,45 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## source-language-symbols-ride-document-metadata-in-the-tool-namespace (December 7, 2026) (→ ADR-0007)
+
+An ALFA attribute declaration binds four facts — short name, `id`, `category`, `type` — and
+`ShortIdType` is `Name` → `Value`, so two of them have nowhere to go. They ride the
+document-level `Metadata` instead, as the source language's whole symbol table serialized to
+one JSON attribute under `https://github.com/acal-community/tools/id/provenance/source-symbols`.
+`ShortIdType` is left alone.
+
+**WHY**: the obvious fix — `Metadata` on `ShortIdType` — was the wrong ask twice over.
+Mechanically, `ShortIdType` is attribute-only in the XSD, so a child element converts it from
+an empty complexType into one with a content model, in the type with the most instances per
+document. Structurally, it would put the same fact in two places, since the transformer must
+stamp `category` and datatype onto every referencing `AttributeDesignator` regardless.
+
+The alternative on the table — model each declaration as a `SharedVariableDefinition` wrapping
+an `AttributeDesignator` — needs no schema change at all, and was still rejected: a
+`SharedVariableDefinition` is normative and evaluable. It fabricates policy content to store
+facts that are not policy, so the document gains variables its author never wrote and no reader
+can afterwards tell a synthesised one from an intended one. Same category error as
+`PolicyIssuer`, one level down.
+
+The payoff is that the *ask* shrinks. With ALFA solved inside the container, the required
+attachment points drop from five (`Bundle`, `Policy`, `ShortIdSet`, `ShortId`,
+`SharedVariableDefinition`) to two — one new type, one sentence of normative text.
+`ShortIdSetType` and `SharedVariableDefinitionType` remain reasonable and are documented as
+not-required rather than dropped.
+
+Two notes on honesty here: the payload uses the **tool** namespace, not
+`urn:oasis:names:tc:acal:1.0:`, because an identifier in the OASIS namespace claims TC
+assignment and this payload's shape is defined only by this repository. And this **preserves**
+what a writer back to ALFA would need — it does not restore ALFA. There is no ALFA writer
+(`languages.py`: `can_write=False`), so calling it round-tripping would overclaim.
+
+The tool namespace is `https://github.com/acal-community/tools/id/`. It was first written as
+`urn:com.github.acal-community.tools:1.0:…`, which is a valid URI but not a valid URN: RFC 8141
+allows only letters, digits and hyphens in a namespace identifier (→
+spoke-identifiers-stay-if-valid-and-are-qualified-otherwise). The project owns no domain; the
+GitHub URL is under the organization's control and needs no registration.
+
 ## two-layer-validation-and-three-exit-codes (December 6, 2026)
 
 The validators run in two layers, JSON Schema structural validation first and the
@@ -472,39 +511,6 @@ Three shapes were forced by the spec rather than chosen:
 timestamps and tags — needs that had been served by `PolicyIssuer`. Provenance is therefore a URN
 namespace *inside* `Metadata`, not a type of its own.
 
-## source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) (→ ADR-0007)
-
-An ALFA attribute declaration binds four facts — short name, `id`, `category`, `type` — and
-`ShortIdType` is `Name` → `Value`, so two of them have nowhere to go. They ride the
-document-level `Metadata` instead, as the source language's whole symbol table serialized to
-one JSON attribute under `urn:com.github.acal-community.tools:1.0:provenance:source-symbols`.
-`ShortIdType` is left alone.
-
-**WHY**: the obvious fix — `Metadata` on `ShortIdType` — was the wrong ask twice over.
-Mechanically, `ShortIdType` is attribute-only in the XSD, so a child element converts it from
-an empty complexType into one with a content model, in the type with the most instances per
-document. Structurally, it would put the same fact in two places, since the transformer must
-stamp `category` and datatype onto every referencing `AttributeDesignator` regardless.
-
-The alternative on the table — model each declaration as a `SharedVariableDefinition` wrapping
-an `AttributeDesignator` — needs no schema change at all, and was still rejected: a
-`SharedVariableDefinition` is normative and evaluable. It fabricates policy content to store
-facts that are not policy, so the document gains variables its author never wrote and no reader
-can afterwards tell a synthesised one from an intended one. Same category error as
-`PolicyIssuer`, one level down.
-
-The payoff is that the *ask* shrinks. With ALFA solved inside the container, the required
-attachment points drop from five (`Bundle`, `Policy`, `ShortIdSet`, `ShortId`,
-`SharedVariableDefinition`) to two — one new type, one sentence of normative text.
-`ShortIdSetType` and `SharedVariableDefinitionType` remain reasonable and are documented as
-not-required rather than dropped.
-
-Two notes on honesty here: the payload uses the **tool** namespace, not
-`urn:oasis:names:tc:acal:1.0:`, because an identifier in the OASIS namespace claims TC
-assignment and this payload's shape is defined only by this repository. And this **preserves**
-what a writer back to ALFA would need — it does not restore ALFA. There is no ALFA writer
-(`languages.py`: `can_write=False`), so calling it round-tripping would overclaim.
-
 ## unadopted-spec-changes-are-applied-by-name-never-by-leniency (July 2026) (→ ADR-0007)
 
 A schema change we want but the TC has not adopted lives in `docs/proposals/<name>/` as
@@ -743,8 +749,10 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 
 # Index of the other entries in force
 
+- [Invalid spoke attribute ids become <base><percent-encoded name>, written {attr}<name> by default; ALFA/XACML rewrites are losses, Cedar's a published mapping.](records/decisions/attribute-ids-are-qualified-with-a-base.md)
 - [While the toolchain is reset for CSD-02, GitHub issues are filed only for larger, architectural changes; small findings are fixed in the current work.](records/decisions/issues-are-for-architectural-changes-during-the-reset.md)
 - [A source rule Id or VariableId that is not an ACAL local identifier is rewritten by one shared rule: forbidden characters become '.'.](records/decisions/readers-rewrite-local-identifiers-one-way.md)
+- [An identifier a spoke supplies or a reader invents stays as it is if it is a valid URI (RFC 8141 syntax for urn:); otherwise it is modified.](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise.md)
 - [XACML attribute selectors convert to XPathAttributeSelector carrying every prefixed in-scope namespace binding; a foreign default namespace is reported, not carried.](records/decisions/xacml-selectors-carry-their-in-scope-namespaces.md)
 - [Conversion drops an XPath version declaration that governs nothing and fails only when XPath is used with a version ACAL lacks; validation always fails such a declaration.](records/decisions/xpath-declarations-are-judged-by-the-output.md)
 - [CI validates against a tagged committee draft of the spec, moved deliberately](records/decisions/ci-pins-a-published-spec-draft.md)
@@ -755,6 +763,7 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 Superseded or retired: history and what did not work, never current rules.
 
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
+- source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) — superseded by [source-language-symbols-ride-document-metadata-in-the-tool-namespace](records/decisions/source-language-symbols-ride-document-metadata-in-the-tool-namespace.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
 - jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.

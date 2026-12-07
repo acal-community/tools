@@ -1105,12 +1105,15 @@ class AlfaTransformer(Transformer):
         algo_name = str(items[0])
         if algo_name in ACAL_COMBINING_ALGO_MAP:
             return ACAL_COMBINING_ALGO_MAP[algo_name]
+        # A bare name is not an ACAL identifier (it would read as an unresolvable short
+        # identifier), so it gets a URN the way an unknown function does (urn:custom:function:).
+        alg_id = f"urn:custom:combining-algorithm:{algo_name}"
         self._warn_or_raise(
-            f"Unknown combining algorithm {algo_name!r}. Passing through as-is. "
-            "Standard: denyOverrides, permitOverrides, firstApplicable, "
-            "denyUnlessPermit, permitUnlessDeny, onlyOneApplicable."
+            f"Unknown combining algorithm {algo_name!r}. Mapping to {alg_id!r}; a PDP must "
+            "implement it under that id. Standard: denyOverrides, permitOverrides, "
+            "firstApplicable, denyUnlessPermit, permitUnlessDeny, onlyOneApplicable."
         )
-        return algo_name
+        return alg_id
 
     def _split_body(self, body_items: list) -> tuple[list, Any, list, list]:
         notices: list = []

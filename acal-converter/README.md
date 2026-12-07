@@ -48,10 +48,37 @@ acal-convert [OPTIONS] FILE
 | `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`. Auto-detected from file content if omitted. |
 | `--to FORMAT` | **Required.** Output format: `yacal` or `jacal`. |
 | `--strict` / `--no-strict` | Whether to treat non-semantic deprecations (e.g. `IncludeInResult`) as errors. Default: `--no-strict`. |
+| `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 2.0/3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
+| `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
 | `-o FILE`, `--output FILE` | Write output to `FILE` (default: stdout) |
 | `--provenance` | Stamp source language, tool version and the conversion report into a `Metadata` property, so fidelity travels with the document. See [Provenance](#provenance). |
 | `--validate` | Validate the output with the appropriate ACAL validator (requires `-o`) |
 | `--help` | Show help and exit |
+
+### Attribute ids
+
+An ACAL attribute id is an absolute URI, or a short identifier that resolves to one. Cedar has
+attribute names but no ids, ALFA lets an author declare any string as an id, and XACML 2.0/3.0
+allowed relative ids such as `role` (compared as plain strings). The converter qualifies such
+ids as `<base><name>`. An id that is already valid is left as it is: an absolute URI, and for
+`urn:` ids one whose namespace identifier has RFC 8141 syntax (registration is not checked).
+
+The name is percent-encoded as UTF-8 for every character outside the RFC 3986 unreserved set
+(letters, digits, `-`, `.`, `_`, `~`), `%` included, so the mapping is one-to-one and
+reversible: a context handler applying the same mapping to incoming requests produces the
+same ids. Other relative XACML identifiers (`Category`, `DataType`, `FunctionId`, `PolicyId`)
+are refused rather than rewritten.
+
+By default the base is defined once, as the short identifier `attr` in a generated short
+identifier set, and each id is written `{attr}<name>`. The set can only live in a `Bundle`,
+so a single converted policy arrives wrapped in one, and every policy that uses an id
+references the set. `--full-uris` writes each id out in full instead, with no set.
+
+Whoever builds requests for the converted policy must send the new ids. The mapping (source id
+to ACAL id) is in the conversion report, and `--provenance` stamps it into the document. For
+ALFA and XACML each qualified id is also a fidelity note, since the author chose it, and
+`--strict` refuses to convert instead. Cedar's ids are the reader's own convention, so they are not
+reported as a loss.
 
 ### Format auto-detection
 
@@ -225,7 +252,7 @@ attribute docPath {
 `--provenance` preserves the binding itself, as the source language's symbol table:
 
 ```yaml
-      - AttributeId: urn:com.github.acal-community.tools:1.0:provenance:source-symbols
+      - AttributeId: https://github.com/acal-community/tools/id/provenance/source-symbols
         Value: ['{"attributes":{"docPath":{"id":"urn:example:doc-path","category":"…:attribute-category:resource","type":"string","is_bag":false}},"namespace":"com.example"}']
 ```
 
@@ -244,7 +271,7 @@ Three shapes are deliberate and worth knowing:
 - **Two namespaces.** The generic facts sit under `urn:oasis:names:tc:acal:1.0:provenance:`
   — that namespace is TC-assigned, so only facts worth standardising belong in it. The
   symbol table's shape is defined by this toolchain, so it sits under
-  `urn:com.github.acal-community.tools:1.0:provenance:` instead.
+  `https://github.com/acal-community/tools/id/provenance/` instead.
 
 ---
 
