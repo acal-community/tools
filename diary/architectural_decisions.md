@@ -4,6 +4,167 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## one-validator-per-serialization-sharing-model-code (December 10, 2026)
+
+Each ACAL serialization has its own validator:
+
+| Validator | Serialization |
+|---|---|
+| `yacal-validator` | YAML |
+| `jacal-validator` | JSON |
+| `xacml-validator` | XACML 4.0 (XML) |
+
+Each validator keeps its own package, CLI, config file (`{tool}.toml`), cache directory
+(`~/.cache/{tool}/`), parsing and schema layer, because the serializations need different
+stacks: JSON Schema for YAML and JSON, XSD 1.1 for XML.
+
+**Sharing code inside this repo is encouraged.** The rule against sharing applies between this
+repo and the specification repo, not between components of this repo. The layer that does not
+depend on the serialization belongs in a shared package that every validator uses:
+
+- the constraint-catalog engine;
+- short-identifier resolution;
+- the supplementary model checks.
+
+That layer is written once over the parsed document, in the way `acal-core` already holds the
+readers and writers. Until that package exists, the layer is duplicated in `yacal-validator`
+and `jacal-validator`. `xacml-validator` gets it from the shared package, not as a third copy.
+
+**Alternatives weighed.**
+
+| Alternative | Why not |
+|---|---|
+| A third copy of the model layer in `xacml-validator` | Every catalog change lands in three places, and the copies can drift. |
+| `xacml-validator` imports `jacal-validator`'s engine | It ties one validator to another's internals instead of to a package meant to be shared. |
+| XML-native checks over the element tree | They re-implement the same 37 rules and the supplementary checks over a different shape: the same duplication as a third copy, with no reuse of what the other validators already test. |
+| Extract later, after the XML layer exists | The XML validator needs this layer next, so deferring means writing a third copy first and then extracting from three. |
+| Put the layer in `acal-core` instead of a new package | Open. `acal-core` is the converters' library, and its readers are deliberately lenient. Whether validators should depend on it, and pull in its dependencies, is part of the mapping question below. |
+
+**Open design questions.** The direction is decided. These questions stay open until the
+first XML document runs through the shared layer:
+
+- **The mapping.** What exactly an XML document becomes before the shared layer sees it. That
+  includes attribute values the schema supplies by default, such as a `DataType` that defaults
+  to string, and substitution-group profile elements.
+- **acal-core's reader.** Whether acal-core's XACML reader can be the mapper. Evidence so
+  far says no: as a converter it accepts shapes that XACML 4.0 no longer allows. Two of its own XACML 4.0 test files, with `<Target>` on a Rule and with
+  `<Obligations>`, read without error but fail the published schemas. No mapper comparison
+  has been made yet.
+- **Duplicate findings.** How to avoid one problem being reported twice, once by the XSD and
+  once by the catalog.
+- **Acceptance test.** The same policy written in YAML, JSON and XML must give identical
+  catalog and supplementary-check findings.
+
+**Why:** The owner set the boundary: the separation that matters is between this repo and the
+specification repo. Inside the repo, duplication has a real cost. Every CSD-02 catalog change
+had to be made twice, and a third copy for XML would have made it three times.
+
+## validator-supplements-are-shared-model-rules (December 10, 2026)
+
+Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
+and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
+serialization's validator, and belongs in the code they share
+(→ one-validator-per-serialization-sharing-model-code). Until that shared package exists, the
+rules are duplicated in `yacal-validator` and `jacal-validator`.
+
+**The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
+as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
+references. Each name must belong to a set referenced by the *nearest* containing Policy,
+SharedVariableDefinition, Request or Response, followed through the sets' own references. There
+is no inheritance, so a nested Policy declares its own references. Sets come from the document
+itself, from `--include` documents, and from the predefined sets shipped with the spec. The
+predefined sets apply only where a document references them.
+
+- A name in none of the available referenced sets is an error (`short-identifier-resolves`).
+- A name that may come from a referenced set this run does not have makes the result incomplete.
+  The warning names the predefined file that failed to load, or suggests `--include`.
+- A name defined differently in two referenced sets is an error, not a guess.
+
+The identifier-typed properties are listed in `shortids.py`, and a test derives them from the core
+and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
+excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
+
+Bag versus single value is enforced by `no-bag-in-single-value-function`. Its scope is an
+**allow-list** of function families verified to take single values, so anything unrecognised is
+left alone and false positives stay at zero. It does not yet use the resolver: it reads a short
+identifier as the core name, and it does not resolve a `VariableReference` to its definition.
+
+**Why:** The upstream catalog does not type-check function arguments, so a document that passes
+every catalog rule can still be unevaluatable; that is why typing checks exist. Short identifiers
+used to be left unresolved because nothing needed them. CSD-02 then made comparisons depend on
+expanded identifiers, and the owner chose strict conformance: the core set is optional, so it is
+never implied. Resolving names is also what turned up converter output, from the Cedar and ALFA
+readers, that had never been conforming.
+
+## validators-default-to-the-pinned-spec-release (December 10, 2026)
+
+By default, a validator fetches the schemas from the published specification draft it is
+tested against: the tag CI pins, currently `v1.0-csd02`. It fetches by the commit the tag
+resolved to when the release was made, because a tag can be re-pointed and a commit cannot;
+naming the tag in configuration means that commit. Any other reference, such as a
+branch like `main`, is opt-in configuration. A result that uses one carries the warning
+`schemas:unpinned-reference`. Every result names the schema source it used, as a URL with
+its reference or as a local path. A local spec checkout is read in place.
+
+`xacml-validator` does this now. `yacal-validator` and `jacal-validator` still default to
+`main`; they move to the same rule with their stale-cache fix.
+
+**Why:** A downloaded schema is cached under its source and reference. Under a commit that
+cache cannot go stale. Under a branch it can, and a refresh can silently change the rules being
+applied, so results would not be reproducible against a known release. Both outside reviewers
+raised this, and the owner approved the change.
+
+## xacml-validator-validates-xsd11-with-xmlschema (December 10, 2026)
+
+`xacml-validator` validates XACML 4.0 (XML) documents with `xmlschema` and its XPath engine
+`elementpath`. Both are MIT-licensed and pure Python. The core, XPath and JSONPath profile
+XSDs are loaded as published.
+
+**Both libraries are vendored** under `xacml_validator._vendor`. They are not dependencies,
+and they are kept under that private name, so they never mix with copies installed from PyPI.
+
+- **What the copies are.** Upstream releases (xmlschema 4.3.2, elementpath 5.1.4), whole,
+  with their licences. `_vendor/NOTICE.md` records the releases and every change.
+- **The fix.** One change to `elementpath`. The XPath kind test `element(*, T)` cast the
+  element's typed value to `T`; XPath 2.0 requires the element's type annotation to derive
+  from `T`. With a complex `T`, the published core schema failed to load. With that failure
+  suppressed, the assertions that keep `PolicyDefaults` and `RequestDefaults` elements
+  unique would pass every document.
+- **How the tree is built.** The fix is a patch in `xacml-validator/vendor/patches/`.
+  `vendor/sync.py` rebuilds the vendored tree from upstream checkouts: it copies, applies
+  the patches, rewrites the imports, and nothing else. Taking a later upstream release is a
+  re-run and a reviewed diff.
+- **Upstream.** The fix is offered upstream once it is fully tested and the bug is shown to
+  reproduce on the published release.
+
+The core and both profile schemas, and the constraint catalog, are all required: a missing
+one is a tool error. Loading is refused unless the assertions built match, by owning type and
+test, every `xs:assert` the schemas declare. Until the constraint catalog runs over XML, a
+document that passes the schemas is INCOMPLETE (exit 2), never PASS.
+
+**Why:** Saxon HE cannot validate against a schema at all, and Saxon PE/EE are commercial.
+Tested against the CSD-02 schemas, `xmlschema` handles XSD 1.1, apart from one specific,
+fixable `elementpath` bug. A runtime patch of the installed library was built first and
+rejected by the owner before it was committed. It needed a probe, a version gate and a source
+fingerprint to stay safe, and it stayed brittle against any upstream change. A fork removes
+all of that, and ACAL needs only the XSD 1.1 features its published schemas use. The cost is
+owning the code: upstream fixes, including security fixes for parsing untrusted XML, reach
+us only when we re-sync.
+
+## validators-report-nonconformance-as-an-error (December 9, 2026)
+
+The validators report anything that does not conform to the full specification as an
+error, not as an advisory warning. A document that a schema accepts but that is not a
+complete ACAL document is therefore an error. For example, `xacml-validator` rejects a
+document element other than Policy, Bundle, Request, Response, ShortIdSet or
+SharedVariableDefinition (`xml:fragment-root`), even though the XSD accepts any of its
+global elements as the root.
+
+Specification examples are a special case. An example that shows one operational point in
+isolation, such as a bare Rule, is a fragment by design and not a document to validate. An
+example written to represent a full policy is held to the full specification like any other
+document.
+
 ## source-language-symbols-ride-document-metadata-in-the-tool-namespace (December 7, 2026) (→ ADR-0007)
 
 An ALFA attribute declaration binds four facts — short name, `id`, `category`, `type` — and
@@ -71,42 +232,6 @@ trace, and a rule that raised was still counted as evaluated. Against the CSD-02
 together they produced "42/42 constraints evaluated" while seven rules had crashed and a
 new kind had vanished. An unrecognised kind is exactly how an upstream catalog change
 first reaches the validators, so it has to be loud.
-
-## validator-supplements-enforce-typing-and-resolve-short-identifiers (December 6, 2026)
-
-Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
-and uniqueness ones. A rule belonging to the ACAL model is implemented identically in every
-serialization's validator. The tools share no library by design, so this is duplicated
-deliberately.
-
-**The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
-as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
-references. Each name must belong to a set referenced by the *nearest* containing Policy,
-SharedVariableDefinition, Request or Response, followed through the sets' own references. There
-is no inheritance, so a nested Policy declares its own references. Sets come from the document
-itself, from `--include` documents, and from the predefined sets shipped with the spec. The
-predefined sets apply only where a document references them.
-
-- A name in none of the available referenced sets is an error (`short-identifier-resolves`).
-- A name that may come from a referenced set this run does not have makes the result incomplete.
-  The warning names the predefined file that failed to load, or suggests `--include`.
-- A name defined differently in two referenced sets is an error, not a guess.
-
-The identifier-typed properties are listed in `shortids.py`, and a test derives them from the core
-and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
-excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
-
-Bag versus single value is enforced by `no-bag-in-single-value-function`. Its scope is an
-**allow-list** of function families verified to take single values, so anything unrecognised is
-left alone and false positives stay at zero. It does not yet use the resolver: it reads a short
-identifier as the core name, and it does not resolve a `VariableReference` to its definition.
-
-**Why:** The upstream catalog does not type-check function arguments, so a document that passes
-every catalog rule can still be unevaluatable; that is why typing checks exist. Short identifiers
-used to be left unresolved because nothing needed them. CSD-02 then made comparisons depend on
-expanded identifiers, and the owner chose strict conformance: the core set is optional, so it is
-never implied. Resolving names is also what turned up converter output, from the Cedar and ALFA
-readers, that had never been conforming.
 
 ## validators-use-the-published-schemas-as-published (December 6, 2026)
 
@@ -698,18 +823,6 @@ The `yacal-validator` suite intentionally maintains at least one deliberate test
 
 **Why:** This tool is being positioned as the reference validator for YAML ACAL policies. "A lot of tests" is not a sufficient bar; the suite needs traceable coverage over the actual rule inventory so we can tell the difference between an unimplemented rule, an unreachable rule, and a rule that is working correctly. This decision directly shaped the fixture expansion work: when the upstream schemas made some catalog rules unreachable, we patched the loader locally rather than accepting blind spots in the compliance suite.
 
-## per-language-tools-no-xml (June 2026)
-
-The tools repo ships one focused tool per policy language: `yacal-validator` (YAML) and `jacal-validator` (JSON). There is no combined multi-format validator and no XML validation.
-
-**Why:** Saxon EE (commercial license) is required for XSD 1.1 schema processing of XACML v4.0 documents. The `saxonche` pip package provides Saxon HE, which cannot perform schema validation at all. Since the tools repo is open source, a commercial license dependency is a non-starter. XML/XACML validation is deferred to a separate effort (potentially Java-based). Each per-language tool is self-contained with its own `pyproject.toml`, `src/` layout, `tests/`, config file (`{tool}.toml`), and cache dir (`~/.cache/{tool}/`). No shared library between tools.
-
-## saxonche-for-xml-xsd11 (June 2026)
-
-XACML v4.0 XML validation uses `saxonche` (Saxon C) rather than `lxml` or `xmlschema`.
-
-**Why:** The XACML v4.0 schema uses XSD 1.1 `xs:assert` assertions. `lxml` and `xmlschema` have partial or no XSD 1.1 support. Saxon is the reference implementation for XSD 1.1. The companion Schematron file is explicitly documented in the spec as an alternative for XSD 1.0 environments, making it redundant when Saxon is available. **Caveat**: the `saxonche` pip package provides Saxon HE (Home Edition), which does NOT include schema-aware processing — that requires Saxon PE or EE. The XML validator degrades gracefully with a clear error rather than crashing (→ saxon-he-schema-not-licensed).
-
 ## schema-source-configurable (June 2026)
 
 Schema files are not vendored into the tool. Instead, a configurable source (local path or GitHub URL) is resolved at runtime, with schemas cached in `~/.cache/acal-validator/` and refreshed on demand with `--refresh-schemas`.
@@ -740,12 +853,6 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 **WHY**: The JACAL XPath profile schema was authored to use `*TypeTree` as the `$ref` target for dynamic anchors. YACAL requires a corrective patch at runtime (`*TypeTree` → `*TypeExtension`); JACAL uses the correct names as-authored and requires no patch.
 
-## separate-tools-per-language (prior session)
-
-Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (YAML) rather than a single `acal-validator`.
-
-**WHY**: XML validation requires a fundamentally different library stack (lxml, XPath, etc.) that bloats the tool for JSON/YAML users. Separate tools stay lightweight, can evolve independently, and let a Java-focused team handle XACML v4 validation separately. The constraint catalog (`acal-core-yaml-v1.0-constraints.yaml`) is shared — path evaluation works over parsed Python dicts regardless of source format.
-
 
 # Index of the other entries in force
 
@@ -763,9 +870,13 @@ Validator tooling is split into `jacal-validator` (JSON) and `yacal-validator` (
 Superseded or retired: history and what did not work, never current rules.
 
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
+- Supplementary checks may enforce typing; validators resolve short identifiers strictly, per containing object — superseded by [validator-supplements-are-shared-model-rules](records/decisions/validator-supplements-are-shared-model-rules.md)
 - source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) — superseded by [source-language-symbols-ride-document-metadata-in-the-tool-namespace](records/decisions/source-language-symbols-ride-document-metadata-in-the-tool-namespace.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
 - jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.
+- per-language-tools-no-xml — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
+- saxonche-for-xml-xsd11 — superseded by [xacml-validator-validates-xsd11-with-xmlschema](records/decisions/xacml-validator-validates-xsd11-with-xmlschema.md)
 - patch-attributeselectortype-unevaluateditems (prior session) — retired 2026-12-06: No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published).
+- separate-tools-per-language (prior session) — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)

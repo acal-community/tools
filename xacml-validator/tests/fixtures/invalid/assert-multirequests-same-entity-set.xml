@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
+  <RequestEntity Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject" Id="e1"><RequestAttribute AttributeId="urn:x:a"><Value>a</Value></RequestAttribute></RequestEntity>
+  <RequestEntity Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource" Id="e2"><RequestAttribute AttributeId="urn:x:b"><Value>a</Value></RequestAttribute></RequestEntity>
+  <MultiRequests><RequestReference><RequestEntityReference>e1</RequestEntityReference><RequestEntityReference>e2</RequestEntityReference></RequestReference><RequestReference><RequestEntityReference>e2</RequestEntityReference><RequestEntityReference>e1</RequestEntityReference></RequestReference></MultiRequests>
+</Request>

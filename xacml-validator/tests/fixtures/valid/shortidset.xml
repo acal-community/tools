@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ShortIdSet xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" Id="urn:example:shortids">
+  <ShortId Name="role" Value="urn:example:attribute:role"/>
+</ShortIdSet>

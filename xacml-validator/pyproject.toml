@@ -1,0 +1,32 @@
+[project]
+name = "xacml-validator"
+version = "0.1.0"
+description = "Validator for XACML 4.0 (XML) policy documents, the XML serialization of ACAL 1.0"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+# xmlschema and elementpath are vendored under src/xacml_validator/_vendor (see NOTICE.md
+# there), with one fix to elementpath. They are deliberately not dependencies.
+dependencies = [
+    "click>=8.1",
+    "httpx>=0.25",
+    "ruamel.yaml>=0.18",
+]
+
+[project.scripts]
+xacml-validate = "xacml_validator.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/xacml_validator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

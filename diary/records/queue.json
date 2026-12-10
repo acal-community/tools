@@ -50,5 +50,31 @@
     "state": "open",
     "subject": "expression-value-datatype-is-context-dependent",
     "suspects": []
+  },
+  {
+    "by": "a-local-spec-checkout-is-read-in-place-not-cached",
+    "evidence": "Instead, a configurable source (local path or GitHub URL) is resolved at runtime, with schemas cached in `~/.cache/acal-validator/` and refreshed on demand with `--refresh-schemas`.",
+    "found_by": "capture",
+    "id": "q-0005",
+    "opened_at": "b4df9ef91e181cdac028a279ff63cf4b11b5d09f",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "schema-source-configurable",
+    "suspects": []
+  },
+  {
+    "by": "xacml-validator-validates-xsd11-with-xmlschema",
+    "evidence": "The validators run in two layers, JSON Schema structural validation first and the",
+    "found_by": "capture",
+    "id": "q-0006",
+    "opened_at": "b4df9ef91e181cdac028a279ff63cf4b11b5d09f",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "two-layer-validation-and-three-exit-codes",
+    "suspects": []
   }
 ]

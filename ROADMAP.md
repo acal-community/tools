@@ -9,6 +9,7 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 |---|---|
 | `yacal-validator` | YACAL v1.0 (YAML) validator. Gold-standard: no known coverage gaps. |
 | `jacal-validator` | JACAL v1.0 (JSON) validator. |
+| `xacml-validator` | XACML 4.0 (XML) validator: XSD 1.1 schemas and assertions, in pure Python (vendored xmlschema and elementpath, with one fix to elementpath). The catalog layer is not run yet, so a schema-valid document is reported INCOMPLETE, never PASS. |
 | `acal-core` | Shared library: readers (XACML, YACAL, JACAL, ALFA), writers (YACAL, JACAL), language registry, capability matrices. |
 | `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL or JACAL. |
 | `acal-explain` | Plain-English explanation of any readable source language, with import-fidelity reporting. |
@@ -29,15 +30,33 @@ Order is chosen by how cleanly a language imports, not by popularity:
 
 Each lands via `/import-model <LANGUAGE>` on its own branch.
 
+## Next: `acal-validate`, one command for every serialization
+
+Before the writer. Adopters need to test a policy without converting it, and today that takes
+one of three commands (`yacal-validate`, `jacal-validate`, `xacml-validate`), each installed
+separately. `acal-validate` detects the serialization from the file's content and runs the
+matching validator, with the same output and exit codes. It starts as a thin dispatcher, and
+moves onto the shared model package when that exists.
+
 ## Next: an XACML 4.0 writer
+
+**Priority: after `acal-validate`, before the XML catalog layer.** The writer comes before the
+catalog layer because it is what lets an XACML 3.0 user vet a policy as XACML 4.0 XML. It
+comes after `acal-validate` because adopters testing the policies they already have need the
+single validate-only command first.
 
 **Not** the export tool. XACML 4.0 is the XML *serialization of ACAL 1.0* — one of the three
 native encodings alongside YACAL and JACAL — so writing it sits beside the YACAL and JACAL
 writers, not in `acal-export`.
 
-It was long believed blocked on Saxon EE licensing. That is a conflation: Saxon EE is needed
-to **validate** XML against XSD 1.1, not to **write** it. Emitting XACML 4.0 XML is
-`ElementTree`, exactly as reading it is.
+It was long believed blocked on Saxon EE licensing. That was a conflation twice over: emitting
+XACML 4.0 XML is `ElementTree`, exactly as reading it is, and validating it against XSD 1.1 no
+longer needs Saxon either. `xacml-validator` does the schema layer in pure Python with
+vendored copies of xmlschema and elementpath, with one fix to elementpath that is also offered
+upstream.
+
+It is also what lets an XACML 3.0 user vet a policy *as XACML 4.0 XML*: import the 3.0 policy,
+write XACML 4.0, and validate that with `xacml-validator`.
 
 It pays for itself twice:
 

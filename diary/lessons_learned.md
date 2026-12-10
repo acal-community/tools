@@ -4,6 +4,52 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## a-local-spec-checkout-is-read-in-place-not-cached (December 9, 2026)
+
+**Rule:** A cache keyed by *source identity* (path, URL, branch) but not by *content* serves
+stale results after the source changes. A test suite that reads through such a cache reports
+results that are not true, in either direction. Three consequences:
+
+- Verify anything cache-backed with the cache cleared.
+- Treat CI's empty-cache runner as the trustworthy signal.
+- Read a local spec checkout in place and never copy it into a cache. Copying a local
+  directory buys nothing and goes stale silently. `xacml-validator` reads local sources in
+  place. `yacal-validator` and `jacal-validator` still copy them into
+  `~/.cache/{y,j}acal-validator`, keyed by `sha256(source@branch)`.
+
+**Why:** It has happened twice.
+
+- **July.** Warm-cache runs reported `yacal 88/88, jacal 90/90` for a whole session. A fresh
+  cache showed 85/88 and 82/90, hiding two real drifts.
+- **December.** The cache entry for the plain spec checkout path still held the July copies.
+  A run that went through it reported 58 yacal and 11 jacal failures that did not exist.
+  Earlier runs had used a different spec path, so they hit a different entry. Moving that one
+  stale entry aside restored 161/161 and 168/168. The failures looked exactly like spec drift.
+  A deterministic validator gives no hint that a cache is involved.
+
+(→ empty-fixture-directory-is-a-coverage-lie)
+
+## test-a-library-cannot-claim-against-the-current-release (December 9, 2026)
+
+**Rule:** A recorded claim that a library *cannot* do something is a snapshot. Before it
+blocks work or shapes a roadmap, re-test it against the current release, using the real
+inputs: the published schemas, not a toy example. The reverse also holds: before building
+around a capability, check that the specific API exists in the edition actually installed.
+
+Two facts still hold:
+
+- Parsing XML and validating it against an XSD are separate operations. Converters parse with
+  stdlib `ElementTree` and need no schema processor.
+- `saxonche`, which is Saxon HE, has no schema validation; `new_schema_validator()` raises a
+  licence error.
+
+**Why:** In June the records said that `xmlschema` had "partial or no XSD 1.1 support" and
+that XSD 1.1 needed commercial Saxon EE. That kept XML validation off the roadmap for six
+months. One test of `xmlschema` 4.3 against the CSD-02 schemas showed it handles XSD 1.1. The
+only failure was a single `elementpath` bug, which could be fixed
+(→ xacml-validator-validates-xsd11-with-xmlschema). The earlier Saxon HE lesson was the mirror
+image of the same mistake: an API was assumed present and turned out not to be.
+
 ## check-new-imports-and-ci-changes-in-a-clean-env-before-pushing (December 6, 2026)
 
 **Rule**: Before pushing a change that edits a CI workflow, adds an `import` (in source *or*
@@ -28,23 +74,6 @@ was too narrow.
 
 "It passes on my machine" is not evidence that it passes on a clean one. This pairs with
 `a-content-blind-cache-makes-a-test-suite-lie`: both are "green here, red there" failures.
-
-## a-content-blind-cache-makes-a-test-suite-lie (July 2026)
-
-**Rule**: A cache keyed by *source identity* (path, URL, branch) but not by *content* will serve
-stale results after the source changes — and if a test suite reads through it, the suite reports
-green on the developer's machine while failing on a clean one. Verify anything cache-backed with
-the cache cleared, and treat CI's empty-cache runner as the only trustworthy signal.
-
-**Why**: The yacal/jacal validators cache resolved spec schemas at `~/.cache/{y,j}acal-validator`,
-keyed by `sha256(source@branch)`, with no content check. The local spec working copy had changed,
-but the cache kept serving the pre-change schema, so warm-cache runs reported
-`yacal 88/88, jacal 90/90` for an entire session — inflated by ~11 tests. The true fresh-cache
-state was `85/88` and `82/90`, hiding two independent, pre-existing drifts (an alignment gap
-and stale XPath fixtures). Every "452 passing" report made against a warm cache was fiction. The
-cost was a session of false confidence; the tell was invisible precisely because a validator
-*should* be deterministic, so nobody thought to clear a cache. Only a fresh clone (or CI) exposes
-it. (→ empty-fixture-directory-is-a-coverage-lie)
 
 ## a-field-that-looks-inert-may-carry-an-error-clause (July 2026)
 
@@ -564,12 +593,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why**: The ALFA grammar built against synthetic fixtures had six gaps that would have failed on any real Axiomatics policy file: missing `target clause` keyword, `apply` inside body rather than before `{`, `and`/`or` as keyword operators, inline `{ }` advice blocks, bare policyset cross-references, and system.alfa-style declarations. None of these were invented by Axiomatics — they are all in the ALFA spec or common tooling conventions. Discovering them only requires running the converter on a real file. The cost of not importing real files early was building and debugging a grammar that was functionally useless on real input.
 
-## saxon-he-schema-not-licensed (June 2026)
-
-**Rule:** `saxonche` (the pip package) provides Saxon HE. Saxon HE does NOT include XML Schema validation. `proc.new_schema_validator()` raises a license exception at runtime.
-
-**Why:** Saxon's product tiers are not obvious from the package name. Saxon HE = XSLT 3.0 + XQuery 3.1 only. Schema-aware processing (XSD 1.0/1.1 validation) requires Saxon PE or EE. The tool was designed around `proc.new_schema_validator()` before this was verified, requiring a graceful-degradation path to be added after the fact. Lesson: verify that a specific Saxon API method is available in HE before building around it. (→ saxonche-for-xml-xsd11)
-
 ## schema-dependent-required-vs-constraint (June 2026)
 
 **Rule**: When building JACAL test fixtures for constraints that the schema also enforces structurally (e.g., via `dependentRequired`, `uniqueItems`, `dependentSchemas`), the constraint catalog rule will never fire — the schema catches it first. Categorize these fixtures as "structural" in the test suite rather than "constraint."
@@ -587,12 +610,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 **Rule**: In JACAL `TypedValueType`, `Value` must be a number or string — boolean `true`/`false` are NOT valid. Use the raw boolean `true`/`false` (PrimitiveValueType) instead of `{"DataType": "{boolean}", "Value": true}`.
 
 **Why**: `TypedValueType` in the JACAL schema uses `{"type": ["number", "string"]}` for primitive Value. Boolean values always have a fixed DataType (`{boolean}`) so they don't need one specified; the schema comment says "Boolean values not included here because they have a fixed DataType: ACAL Boolean." Writing `{DataType: "{boolean}", Value: true}` causes `jsonschema:anyOf` failures that look like top-level document errors, making it very hard to diagnose without inspecting sub-errors.
-
-## xml-parsing-vs-xml-schema-validation (June 2026)
-
-**Rule:** Do not conflate "Python can't validate XML against XSD 1.1" with "Python can't parse XACML XML." They are completely separate operations. Use Python's stdlib for conversion; reserve the Saxon/Java discussion for validation.
-
-**Why:** The yacal-validator work established that Saxon EE (commercial) is required for XSD 1.1 schema validation, and `saxonche` (HE) cannot do it. When designing the XACML converter, this memory made Java/XSLT seem necessary — but it isn't. A converter parses XML element trees; it does not validate input against an XSD. `xml.etree.ElementTree` handles any well-formed XACML document, any namespace, any version, with zero licensing risk. The false generalisation "Python can't do XACML" would have added a Java runtime dependency to an otherwise pure-Python project. (→ xacml-converter-pure-python)
 
 ## yacal-catalog-gaps-must-be-patched-locally (June 2026)
 
@@ -640,7 +657,10 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 Superseded or retired: history and what did not work, never current rules.
 
+- a-content-blind-cache-makes-a-test-suite-lie — superseded by [a-local-spec-checkout-is-read-in-place-not-cached](records/lessons/a-local-spec-checkout-is-read-in-place-not-cached.md)
 - simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)
+- saxon-he-schema-not-licensed — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
 - supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.
+- xml-parsing-vs-xml-schema-validation — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
 - yacal-profile-and-statusdetail-hooks-need-local-normalization — superseded by [validators-use-the-published-schemas-as-published](records/decisions/validators-use-the-published-schemas-as-published.md)
 - yacal-spec-schema-has-three-yaml-bugs — retired 2026-12-06: The three YAML authoring bugs are fixed in the CSD-02 schema, and the patch that worked around them is removed.

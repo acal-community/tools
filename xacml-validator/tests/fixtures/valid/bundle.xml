@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Bundle xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
+  <Policy PolicyId="urn:example:policy:p" Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
+  <Rule Id="permit-all" Effect="Permit"/>
+</Policy>
+  <PolicyReference Id="urn:example:policy:p"/>
+</Bundle>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
+  <RequestEntity Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject"><RequestAttribute AttributeId="urn:x:role" DataType="urn:oasis:names:tc:acal:1.0:data-type:string"><Value>a</Value></RequestAttribute><RequestAttribute AttributeId="urn:x:role"><Value>b</Value></RequestAttribute></RequestEntity>
+</Request>

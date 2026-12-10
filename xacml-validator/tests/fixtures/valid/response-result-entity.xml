@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
+  <Result Decision="Permit"><ResultEntity Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject"><Attribute AttributeId="urn:x:role"><Value>a</Value></Attribute><Attribute AttributeId="urn:x:dept"><Value>a</Value></Attribute></ResultEntity></Result>
+</Response>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharedVariableDefinition xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" Id="urn:example:shared:is-editor" Version="1.0">
+  <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-is-in">
+    <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">editor</Value>
+    <AttributeDesignator Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject" AttributeId="urn:example:attribute:role" DataType="urn:oasis:names:tc:acal:1.0:data-type:string" MustBePresent="false"/>
+  </Apply>
+</SharedVariableDefinition>

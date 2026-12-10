@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" xmlns:jp="urn:oasis:names:tc:xacml:4.0:jsonpath:schema" PolicyId="urn:example:policy:jsonpath" Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit">
+  <Rule Id="permit-public" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-is-in">
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">public</Value>
+        <jp:JSONPathAttributeSelector Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource" Path="$.document.classification" DataType="urn:oasis:names:tc:acal:1.0:data-type:string" MustBePresent="false"/>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

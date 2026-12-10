@@ -18,8 +18,9 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 | [`acal-explain`](acal-explain/) | CLI: explain what a policy does in plain English, and report what its source language could not express faithfully in ACAL. |
 | [`yacal-validator`](yacal-validator/) | Gold-standard validator for YACAL (YAML) policies. |
 | [`jacal-validator`](jacal-validator/) | Validator for JACAL (JSON) policies. |
+| [`xacml-validator`](xacml-validator/) | Validator for XACML 4.0 (XML) policies: the published XSD 1.1 schemas, assertions included. The constraint catalog is not evaluated for XML yet. |
 
-Each package is self-contained (`pip install -e ./<package>`) with its own tests.
+Each package installs on its own (`pip install -e ./<package>`) and has its own tests. Packages share code within this repo where the logic is the same for all of them, as `acal-core` does for the readers and writers.
 
 ## Other tools
 

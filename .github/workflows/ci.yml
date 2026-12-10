@@ -52,6 +52,7 @@ jobs:
           pip install -e ./acal-explain[dev]
           pip install -e ./yacal-validator
           pip install -e ./jacal-validator
+          pip install -e ./xacml-validator
 
       - name: Guard — Cedar parser must be importable (or Cedar tests silently skip)
         run: python -c "import cedarpy; print('cedarpy', getattr(cedarpy, '__version__', '?'))"
@@ -84,3 +85,9 @@ jobs:
         env:
           ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
         run: pytest -q jacal-validator
+
+      - name: xacml-validator
+        if: ${{ !cancelled() }}
+        env:
+          ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
+        run: pytest -q xacml-validator

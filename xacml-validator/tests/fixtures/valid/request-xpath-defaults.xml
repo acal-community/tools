@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" xmlns:xp="urn:oasis:names:tc:xacml:4.0:xpath:schema">
+  <xp:XPathRequestDefaults XPathVersion="https://www.w3.org/TR/xpath-31/"/>
+  <RequestEntity Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject"><RequestAttribute AttributeId="urn:x:role"><Value>a</Value></RequestAttribute></RequestEntity>
+</Request>
