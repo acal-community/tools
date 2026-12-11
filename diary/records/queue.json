@@ -65,15 +65,15 @@
     "suspects": []
   },
   {
-    "by": "xacml-validator-validates-xsd11-with-xmlschema",
+    "by": "validators-check-schema-then-catalog-with-three-exit-codes",
     "evidence": "The validators run in two layers, JSON Schema structural validation first and the",
     "found_by": "capture",
     "id": "q-0006",
     "opened_at": "b4df9ef91e181cdac028a279ff63cf4b11b5d09f",
-    "outcome": null,
-    "reason": null,
+    "outcome": "restated",
+    "reason": "found as overridden by xacml-validator-validates-xsd11-with-xmlschema",
     "source": null,
-    "state": "open",
+    "state": "applied",
     "subject": "two-layer-validation-and-three-exit-codes",
     "suspects": []
   }

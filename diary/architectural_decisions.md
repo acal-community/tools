@@ -96,6 +96,46 @@ expanded identifiers, and the owner chose strict conformance: the core set is op
 never implied. Resolving names is also what turned up converter output, from the Cedar and ALFA
 readers, that had never been conforming.
 
+## validators-check-schema-then-catalog-with-three-exit-codes (December 10, 2026)
+
+The validators run in two layers. The constraint catalog runs only on a document that passed
+the first layer.
+
+1. **Structural validation** against the serialization's published schemas:
+   - JSON Schema (Draft 2020-12) for YACAL and JACAL;
+   - XSD 1.1 for XACML 4.0 (XML), including the schema's identity constraints and
+     `xs:assert` rules.
+2. **The constraint catalog**, with the supplementary model checks.
+
+They exit with one of three codes:
+
+- **0**: valid, and every constraint was evaluated.
+- **1**: invalid, with one or more errors.
+- **2**: incomplete, because at least one constraint was not evaluated. A tool error
+  (unreadable file, missing schemas) also exits 2.
+
+A constraint counts as not evaluated, and the run as incomplete, when:
+
+- it needs a cross-document reference that `--include` did not supply;
+- its catalog rule kind is one the evaluator does not implement;
+- evaluating it raised;
+- the validator does not run the catalog for its serialization at all. That is the case for
+  XACML 4.0 until the shared model layer serves XML, so a schema-valid XML document is
+  reported INCOMPLETE, never PASS.
+
+Each case also emits a warning naming the rule, so the outcome line never claims more
+coverage than the run had.
+
+**WHY**: Constraint evaluation is expensive and meaningless on a structurally broken
+document, so the catalog may assume a well-formed one. The third exit code exists so that a
+gap is never reported as a pass. It used to cover only unresolved cross-document references.
+That left two silent holes: an unrecognised rule kind was dropped without a trace, and a rule
+that raised was still counted as evaluated. Against the CSD-02 catalog together they produced
+"42/42 constraints evaluated" while seven rules had crashed and a new kind had vanished. An
+unrecognised kind is exactly how an upstream catalog change first reaches the validators, so
+it has to be loud. The XML validator follows the same contract, and it is the first validator
+whose structural layer is not JSON Schema.
+
 ## validators-default-to-the-pinned-spec-release (December 10, 2026)
 
 Schema files are not vendored into the validators. Each validator resolves them at run time
@@ -120,6 +160,42 @@ cached under its source and reference. Under a commit that
 cache cannot go stale. Under a branch it can, and a refresh can silently change the rules being
 applied, so results would not be reproducible against a known release. Both outside reviewers
 raised this, and the owner approved the change.
+
+## xacml-4-writer-is-serialization-not-export (December 10, 2026)
+
+An XACML 4.0 writer is a hub serialization. It sits beside the YACAL and JACAL writers, is not
+part of the hard `acal-export` problem, and nothing blocks it. Generating XACML 4.0 XML uses
+`ElementTree`, as reading it does. Its output can be validated in pure Python with
+`xacml-validator`.
+
+Priority (owner): after `acal-validate`, before the XML catalog layer.
+
+**WHY**: The writer was long believed blocked because XSD 1.1 seemed to need commercially
+licensed Saxon EE. That was wrong twice over. Writing XML never needed a schema processor.
+And XSD 1.1 validation does not need Saxon either: `xmlschema` does it, with one fix to
+`elementpath` (→ xacml-validator-validates-xsd11-with-xmlschema).
+
+The payoffs:
+
+- `XACML 4.0 → YACAL → XACML 4.0` round-trip tests, the strongest correctness check
+  available to this codebase.
+- GitHub issue #1 (XACML 3.0 → XACML 4.0) closes, since it is only import-a-spoke then
+  serialize-the-hub.
+- An XACML 3.0 user can vet a policy *as XACML 4.0 XML*, which is the use case
+  `xacml-validator` exists for.
+
+## xacml-reading-and-validation-are-pure-python (December 10, 2026)
+
+XACML is read in pure Python with `xml.etree.ElementTree` (stdlib), and XACML 4.0 is validated
+in pure Python with vendored copies of `xmlschema` and `elementpath`. The toolchain has no XSLT,
+no Java runtime and no Saxon dependency.
+
+**Why:** The original issue author suggested XSLT because XACML is XML, and an early belief
+that XSD 1.1 validation needed commercially licensed Saxon EE made Java seem necessary. A
+reader only parses elements and attributes, which the stdlib does for any well-formed XML. XSD
+1.1 validation turned out not to need Saxon either
+(→ xacml-validator-validates-xsd11-with-xmlschema). Pure Python keeps every tool in one
+ecosystem and pipeline: `--validate` runs a validator straight after conversion.
 
 ## xacml-validator-validates-xsd11-with-xmlschema (December 10, 2026)
 
@@ -210,35 +286,6 @@ The tool namespace is `https://github.com/acal-community/tools/id/`. It was firs
 allows only letters, digits and hyphens in a namespace identifier (→
 spoke-identifiers-stay-if-valid-and-are-qualified-otherwise). The project owns no domain; the
 GitHub URL is under the organization's control and needs no registration.
-
-## two-layer-validation-and-three-exit-codes (December 6, 2026)
-
-The validators run in two layers, JSON Schema structural validation first and the
-constraint catalog second, the catalog only on a structurally valid document. They exit
-with one of three codes:
-
-- **0**: valid, and every constraint was evaluated.
-- **1**: invalid, with one or more errors.
-- **2**: incomplete, because at least one constraint was not evaluated. A tool error
-  (unreadable file, missing schemas) also exits 2.
-
-A constraint counts as not evaluated, and the run as incomplete, when:
-
-- it needs a cross-document reference that `--include` did not supply;
-- its catalog rule kind is one the evaluator does not implement;
-- evaluating it raised.
-
-Each case also emits a warning naming the rule, so the outcome line never claims more
-coverage than the run had.
-
-**WHY**: Constraint evaluation is expensive and meaningless on a structurally broken
-document, so the catalog may assume a well-formed one. The third exit code exists so that
-a gap is never reported as a pass. It used to cover only unresolved cross-document
-references. That left two silent holes: an unrecognised rule kind was dropped without a
-trace, and a rule that raised was still counted as evaluated. Against the CSD-02 catalog
-together they produced "42/42 constraints evaluated" while seven rules had crashed and a
-new kind had vanished. An unrecognised kind is exactly how an upstream catalog change
-first reaches the validators, so it has to be loud.
 
 ## validators-use-the-published-schemas-as-published (December 6, 2026)
 
@@ -691,22 +738,6 @@ error message. Raising on the *unimplemented* (not merely the invalid) is the de
 a user who hits it files a bug; a user who does not hit it gets a policy that means something
 other than what they wrote. (→ find-based-readers-drop-what-they-do-not-ask-for)
 
-## xacml-writer-is-not-blocked (July 2026)
-
-An XACML 4.0 writer is not blocked by Saxon EE licensing, and is not part of the hard
-`acal-export` problem.
-
-**WHY**: The expressiveness doc claimed XACML output was blocked because the toolchain for
-authoritative XML generation (Saxon EE) is commercially licensed. That is the same conflation
-this project already caught once for *reading* (→ xml-parsing-vs-xml-schema-validation): Saxon
-EE is required to **validate** XML against XSD 1.1, not to **write** it. Generating XACML 4.0
-XML is `ElementTree`, exactly as parsing it is.
-
-Two payoffs make this worth doing early: it enables `XACML 4.0 → YACAL → XACML 4.0` round-trip
-tests, which are the strongest correctness check available to this codebase and are currently
-impossible to write; and it closes GitHub issue #1 (XACML 3.0 → XACML 4.0), which is just
-import-a-spoke then serialize-the-hub, and was wrongly believed to depend on the export tool.
-
 ## acal-core-as-shared-library (June 2026)
 
 All format readers and writers live in a dedicated `acal-core/` package. The `acal-converter` tool is a thin CLI wrapper that imports from it. Future tools (`acal-explain`, and any others) depend on `acal-core` directly.
@@ -830,12 +861,6 @@ The `yacal-validator` suite intentionally maintains at least one deliberate test
 
 **Why:** This tool is being positioned as the reference validator for YAML ACAL policies. "A lot of tests" is not a sufficient bar; the suite needs traceable coverage over the actual rule inventory so we can tell the difference between an unimplemented rule, an unreachable rule, and a rule that is working correctly. This decision directly shaped the fixture expansion work: when the upstream schemas made some catalog rules unreachable, we patched the loader locally rather than accepting blind spots in the compliance suite.
 
-## xacml-converter-pure-python (June 2026)
-
-The XACML → YACAL converter is implemented in pure Python using `xml.etree.ElementTree` (stdlib), with no XSLT, no Java, and no Saxon dependency.
-
-**Why:** The issue author suggested XSLT because XACML is XML. The prior lesson about Saxon EE licensing made Java/XSLT seem necessary, but that concern only applies to XML *schema validation* (checking input against XSD 1.1). A *converter* only needs to *parse* XML elements and attributes, which Python's stdlib handles for any well-formed XML regardless of version. Pure Python keeps the tool in the same ecosystem as `yacal-validator`, enabling direct pipeline integration (`--validate` flag calls yacal-validator after conversion), and eliminates a Java runtime dependency. (→ saxon-he-schema-not-licensed)
-
 ## xacml-converter-yacal-target (June 2026)
 
 The `xacml-converter` targets YACAL (YAML) output, not JACAL (JSON), even though Issue #2 specifically requested JACAL.
@@ -873,14 +898,17 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 Superseded or retired: history and what did not work, never current rules.
 
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
+- Validators run schema then catalog; exit 2 means a constraint was not evaluated — superseded by [validators-check-schema-then-catalog-with-three-exit-codes](records/decisions/validators-check-schema-then-catalog-with-three-exit-codes.md)
 - Supplementary checks may enforce typing; validators resolve short identifiers strictly, per containing object — superseded by [validator-supplements-are-shared-model-rules](records/decisions/validator-supplements-are-shared-model-rules.md)
 - source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) — superseded by [source-language-symbols-ride-document-metadata-in-the-tool-namespace](records/decisions/source-language-symbols-ride-document-metadata-in-the-tool-namespace.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
+- xacml-writer-is-not-blocked — superseded by [xacml-4-writer-is-serialization-not-export](records/decisions/xacml-4-writer-is-serialization-not-export.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
 - jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.
 - per-language-tools-no-xml — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - saxonche-for-xml-xsd11 — superseded by [xacml-validator-validates-xsd11-with-xmlschema](records/decisions/xacml-validator-validates-xsd11-with-xmlschema.md)
 - schema-source-configurable — superseded by [validators-default-to-the-pinned-spec-release](records/decisions/validators-default-to-the-pinned-spec-release.md)
+- xacml-converter-pure-python — superseded by [xacml-reading-and-validation-are-pure-python](records/decisions/xacml-reading-and-validation-are-pure-python.md)
 - patch-attributeselectortype-unevaluateditems (prior session) — retired 2026-12-06: No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published).
 - separate-tools-per-language (prior session) — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)
