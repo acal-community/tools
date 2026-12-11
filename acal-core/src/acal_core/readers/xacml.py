@@ -15,6 +15,7 @@ to avoid silent data loss.
 from __future__ import annotations
 
 import warnings
+import re
 import xml.etree.ElementTree as ET
 from enum import Enum
 from typing import Any
@@ -135,23 +136,71 @@ def _int_attr(elem: ET.Element, name: str) -> int | None:
     return int(val) if val is not None else None
 
 
-def _coerce_value(text: str, data_type: str) -> Any:
-    if "integer" in data_type:
-        try:
-            return int(text)
-        except ValueError:
-            pass
-    if "boolean" in data_type:
-        if text.lower() == "true":
+class XACMLInvalidValueError(ValueError):
+    """Raised when a value's text is not in the lexical space of its DataType."""
+
+
+# How a value is written in the ACAL document model (the JACAL shape), by its ACAL DataType.
+# The rule is lossless both ways: the representation alone, or with the DataType its parent
+# declares, gives back the exact value and type.
+#
+# - String: a JSON string, exactly as written (whitespace is part of a string).
+# - Boolean: a JSON boolean. XML also spells them 1 and 0.
+# - Integer: a JSON integer, or the typed form {"DataType", "Value": "<digits>"} outside
+#   -(2**53 - 1) .. 2**53 - 1, where JSON processors stop agreeing on a number's exact value.
+# - Double: the typed form, always. A JSON number with a zero fraction (1.0) reads as an
+#   integer, and INF and NaN have no JSON number at all.
+# - Anything else: the typed form {"DataType", "Value": "<lexical form>"}.
+#
+# Where the parent declares the DataType (a RequestAttribute's values), the bare form is used:
+# the parent already says what the type is. Only the standard full URIs are treated as the
+# built-in types; a short identifier such as {integer} keeps the typed form, which is always
+# lossless.
+_ACAL_DT = "urn:oasis:names:tc:acal:1.0:data-type:"
+_DT_STRING = _ACAL_DT + "string"
+_DT_BOOLEAN = _ACAL_DT + "boolean"
+_DT_INTEGER = _ACAL_DT + "integer"
+_DT_DOUBLE = _ACAL_DT + "double"
+_MAX_EXACT_JSON_INTEGER = 2**53 - 1
+# Types whose XML lexical form ignores leading and trailing whitespace (XSD whiteSpace
+# collapse). Every other type keeps its text exactly.
+_COLLAPSING_DATATYPES = frozenset(_ACAL_DT + t for t in (
+    "boolean", "integer", "double", "date", "time", "dateTime", "anyURI",
+    "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration",
+))
+_XSD_DOUBLE_SPECIALS = frozenset({"INF", "+INF", "-INF", "NaN"})
+# The XSD lexical spaces, checked exactly: Python's int() and float() also accept forms such
+# as 1_000 and "infinity" that are not valid XML Schema values.
+_XSD_INTEGER = re.compile(r"[+-]?[0-9]+")
+_XSD_DOUBLE = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?|[+-]?INF|NaN")
+
+
+def _literal(text: str, data_type: str | None, *, inherited: bool) -> Any:
+    """The document-model value for *text* of ACAL *data_type* (None means string)."""
+    dt = data_type or _DT_STRING
+    if dt == _DT_STRING:
+        return text
+    lexical = text.strip() if dt in _COLLAPSING_DATATYPES else text
+    if dt == _DT_BOOLEAN:
+        if lexical in ("true", "1"):
             return True
-        if text.lower() == "false":
+        if lexical in ("false", "0"):
             return False
-    if "double" in data_type or "float" in data_type:
-        try:
-            return float(text)
-        except ValueError:
-            pass
-    return text
+        raise XACMLInvalidValueError(f"{text!r} is not a valid boolean (true, false, 1 or 0).")
+    if dt == _DT_INTEGER:
+        if not _XSD_INTEGER.fullmatch(lexical):
+            raise XACMLInvalidValueError(f"{text!r} is not a valid integer.")
+        number = int(lexical)
+        if abs(number) <= _MAX_EXACT_JSON_INTEGER:
+            return number
+        return {"DataType": dt, "Value": str(number)}
+    if dt == _DT_DOUBLE:
+        if not _XSD_DOUBLE.fullmatch(lexical):
+            raise XACMLInvalidValueError(f"{text!r} is not a valid double.")
+        if inherited and lexical not in _XSD_DOUBLE_SPECIALS:
+            return float(lexical)
+        return {"DataType": dt, "Value": lexical}
+    return lexical if inherited else {"DataType": dt, "Value": lexical}
 
 
 def _set_if(d: dict, key: str, value: Any) -> None:
@@ -981,12 +1030,22 @@ class _Converter:
             entry.update(expr)
         return entry
 
+    def _value_datatype(self, raw: str | None) -> str | None:
+        """A value's DataType as an ACAL identifier: remapped for 2.0/3.0, as written for 4.0."""
+        if not raw:
+            return None
+        if not self._remap:
+            return raw
+        mapped = remap_identifier(raw)
+        self._require_uri(mapped, raw)
+        return mapped
+
     def _attribute_value(self, elem: ET.Element | None) -> dict:
         if elem is None:
             return {"Value": None}
         self._reject_xpath_expression_value(elem.get("DataType"), f"<{_local(elem)}>")
-        text = (elem.text or "").strip()
-        return {"Value": _coerce_value(text, elem.get("DataType", ""))}
+        data_type = self._value_datatype(elem.get("DataType"))
+        return {"Value": _literal(elem.text or "", data_type, inherited=False)}
 
     def _attr_desig(self, elem: ET.Element) -> dict:
         d: dict = {
@@ -1123,8 +1182,8 @@ class _Converter:
             _set_if(entry, "Issuer", aa.get("Issuer"))
             self._reject_xpath_expression_value(aa.get("DataType"), "An <AttributeAssignment>")
             _set_if(entry, "DataType", self._dt(aa.get("DataType")))
-            text = (aa.text or "").strip()
-            entry["Expression"] = {"Value": _coerce_value(text, aa.get("DataType", ""))}
+            data_type = self._value_datatype(aa.get("DataType"))
+            entry["Expression"] = {"Value": _literal(aa.text or "", data_type, inherited=False)}
             result.append(entry)
         return result
 
@@ -1318,7 +1377,9 @@ class _Converter:
         _set_if(attr, "Issuer", elem.get("Issuer"))
         # AttributeType.Value is a ValueArray in the ACAL 1.0 spec — always an array, even for
         # a single value; there is no bare-scalar alternative to fall back to.
-        values = [(v.text or "").strip() for v in elem.findall(self._t("Value"))]
+        data_type = self._value_datatype(elem.get("DataType"))
+        values = [_literal(v.text or "", data_type, inherited=True)
+                  for v in elem.findall(self._t("Value"))]
         _set_if(attr, "Value", values or None)
         return attr
 

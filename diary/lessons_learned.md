@@ -648,6 +648,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [Fixtures that only use strings hide every value-typing bug; test each DataType's representation explicitly](records/lessons/a-suite-without-typed-values-cannot-see-type-loss.md)
 - [A hand-written hub fixture is a claim about the spec; check it against the published schemas or it teaches the code the wrong rule](records/lessons/hub-fixtures-must-pass-the-published-schemas.md)
 - [Every reader UserWarning becomes a lossy report note and may raise under --strict; a fact that is not a loss needs its own report field.](records/lessons/a-report-fact-that-is-not-a-loss-needs-its-own-field.md)
 - [A capability-matrix entry is matched against document keys, so a spec key rename leaves the entry matching nothing, silently.](records/lessons/capability-matrices-are-keyed-by-document-keys.md)
