@@ -1556,8 +1556,6 @@ def test_xacml4_target_is_a_boolean_expression():
     assert "Apply" in target, "4.0 Target should convert to a bare expression, not a Match tree"
     assert target["Apply"]["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-equal"
 
-    # RuleType has no Target property in ACAL 1.0 — the Rule's Target is AND'd into
-    # Condition (see test_xacml4_rule_target_is_not_dropped).
     rule_condition = policy["CombinerInput"][0]["Rule"]["Condition"]
     assert "Apply" in rule_condition
 
@@ -1654,13 +1652,19 @@ def test_xacml3_rule_target_is_not_dropped():
     assert {"Value": "doctor"} in apply_["Argument"]
 
 
-def test_xacml4_rule_target_is_not_dropped():
-    doc = load_xacml(str(XACML4 / "target-boolean-expr.xml"))
-    rule = doc["Policy"]["CombinerInput"][0]["Rule"]
-    assert "Target" not in rule
-    assert rule["Condition"]["Apply"]["FunctionId"] == (
-        "urn:oasis:names:tc:acal:1.0:function:string-equal"
-    )
+@pytest.mark.parametrize("fixture, element", [
+    ("rule-target.xml", "Target"),
+    ("policy-obligation-expressions.xml", "ObligationExpressions"),
+    ("result-with-obligations.xml", "Obligations"),
+])
+def test_xacml4_refuses_elements_only_earlier_versions_have(fixture, element):
+    """XACML 4.0 is the hub, read faithfully: a 2.0/3.0 construct in a 4.0 document is
+    invalid input. Converting it would guess at a meaning 4.0 does not define, and dropping
+    it would change what the policy permits."""
+    from acal_core.readers.xacml import XACML4ConformanceError
+
+    with pytest.raises(XACML4ConformanceError, match=f"<{element}> is not part of XACML 4.0"):
+        load_xacml(str(XACML4 / fixture))
 
 
 def test_xacml3_rule_target_and_condition_are_anded_together():
@@ -1982,12 +1986,15 @@ def test_xacml4_request_with_request_entity():
 
 
 def test_xacml_result_obligations_raise_rather_than_vanish():
-    """No-silent-drops: an unconverted Result child must fail loudly.
+    """No-silent-drops: a Result child the reader does not convert must fail loudly.
 
     Obligations, AssociatedAdvice, Attributes, and PolicyIdentifierList inside a Result
-    were all being discarded without a word.
+    were all being discarded without a word. In a 4.0 document they are not XACML 4.0 at
+    all, and raise as such.
     """
-    with pytest.raises(XACMLUnsupportedFeatureError, match="Obligations"):
+    from acal_core.readers.xacml import XACML4ConformanceError
+
+    with pytest.raises(XACML4ConformanceError, match="Obligations"):
         load_xacml(str(XACML4 / "result-with-obligations.xml"))
 
 

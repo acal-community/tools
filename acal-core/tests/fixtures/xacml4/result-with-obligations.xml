@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Obligations inside a Result are not converted yet. They must RAISE, not vanish:
-     an obligation dropped from a Result is an enforcement requirement the PEP never sees. -->
+<!-- <Obligations> is XACML 2.0/3.0; an XACML 4.0 Result carries Notice elements instead.
+     In a 4.0 document it must RAISE as not XACML 4.0, never vanish: an obligation dropped
+     from a Result is an enforcement requirement the PEP never sees. -->
 <Response xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
   <Result Decision="Permit">
     <Status><StatusCode Value="urn:oasis:names:tc:acal:1.0:status:ok"/></Status>

@@ -62,8 +62,12 @@ jobs:
       # keeps a failure in one package from masking the others: a spec change once broke
       # yacal-validator and jacal-validator identically, but only yacal's failures were
       # visible because the job stopped there.
+      # acal-core checks its XACML 4.0 reader against the published schemas, through
+      # xacml-validator, so it needs the spec checkout too.
       - name: acal-core
         if: ${{ !cancelled() }}
+        env:
+          ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
         run: pytest -q acal-core
 
       - name: acal-converter

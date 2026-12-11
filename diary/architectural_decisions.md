@@ -858,6 +858,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 # Index of the other entries in force
 
 - [Every validator requires the core schema, both profile schemas and the catalog; a missing one is a tool error, never a smaller validation](records/decisions/validators-require-every-published-schema.md)
+- [The XACML reader refuses XACML 2.0/3.0-only elements in an XACML 4.0 document, and its acceptance is tested against the published schemas](records/decisions/xacml4-input-must-conform-to-xacml4.md)
 - [Invalid spoke attribute ids become <base><percent-encoded name>, written {attr}<name> by default; ALFA/XACML rewrites are losses, Cedar's a published mapping.](records/decisions/attribute-ids-are-qualified-with-a-base.md)
 - [While the toolchain is reset for CSD-02, GitHub issues are filed only for larger, architectural changes; small findings are fixed in the current work.](records/decisions/issues-are-for-architectural-changes-during-the-reset.md)
 - [A source rule Id or VariableId that is not an ACAL local identifier is rewritten by one shared rule: forbidden characters become '.'.](records/decisions/readers-rewrite-local-identifiers-one-way.md)

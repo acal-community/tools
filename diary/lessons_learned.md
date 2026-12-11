@@ -4,6 +4,26 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## a-rule-level-target-is-folded-only-from-spokes (December 10, 2026)
+
+**Rule**: In ACAL 1.0, `RuleType` has no `Target` property; only `PolicyType` does. How a
+reader treats a Rule-level `<Target>` depends on where it comes from:
+
+- **From a spoke (XACML 2.0 or 3.0).** AND it into the Rule's `Condition`. Never emit it as
+  its own `Target` key on the converted Rule. A rule applies only when its Target matches and
+  its Condition holds, which is a conjunction whatever the source language calls it.
+- **In an XACML 4.0 document.** Refuse it (`XACML4ConformanceError`). XACML 4.0 is the hub,
+  whose schema has no Rule Target, so the element is invalid input with no meaning to
+  preserve.
+
+**Why**: A July session fixed `_rule()` dropping XACML's Rule-level `<Target>`, which had
+turned "permit doctors" into "permit everyone". The fix first set `rule["Target"]`, a shape
+the validators reject, and the folding into `Condition` followed. That folding was then
+applied to every XACML version, 4.0 included, and a 4.0 test fixture with a Rule Target
+encoded it. Read against the published schemas, that fixture fails: the reader had been
+converting an element that XACML 4.0 does not have
+(→ xacml4-input-must-conform-to-xacml4).
+
 ## a-local-spec-checkout-is-read-in-place-not-cached (December 9, 2026)
 
 **Rule:** A cache keyed by *source identity* (path, URL, branch) but not by *content* serves
@@ -176,22 +196,6 @@ verified the same way — revert the fix, confirm exactly the expected fixtures 
 **Rule:** Before treating a possible identifier collision as a bug, check `LocalIdentifierType`'s documented scope in the core spec — `RuleId` is explicitly Policy-local ("no two rules in the same policy have the same identifier"), not namespace- or document-scoped.
 
 **Why:** While fixing the ALFA reader's namespace-prefix bug, a Rule `Id` scheme was chosen that qualifies by namespace rather than by policy, meaning two rules with the same name in two different policies in the same namespace get the same `Id` string. This was flagged as a possible follow-up defect worth filing as an issue. Checking the core spec text first showed this is explicitly permitted — `RuleId` uniqueness was never required beyond "the same policy," and ALFA source can't even express a same-named-rule collision within a single policy. Filing that as an issue would have been tracking a non-problem. Read the spec's own scope declaration for an identifier type before treating a cross-container collision as a defect.
-
-## acal-spec-has-no-rule-level-target (July 2026)
-
-**Rule**: In the ACAL 1.0 spec, `RuleType` has no `Target` property — only `PolicyType` does.
-A Rule-level Target (XACML's own `<Rule><Target>...`) must be AND'd into the Rule's
-`Condition`, never emitted as its own `Target` key on the converted Rule.
-
-**Why**: A July 13 session fixed `_rule()` silently dropping XACML's Rule-level `<Target>`
-(turning "permit doctors" into "permit everyone") by reading it and setting `rule["Target"]` —
-correct impulse, wrong shape. Nobody checked the output against yacal-validator, so the
-document being spec-invalid went unnoticed for a full session plus everything after it, until
-issue #5 work ran the fixture through the validator and got "Additional properties are not
-allowed ('Target' was unexpected)". The fix: `_and_exprs(target_expr, condition_expr)` folds
-the Target's boolean expression into Condition, the same way Cedar's `_scope_and_conditions`
-folds scope into Condition — a Rule applies iff Target matches AND Condition holds, which is a
-conjunction regardless of which key the source language happened to spell it with.
 
 ## alfa-bag-type-not-a-datatype (July 2026)
 
@@ -644,6 +648,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [A hand-written hub fixture is a claim about the spec; check it against the published schemas or it teaches the code the wrong rule](records/lessons/hub-fixtures-must-pass-the-published-schemas.md)
 - [Every reader UserWarning becomes a lossy report note and may raise under --strict; a fact that is not a loss needs its own report field.](records/lessons/a-report-fact-that-is-not-a-loss-needs-its-own-field.md)
 - [A capability-matrix entry is matched against document keys, so a spec key rename leaves the entry matching nothing, silently.](records/lessons/capability-matrices-are-keyed-by-document-keys.md)
 - [A urn: identifier can be a valid URI and an invalid URN; check RFC 8141 namespace syntax before adopting one.](records/lessons/check-urn-syntax-before-adopting-a-namespace.md)
@@ -658,6 +663,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 Superseded or retired: history and what did not work, never current rules.
 
 - a-content-blind-cache-makes-a-test-suite-lie — superseded by [a-local-spec-checkout-is-read-in-place-not-cached](records/lessons/a-local-spec-checkout-is-read-in-place-not-cached.md)
+- acal-spec-has-no-rule-level-target — superseded by [a-rule-level-target-is-folded-only-from-spokes](records/lessons/a-rule-level-target-is-folded-only-from-spokes.md)
 - simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)
 - saxon-he-schema-not-licensed — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
 - supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.

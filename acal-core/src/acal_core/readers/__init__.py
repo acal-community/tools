@@ -7,6 +7,7 @@ from ._attribute_ids import DEFAULT_ATTRIBUTE_ID_BASE, qualify_attribute_ids
 
 # Re-export language-specific errors so callers can catch them by name.
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
+from .xacml import XACML4ConformanceError as XACML4ConformanceError  # noqa: E402
 from .alfa import ALFAUnsupportedFeatureError as ALFAUnsupportedFeatureError  # noqa: E402
 from .cedar import (  # noqa: E402
     CedarSyntaxError as CedarSyntaxError,

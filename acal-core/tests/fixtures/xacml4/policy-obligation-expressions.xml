@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Not XACML 4.0: ObligationExpressions is XACML 3.0; XACML 4.0 uses NoticeExpression.
+     The reader must refuse it rather than read it as a notice. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"
+        PolicyId="urn:example:acal-convert:xacml4:obligation-expressions"
+        Version="1.0"
+        CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
+  <Rule Id="permit-all" Effect="Permit"/>
+  <ObligationExpressions>
+    <ObligationExpression ObligationId="urn:example:obligation:audit" FulfillOn="Permit"/>
+  </ObligationExpressions>
+</Policy>
