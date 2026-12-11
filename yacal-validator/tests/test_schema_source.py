@@ -75,3 +75,26 @@ def test_a_missing_profile_schema_is_a_tool_error(spec_dir, tmp_path, monkeypatc
     assert result.exit_code == 2
     assert SCHEMA_FILES["jsonpath_structure"] in result.output
     assert "--refresh-schemas" not in result.output  # a local source has nothing to refresh
+
+
+@pytest.mark.parametrize("name, content, command", [
+    ("policy.yaml", '<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"/>', "xacml-validate"),
+    ("policy.json", '{"Policy": {}}', "jacal-validate"),
+])
+def test_another_serialization_is_refused_by_content(tmp_path, name, content, command):
+    doc = tmp_path / name
+    doc.write_text(content, encoding="utf-8")
+    result = CliRunner().invoke(main, [str(doc)])
+    assert result.exit_code == 2
+    assert command in result.stderr
+
+
+def test_the_policy_is_accepted_whatever_its_extension(spec_dir, tmp_path, monkeypatch):
+    (tmp_path / "yacal-validator.toml").write_text(
+        f'[schemas]\nsource = "{spec_dir.as_posix()}"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    doc = tmp_path / "policy.txt"
+    doc.write_bytes(POLICY.read_bytes())
+    result = CliRunner().invoke(main, [str(doc)])
+    assert result.exit_code == 0, result.output

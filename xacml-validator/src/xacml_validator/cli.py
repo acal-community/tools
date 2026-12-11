@@ -8,6 +8,7 @@ import click
 
 from . import __version__
 from .base import Severity, ValidationIssue
+from ._sniff import refusal, sniff
 from .config import PINNED_TAG, is_pinned, load as load_config, resolve_ref
 from .output import as_json, human
 from .schemas import SCHEMA_FILES, SchemaStore
@@ -57,16 +58,36 @@ def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
       source = "https://github.com/oasis-tcs/xacml-spec"
       branch = "v1.0-csd02"   # the default; a branch such as "main" draws a warning
     """
-    if policy_file.suffix.lower() in (".yaml", ".yml", ".json"):
-        other = "yacal-validate" if policy_file.suffix.lower() != ".json" else "jacal-validate"
-        click.echo(
-            f"error: '{policy_file.name}' is not an XML file. "
-            f"This tool validates XACML 4.0 (XML) policies. Use {other} instead.",
-            err=True,
-        )
+    # By content, not extension: a document is refused only when it holds another
+    # serialization (an empty file is left to the validator, which reports it).
+    found = sniff(policy_file)
+    if found is not None and found != "xacml":
+        click.echo(refusal(policy_file, found, "xacml"), err=True)
         sys.exit(2)
 
+    sys.exit(run(policy_file, output_json=output_json, refresh_schemas=refresh_schemas))
+
+
+def run(
+    policy_file: Path,
+    *,
+    output_json: bool = False,
+    refresh_schemas: bool = False,
+    source: str | None = None,
+    branch: str | None = None,
+) -> int:
+    """Validate *policy_file* and print the result; return the exit code.
+
+    The command's body, without its file-extension check, so that a caller which has
+    already identified the document by its content (acal-validate) can use it directly.
+    *source* and *branch*, when given, replace this tool's configuration file, so a caller
+    with its own configuration (acal-validate) is not overridden by ours.
+    """
     cfg = load_config()
+    if source is not None:
+        cfg.schemas.source = source
+    if branch is not None:
+        cfg.schemas.branch = branch
     store = SchemaStore(
         source=cfg.schemas.source,
         branch=resolve_ref(cfg.schemas.branch),
@@ -93,13 +114,13 @@ def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
             "Schemas not cached. Run with --refresh-schemas to fetch them.",
             err=True,
         )
-        sys.exit(2)
+        return 2
     except SchemaLoadError as exc:
         click.echo(f"error: {exc}", err=True)
-        sys.exit(2)
+        return 2
     except Exception as exc:
         click.echo(f"error: {exc}", err=True)
-        sys.exit(2)
+        return 2
 
     result.schema_source = store.description
     if store.is_url and not is_pinned(cfg.schemas.branch):
@@ -119,8 +140,8 @@ def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
         human(result, policy_file.name)
 
     if not result.valid:
-        sys.exit(1)
+        return 1
     elif result.incomplete:
-        sys.exit(2)
+        return 2
     else:
-        sys.exit(0)
+        return 0

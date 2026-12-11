@@ -45,12 +45,26 @@ def test_json_output(run):
     assert [i["rule_id"] for i in data["issues"]] == ["xsd:assert:EntityType"]
 
 
-def test_yaml_or_json_input_is_redirected(run, tmp_path):
-    doc = tmp_path / "policy.json"
-    doc.write_text("{}", encoding="utf-8")
+@pytest.mark.parametrize("name, content, command", [
+    ("policy.json", '{"Policy": {}}', "jacal-validate"),
+    ("policy.yaml", "Policy:\n  PolicyId: x\n", "yacal-validate"),
+    ("policy.xml", '{"Policy": {}}', "jacal-validate"),
+])
+def test_another_serialization_is_refused_by_content(run, tmp_path, name, content, command):
+    doc = tmp_path / name
+    doc.write_text(content, encoding="utf-8")
     result = run(str(doc))
     assert result.exit_code == 2
-    assert "jacal-validate" in result.output
+    assert command in result.output
+
+
+def test_xml_is_accepted_whatever_its_extension(run, tmp_path):
+    doc = tmp_path / "policy.json"
+    doc.write_text((FIXTURES / "valid" / "policy-simple.xml").read_text(encoding="utf-8"),
+                   encoding="utf-8")
+    result = run(str(doc))
+    assert result.exit_code == 2, result.output  # schema-valid XML is INCOMPLETE, never PASS
+    assert result.output.startswith("INCOMPLETE  XACML 4.0 (XML)")
 
 
 def test_local_schema_source_is_reported(run, spec_dir):

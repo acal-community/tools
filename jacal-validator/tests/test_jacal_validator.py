@@ -230,7 +230,7 @@ class TestExitCodeContract:
         assert result.valid
         assert "xpath" in result.profiles
 
-    def test_yaml_file_rejected_by_cli(self) -> None:
+    def test_yaml_content_rejected_by_cli(self) -> None:
         from click.testing import CliRunner
         from jacal_validator.cli import main
         runner = CliRunner()
