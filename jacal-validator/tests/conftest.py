@@ -33,6 +33,6 @@ def spec_dir() -> Path:
 def store():
     _require_spec_dir()
     from jacal_validator.schemas import SchemaStore, resolve_predefined_sets
-    store = SchemaStore(source=str(SPEC_DIR))
+    store = SchemaStore(source=str(SPEC_DIR), branch="local")
     resolve_predefined_sets(store)
     return store

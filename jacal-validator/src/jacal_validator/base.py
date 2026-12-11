@@ -29,6 +29,8 @@ class ValidationResult:
     proposals: list[str] = field(default_factory=list)
     valid: bool = True
     issues: list[ValidationIssue] = field(default_factory=list)
+    # Where the schemas came from: a URL and reference, or a local path.
+    schema_source: str | None = None
     constraints_total: int = 0
     constraints_evaluated: int = 0
     constraints_skipped: int = 0

@@ -98,6 +98,12 @@ readers, that had never been conforming.
 
 ## validators-default-to-the-pinned-spec-release (December 10, 2026)
 
+Schema files are not vendored into the validators. Each validator resolves them at run time
+from a configurable source: a GitHub repository URL with a reference, or a local spec
+checkout. A local checkout is read in place and never copied. Files downloaded from a URL are
+cached in `~/.cache/{tool}/schemas/`, keyed by source and reference, and `--refresh-schemas`
+fetches them again.
+
 By default, a validator fetches the schemas from the published specification draft it is
 tested against: the tag CI pins, currently `v1.0-csd02`. It fetches by the commit the tag
 resolved to when the release was made, because a tag can be re-pointed and a commit cannot;
@@ -106,10 +112,11 @@ branch like `main`, is opt-in configuration. A result that uses one carries the 
 `schemas:unpinned-reference`. Every result names the schema source it used, as a URL with
 its reference or as a local path. A local spec checkout is read in place.
 
-`xacml-validator` does this now. `yacal-validator` and `jacal-validator` still default to
-`main`; they move to the same rule with their stale-cache fix.
+All three validators (`yacal-validator`, `jacal-validator`, `xacml-validator`) follow it.
 
-**Why:** A downloaded schema is cached under its source and reference. Under a commit that
+**Why:** The specifications still move, so vendoring the schemas would need a tool release for
+every spec update, and a local checkout lets contributors work offline. A downloaded schema is
+cached under its source and reference. Under a commit that
 cache cannot go stale. Under a branch it can, and a refresh can silently change the rules being
 applied, so results would not be reproducible against a known release. Both outside reviewers
 raised this, and the owner approved the change.
@@ -823,12 +830,6 @@ The `yacal-validator` suite intentionally maintains at least one deliberate test
 
 **Why:** This tool is being positioned as the reference validator for YAML ACAL policies. "A lot of tests" is not a sufficient bar; the suite needs traceable coverage over the actual rule inventory so we can tell the difference between an unimplemented rule, an unreachable rule, and a rule that is working correctly. This decision directly shaped the fixture expansion work: when the upstream schemas made some catalog rules unreachable, we patched the loader locally rather than accepting blind spots in the compliance suite.
 
-## schema-source-configurable (June 2026)
-
-Schema files are not vendored into the tool. Instead, a configurable source (local path or GitHub URL) is resolved at runtime, with schemas cached in `~/.cache/acal-validator/` and refreshed on demand with `--refresh-schemas`.
-
-**Why:** The ACAL/JACAL/YACAL specifications are still in active development. Vendoring would require a tool release for every spec update. The cache means network access is only required on first use or explicit refresh, which is acceptable for a developer tool. This also allows contributors to point the tool at a local spec checkout for offline work.
-
 ## xacml-converter-pure-python (June 2026)
 
 The XACML → YACAL converter is implemented in pure Python using `xml.etree.ElementTree` (stdlib), with no XSLT, no Java, and no Saxon dependency.
@@ -877,6 +878,7 @@ Superseded or retired: history and what did not work, never current rules.
 - jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.
 - per-language-tools-no-xml — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - saxonche-for-xml-xsd11 — superseded by [xacml-validator-validates-xsd11-with-xmlschema](records/decisions/xacml-validator-validates-xsd11-with-xmlschema.md)
+- schema-source-configurable — superseded by [validators-default-to-the-pinned-spec-release](records/decisions/validators-default-to-the-pinned-spec-release.md)
 - patch-attributeselectortype-unevaluateditems (prior session) — retired 2026-12-06: No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published).
 - separate-tools-per-language (prior session) — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)

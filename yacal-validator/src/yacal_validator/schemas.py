@@ -1,12 +1,11 @@
-"""Schema loading: filesystem path or GitHub URL, with local caching.
+"""Schema loading: a local spec checkout, read in place, or a GitHub URL, cached.
 
-Cache lives at ~/.cache/yacal-validator/schemas/{source_hash}/.
-Refresh with --refresh-schemas.
+Downloads are cached at ~/.cache/yacal-validator/schemas/{source_hash}/.
+Refresh them with --refresh-schemas.
 """
 from __future__ import annotations
 
 import hashlib
-import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -38,7 +37,7 @@ def resolve_predefined_sets(store: "SchemaStore") -> None:
 
 
 class SchemaStore:
-    def __init__(self, source: str, branch: str = "main", refresh: bool = False) -> None:
+    def __init__(self, source: str, branch: str, refresh: bool = False) -> None:
         self.source = source.rstrip("/")
         self.branch = branch
         self._is_url = _is_http(source)
@@ -50,20 +49,36 @@ class SchemaStore:
     def cache_dir(self) -> Path:
         return self._cache
 
+    @property
+    def is_url(self) -> bool:
+        return self._is_url
+
+    @property
+    def description(self) -> str:
+        """Where the schemas come from, as reported with every result."""
+        if not self._is_url:
+            return f"{self.source} (local)"
+        from .config import PINNED_COMMIT, PINNED_TAG
+
+        if self.branch == PINNED_COMMIT:
+            return f"{self.source} @ {PINNED_TAG} (commit {PINNED_COMMIT[:12]})"
+        return f"{self.source} @ {self.branch}"
+
     def resolve(self, filename: str) -> Path:
-        """Return a local path to *filename*, fetching or copying if needed."""
-        dest = self._cache / filename
-        if dest.exists() and not self._refresh:
-            return dest
-        if self._is_url:
-            url = _raw_url(self.source, self.branch, filename)
-            _download(url, dest)
-        else:
+        """Return a local path to *filename*, fetching it if needed.
+
+        A local source is read in place, never cached: a cached copy of a spec checkout
+        goes stale silently the moment the checkout moves, and nothing re-reads it.
+        """
+        if not self._is_url:
             src = Path(self.source) / filename
             if not src.exists():
                 raise FileNotFoundError(f"Schema not found: {src}")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
+            return src
+        dest = self._cache / filename
+        if dest.exists() and not self._refresh:
+            return dest
+        _download(_raw_url(self.source, self.branch, filename), dest)
         return dest
 
     def try_resolve(self, filename: str) -> Path | None:

@@ -52,15 +52,15 @@
     "suspects": []
   },
   {
-    "by": "a-local-spec-checkout-is-read-in-place-not-cached",
+    "by": "validators-default-to-the-pinned-spec-release",
     "evidence": "Instead, a configurable source (local path or GitHub URL) is resolved at runtime, with schemas cached in `~/.cache/acal-validator/` and refreshed on demand with `--refresh-schemas`.",
     "found_by": "capture",
     "id": "q-0005",
     "opened_at": "b4df9ef91e181cdac028a279ff63cf4b11b5d09f",
-    "outcome": null,
-    "reason": null,
+    "outcome": "superseded",
+    "reason": "found as overridden by a-local-spec-checkout-is-read-in-place-not-cached",
     "source": null,
-    "state": "open",
+    "state": "applied",
     "subject": "schema-source-configurable",
     "suspects": []
   },

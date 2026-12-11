@@ -7,7 +7,8 @@ from pathlib import Path
 import click
 
 from . import __version__
-from .config import load as load_config
+from .base import Severity, ValidationIssue
+from .config import PINNED_TAG, is_pinned, load as load_config, resolve_ref
 from .output import as_json, human
 from .proposals import ProposalError
 from .schemas import SCHEMA_FILES, SchemaStore, resolve_predefined_sets
@@ -75,7 +76,7 @@ def main(
 
       [schemas]
       source = "https://github.com/oasis-tcs/xacml-spec"
-      branch = "main"
+      branch = "v1.0-csd02"   # the default; a branch such as "main" draws a warning
     """
     if policy_file.suffix.lower() in (".yaml", ".yml"):
         click.echo(
@@ -89,7 +90,7 @@ def main(
     cfg = load_config()
     store = SchemaStore(
         source=cfg.schemas.source,
-        branch=cfg.schemas.branch,
+        branch=resolve_ref(cfg.schemas.branch),
         refresh=refresh_schemas,
     )
     resolve_predefined_sets(store)
@@ -117,6 +118,18 @@ def main(
     except Exception as exc:
         click.echo(f"error: {exc}", err=True)
         sys.exit(2)
+
+    result.schema_source = store.description
+    if store.is_url and not is_pinned(cfg.schemas.branch):
+        result.add_issue(ValidationIssue(
+            severity=Severity.WARNING,
+            message=(
+                f"Schemas come from '{cfg.schemas.branch}', not the {PINNED_TAG} release this "
+                "tool is tested against. A branch moves: the cached copy may be out of date, "
+                "and --refresh-schemas may change the rules being applied."
+            ),
+            rule_id="schemas:unpinned-reference",
+        ))
 
     if output_json:
         as_json(result, policy_file.name)

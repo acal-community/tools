@@ -13,9 +13,9 @@ results that are not true, in either direction. Three consequences:
 - Verify anything cache-backed with the cache cleared.
 - Treat CI's empty-cache runner as the trustworthy signal.
 - Read a local spec checkout in place and never copy it into a cache. Copying a local
-  directory buys nothing and goes stale silently. `xacml-validator` reads local sources in
-  place. `yacal-validator` and `jacal-validator` still copy them into
-  `~/.cache/{y,j}acal-validator`, keyed by `sha256(source@branch)`.
+  directory buys nothing and goes stale silently. All three validators now read local
+  sources in place. A downloaded copy is cached only under an immutable reference, the
+  pinned release's commit (→ validators-default-to-the-pinned-spec-release).
 
 **Why:** It has happened twice.
 

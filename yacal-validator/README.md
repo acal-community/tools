@@ -76,24 +76,32 @@ yacal-validate [OPTIONS] FILE
 
 ## Configuration
 
-Schema files are fetched from the ACAL spec repository and cached locally. No configuration is required for default behavior.
+No configuration is needed. By default the schemas are fetched from the ACAL spec repository
+at the `v1.0-csd02` release, the published draft this release is tested against, and cached in
+`~/.cache/yacal-validator/`. They are fetched by the commit the tag pointed to when this release
+was made, not by the tag, because a tag can be re-pointed and a commit cannot. The cached copy
+therefore cannot go stale. Every result names the schema source it used.
 
-To override the schema source, create `yacal-validator.toml` in your working directory (or `~/.config/yacal-validator/config.toml` for a user-wide default):
+To change the source, create `yacal-validator.toml` in your working directory (or
+`~/.config/yacal-validator/config.toml` for a user-wide default):
 
 ```toml
 [schemas]
 source = "https://github.com/oasis-tcs/xacml-spec"
-branch = "main"
+branch = "v1.0-csd02"   # the default; any other reference draws a warning
 ```
 
-`source` can also be a local filesystem path, which is useful when working against a local spec checkout:
+A branch such as `main` moves: its cached copy can go out of date, and `--refresh-schemas` can
+change the rules being applied. Each result using one carries the warning
+`schemas:unpinned-reference`.
+
+`source` can also be a local spec checkout. It is read in place and never cached, so it always
+reflects the checkout as it is:
 
 ```toml
 [schemas]
 source = "/path/to/your/xacml-spec"
 ```
-
-Cached schemas live in `~/.cache/yacal-validator/`. Run `--refresh-schemas` to force a refresh.
 
 ---
 

@@ -12,7 +12,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 _DEFAULT_SOURCE = "https://github.com/oasis-tcs/xacml-spec"
-_DEFAULT_BRANCH = "main"
+# The published specification draft this release is tested against: the tag CI pins, and the
+# commit it resolved to when this release was made. Schemas are fetched by the commit, which
+# cannot change; a tag can be re-pointed. A downloaded copy cached under the commit therefore
+# cannot go stale. Naming the tag in configuration means the same commit. Any other reference
+# (a branch such as main) is opt-in and draws a warning on every result.
+PINNED_TAG = "v1.0-csd02"
+PINNED_COMMIT = "4313f0fa80af8a0be3ba14b1f47491d51bfa5c03"
+_DEFAULT_BRANCH = PINNED_TAG
+
+
+def resolve_ref(ref: str) -> str:
+    """The reference to fetch by: the pinned tag becomes its commit; anything else is as given."""
+    return PINNED_COMMIT if ref == PINNED_TAG else ref
+
+
+def is_pinned(ref: str) -> bool:
+    return ref in (PINNED_TAG, PINNED_COMMIT)
 
 
 @dataclass

@@ -8,7 +8,8 @@ from typing import TextIO
 from .base import Severity, ValidationResult
 
 
-def human(result: ValidationResult, filename: str, file: TextIO = sys.stdout) -> None:
+def human(result: ValidationResult, filename: str, file: TextIO | None = None) -> None:
+    file = file or sys.stdout  # looked up per call, so a redirected stdout is honoured
     label = "JACAL v1.0 (JSON)"
     if result.profiles:
         label += f" + {', '.join(p.upper() for p in result.profiles)} Profile"
@@ -76,6 +77,8 @@ def human(result: ValidationResult, filename: str, file: TextIO = sys.stdout) ->
 
 
 def _print_constraint_summary(result: ValidationResult, file: TextIO) -> None:
+    if result.schema_source:
+        print(f"        Schemas: {result.schema_source}", file=file)
     if not result.constraints_ran:
         return
     n = result.constraints_evaluated
@@ -87,12 +90,14 @@ def _print_constraint_summary(result: ValidationResult, file: TextIO) -> None:
     print(line, file=file)
 
 
-def as_json(result: ValidationResult, filename: str, file: TextIO = sys.stdout) -> None:
+def as_json(result: ValidationResult, filename: str, file: TextIO | None = None) -> None:
+    file = file or sys.stdout  # looked up per call, so a redirected stdout is honoured
     data = {
         "file": filename,
         "format": result.format,
         "profiles": result.profiles,
         "proposals": result.proposals,
+        "schema_source": result.schema_source,
         "valid": result.valid,
         "incomplete": result.incomplete,
         "error_count": result.error_count,
