@@ -16,8 +16,8 @@ def yaml_schemas(store):
     return {
         "structure": store.resolve(SCHEMA_FILES["core_structure"]),
         "constraints": store.resolve(SCHEMA_FILES["core_constraints"]),
-        "xpath": store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-        "jsonpath": store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+        "xpath": store.resolve(SCHEMA_FILES["xpath_structure"]),
+        "jsonpath": store.resolve(SCHEMA_FILES["jsonpath_structure"]),
     }
 
 
@@ -44,7 +44,10 @@ def test_jsonpath_profile_detected():
 def test_bad_yaml_syntax(yaml_schemas, tmp_path):
     f = tmp_path / "bad.yaml"
     f.write_text("{{bad: yaml: [unclosed")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     assert not result.valid
     assert any("yaml" in i.message.lower() or "YAML" in i.message for i in result.issues)
 
@@ -52,7 +55,10 @@ def test_bad_yaml_syntax(yaml_schemas, tmp_path):
 def test_empty_document(yaml_schemas, tmp_path):
     f = tmp_path / "empty.yaml"
     f.write_text("")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     assert not result.valid
 
 
@@ -63,7 +69,10 @@ def test_empty_document(yaml_schemas, tmp_path):
 def test_wrong_top_level_key(yaml_schemas, tmp_path):
     f = tmp_path / "bad.yaml"
     f.write_text("NotAPolicy:\n  foo: bar\n")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     assert not result.valid
 
 
@@ -88,7 +97,10 @@ Policy:
         Value: "urn:example:b"
   CombinerInput: []
 """)
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     dup_issues = [
         i for i in result.issues
         if "shortidset-shortid-name-unique" in (i.rule_id or "") or "alpha" in i.message
@@ -108,7 +120,7 @@ def test_valid_local_xpath_policy_fixture(yaml_schemas):
         yaml_schemas["structure"],
         yaml_schemas["constraints"],
         yaml_schemas["xpath"],
-        None,
+        yaml_schemas["jsonpath"],
     )
     errors = [i for i in result.issues if i.severity.value == "error"]
     assert not errors, f"Unexpected errors: {[i.message for i in errors]}"
@@ -149,7 +161,7 @@ Policy:
         yaml_schemas["structure"],
         yaml_schemas["constraints"],
         yaml_schemas["xpath"],
-        None,
+        yaml_schemas["jsonpath"],
     )
     errors = [i for i in result.issues if i.severity.value == "error"]
     assert not errors, f"Unexpected errors: {[i.message for i in errors]}"
@@ -167,7 +179,10 @@ def test_json_output_shape(yaml_schemas, tmp_path):
 
     f = tmp_path / "p.yaml"
     f.write_text("NotValid:\n  x: 1\n")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
 
     buf = io.StringIO()
     as_json(result, f.name, file=buf)
@@ -206,7 +221,10 @@ def test_constraint_summary_in_human_output(yaml_schemas, tmp_path):
     # A structurally invalid doc — constraints don't run; summary line absent.
     f = tmp_path / "bad.yaml"
     f.write_text("NotValid:\n  x: 1\n")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     buf = io.StringIO()
     human(result, f.name, file=buf)
     assert "Constraints:" not in buf.getvalue()
@@ -220,7 +238,10 @@ def test_constraint_summary_absent_on_parse_error(yaml_schemas, tmp_path):
 
     f = tmp_path / "broken.yaml"
     f.write_text("{{bad: yaml")
-    result = validate(f, yaml_schemas["structure"], yaml_schemas["constraints"], None, None)
+    result = validate(
+        f, yaml_schemas["structure"], yaml_schemas["constraints"],
+        yaml_schemas["xpath"], yaml_schemas["jsonpath"],
+    )
     buf = io.StringIO()
     human(result, f.name, file=buf)
     assert "Constraints:" not in buf.getvalue()
@@ -306,7 +327,7 @@ def _validate_policy_yaml(body, yaml_schemas, tmp_path, name="bagcheck.yaml"):
         yaml_schemas["structure"],
         yaml_schemas["constraints"],
         yaml_schemas["xpath"],
-        None,
+        yaml_schemas["jsonpath"],
     )
 
 

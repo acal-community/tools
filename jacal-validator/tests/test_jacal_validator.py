@@ -203,8 +203,8 @@ class TestExitCodeContract:
             json_path=path,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
 
     def test_valid_doc_is_valid_and_complete(self, store) -> None:
@@ -224,8 +224,8 @@ class TestExitCodeContract:
             json_path=path,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
         assert result.valid
         assert "xpath" in result.profiles
@@ -267,8 +267,8 @@ class TestDataTypeConstraintsNeverFire:
             json_path=path,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
 
     def test_no_spurious_datatype_errors_on_valid_docs(self, store) -> None:
@@ -301,8 +301,8 @@ class TestIncludePathResolution:
             json_path=INCOMPLETE_DIR / incomplete_filename,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
             include_paths=[INCLUDE_DIR / include_filename],
         )
 
@@ -343,8 +343,8 @@ class TestIncludePathResolution:
             json_path=INCOMPLETE_DIR / "inc01-policyreference-external-policy.json",
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
         assert result.valid
         assert result.incomplete
@@ -354,8 +354,8 @@ class TestIncludePathResolution:
             json_path=INCOMPLETE_DIR / "inc02-sharedvariablereference-external.json",
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
         assert result.valid
         assert result.incomplete
@@ -400,8 +400,8 @@ class TestBagInSingleValueFunction:
             json_path=path,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
         )
 
     @staticmethod

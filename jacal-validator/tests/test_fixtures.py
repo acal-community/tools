@@ -149,8 +149,8 @@ def _run(fixture_dir: str, filename: str, store) -> "ValidationResult":  # noqa:
         json_path=path,
         core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
         core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-        xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-        jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+        xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+        jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
     )
 
 

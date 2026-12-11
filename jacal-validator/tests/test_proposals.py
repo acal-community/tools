@@ -28,8 +28,8 @@ def json_schemas(store):
     return {
         "structure": store.resolve(SCHEMA_FILES["core_structure"]),
         "constraints": store.resolve(SCHEMA_FILES["core_constraints"]),
-        "xpath": store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-        "jsonpath": store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+        "xpath": store.resolve(SCHEMA_FILES["xpath_structure"]),
+        "jsonpath": store.resolve(SCHEMA_FILES["jsonpath_structure"]),
     }
 
 

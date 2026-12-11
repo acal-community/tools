@@ -58,3 +58,20 @@ def test_the_pinned_release_is_fetched_by_commit_and_others_warn(
     assert data["schema_source"] == f"https://github.com/oasis-tcs/xacml-spec @ {shown}"
     assert set(refs) == {fetched}
     assert ("schemas:unpinned-reference" in [i["rule_id"] for i in data["issues"]]) is warned
+
+
+def test_a_missing_profile_schema_is_a_tool_error(spec_dir, tmp_path, monkeypatch):
+    """A local checkout without the JSONPath profile schema: exit 2, naming the file."""
+    partial = tmp_path / "spec"
+    partial.mkdir()
+    for key, name in SCHEMA_FILES.items():
+        if key != "jsonpath_structure" and (spec_dir / name).exists():
+            (partial / name).write_bytes((spec_dir / name).read_bytes())
+    (tmp_path / "jacal-validator.toml").write_text(
+        f'[schemas]\nsource = "{partial.as_posix()}"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(main, [str(POLICY)])
+    assert result.exit_code == 2
+    assert SCHEMA_FILES["jsonpath_structure"] in result.output
+    assert "--refresh-schemas" not in result.output  # a local source has nothing to refresh

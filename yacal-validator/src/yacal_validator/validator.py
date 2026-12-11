@@ -62,8 +62,8 @@ def validate(
     yaml_path: Path,
     core_structure_path: Path,
     core_constraints_path: Path,
-    xpath_structure_path: Path | None,
-    jsonpath_structure_path: Path | None,
+    xpath_structure_path: Path,
+    jsonpath_structure_path: Path,
     include_paths: list[Path] | None = None,
     proposals: list[str] | None = None,
 ) -> ValidationResult:
@@ -194,23 +194,26 @@ def _jsonpath(error: jsonschema.ValidationError) -> str:
 
 def _build_registry(
     core_path: Path,
-    xpath_path: Path | None,
-    jsonpath_path: Path | None,
+    xpath_path: Path,
+    jsonpath_path: Path,
     proposals: list[str] | None = None,
 ) -> tuple[dict, Registry, dict[str, str]]:
+    # Both profile schemas are required. They define the profile shapes the core schema refers
+    # to, so a run without one would quietly validate less than the published schema set.
+    missing = [str(p) for p in (core_path, xpath_path, jsonpath_path) if not p.exists()]
+    if missing:
+        raise FileNotFoundError(f"Schema not found: {', '.join(missing)}")
     core = _load_yaml_schema(core_path, proposals=proposals)
     ids = {"core": core.get("$id", "acal-core-yaml-v1.0-structure.schema.yaml")}
     resources = [(ids["core"], Resource.from_contents(core))]
 
-    if xpath_path and xpath_path.exists():
-        xpath = _load_yaml_schema(xpath_path)
-        ids["xpath"] = xpath.get("$id", "acal-xpath-yaml-v1.0-structure.schema.yaml")
-        resources.append((ids["xpath"], Resource.from_contents(xpath)))
+    xpath = _load_yaml_schema(xpath_path)
+    ids["xpath"] = xpath.get("$id", "acal-xpath-yaml-v1.0-structure.schema.yaml")
+    resources.append((ids["xpath"], Resource.from_contents(xpath)))
 
-    if jsonpath_path and jsonpath_path.exists():
-        jp = _load_yaml_schema(jsonpath_path)
-        ids["jsonpath"] = jp.get("$id", "acal-jsonpath-yaml-v1.0-structure.schema.yaml")
-        resources.append((ids["jsonpath"], Resource.from_contents(jp)))
+    jp = _load_yaml_schema(jsonpath_path)
+    ids["jsonpath"] = jp.get("$id", "acal-jsonpath-yaml-v1.0-structure.schema.yaml")
+    resources.append((ids["jsonpath"], Resource.from_contents(jp)))
 
     return core, Registry().with_resources(resources), ids
 

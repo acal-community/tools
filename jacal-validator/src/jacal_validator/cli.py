@@ -100,8 +100,8 @@ def main(
             policy_file,
             core_structure_path=store.resolve(SCHEMA_FILES["core_structure"]),
             core_constraints_path=store.resolve(SCHEMA_FILES["core_constraints"]),
-            xpath_structure_path=store.try_resolve(SCHEMA_FILES["xpath_structure"]),
-            jsonpath_structure_path=store.try_resolve(SCHEMA_FILES["jsonpath_structure"]),
+            xpath_structure_path=store.resolve(SCHEMA_FILES["xpath_structure"]),
+            jsonpath_structure_path=store.resolve(SCHEMA_FILES["jsonpath_structure"]),
             include_paths=list(include_paths) if include_paths else None,
             proposals=list(proposal_names),
         )
@@ -109,11 +109,11 @@ def main(
         click.echo(f"error: {exc}", err=True)
         sys.exit(2)
     except FileNotFoundError as exc:
-        click.echo(
-            f"error: {exc}\n"
-            "Schemas not cached. Run with --refresh-schemas to fetch them.",
-            err=True,
+        hint = (
+            "\nSchemas not cached. Run with --refresh-schemas to fetch them."
+            if store.is_url else ""
         )
+        click.echo(f"error: {exc}{hint}", err=True)
         sys.exit(2)
     except Exception as exc:
         click.echo(f"error: {exc}", err=True)
