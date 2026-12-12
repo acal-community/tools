@@ -32,15 +32,26 @@ The writer's own profile prefixes reuse a prefix the document already binds to t
 and otherwise avoid every prefix it binds. That keeps the output a fixed point under
 read-then-write.
 
-**Refusals.** An unknown property, the unadopted `Metadata` property, a structured value, or
-anything else XACML 4.0 cannot hold raises `XACMLWriterError`. Nothing is dropped.
+**Two forms beyond the core schema.**
+- *The XPath profile's `xpathExpression` value* (`XPathCategory`, `XPath`, an optional
+  `XPathVersion`, and `Namespaces`) is written as attributes of `<Value>`, with xmlns
+  declarations and no DataType.
+- *The unadopted `Metadata` proposal* takes the XML form in its own fragment: after
+  `Description` in a Policy, first in a Bundle, with Attribute children only. Output that
+  carries it is valid only with that proposal applied.
+
+**Refusals and requirements.** An unknown property, any other structured value, `Content` in
+`Metadata`, or anything else XACML 4.0 cannot hold raises `XACMLWriterError`. So does an
+object missing an attribute or child the schema requires. Nothing is dropped, and nothing
+incomplete is written.
 
 **Tested against two oracles:**
 - *The published schemas.* Every valid YACAL and JACAL fixture in the repo writes as
   schema-valid XACML 4.0, and the XACML 4.0 fixtures and spec examples reach a fixed point.
-- *The reader.* Written XML must read back to the same document. Fixtures the reader cannot
-  yet read back are listed with their gap, as strict expected failures, until the table-driven
-  reader closes them (→ xacml4-reader-is-the-writer-inverse).
+- *The reader.* All 39 valid YACAL and JACAL fixtures, written as XML, read back to the same
+  document (→ xacml4-reader-is-the-writer-inverse).
+- *The schema itself.* A test compares the table with the XSDs: attributes, child order,
+  repetition, and required attributes and children.
 
 **Why:** Hub serialization is lossless by definition (→ acal-is-a-hub-not-a-xacml-dialect).
 The table keeps the writer small and checkable against the schema. Compared with encoding

@@ -12,7 +12,7 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 | `xacml-validator` | XACML 4.0 (XML) validator: XSD 1.1 schemas and assertions, in pure Python (vendored xmlschema and elementpath, with one fix to elementpath). The catalog layer is not run yet, so a schema-valid document is reported INCOMPLETE, never PASS. |
 | `acal-validator` | `acal-validate`: one validate-only command for every serialization, detected by content; runs the matching validator with identical output and exit codes. |
 | `acal-core` | Shared library: readers (XACML, YACAL, JACAL, ALFA), writers (YACAL, JACAL), language registry, capability matrices. |
-| `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL, JACAL or XACML 4.0 (the writer is lossless; reading XACML 4.0 back is being completed). |
+| `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL, JACAL or XACML 4.0. Conversion between the three hub serializations is lossless in every direction. |
 | `acal-explain` | Plain-English explanation of any readable source language, with import-fidelity reporting. |
 
 ## Next: more imports
@@ -30,18 +30,6 @@ Order is chosen by how cleanly a language imports, not by popularity:
 3. **Rego / OPA** — deferred, deliberately. See below.
 
 Each lands via `/import-model <LANGUAGE>` on its own branch.
-
-## Next: a complete XACML 4.0 reader
-
-The XACML 4.0 writer has shipped: every valid YACAL and JACAL fixture writes as schema-valid
-XACML 4.0. Reading it back does not yet work for most of them. The reader still lacks several
-XACML 4.0 elements (short-identifier set references, ShortIdSet documents, Result notices,
-JSONPath and entity selectors, Content), and silently drops others. It is being rebuilt as the
-exact inverse of the writer, driven by the same element table, so that every element one side
-handles, the other does too.
-
-That reader is also the exact XML-to-document mapping the shared model layer needs to run the
-constraint catalog over XACML 4.0.
 
 ## Next: interactive conversion (acal-decisions + acal-web)
 

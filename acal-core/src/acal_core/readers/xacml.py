@@ -1,8 +1,11 @@
 """
-XACML 2.0 / 3.0 / 4.0 reader — converts an XACML document to a neutral ACAL dict.
+XACML reader — converts an XACML document to a neutral ACAL dict.
 
-XACML 4.0 is the XML profile of ACAL v1.0 and requires only structural mapping.
-XACML 3.0 and 2.0 require both structural mapping and identifier remapping.
+load() detects the version from the namespace. XACML 4.0, the XML serialization of ACAL 1.0,
+is read by xacml4.Reader, the exact inverse of the XACML 4.0 writer. XACML 2.0 and 3.0 are
+foreign languages, converted here with structural mapping and identifier remapping. (Some
+4.0 branches below predate xacml4.py and are no longer reached; their removal is follow-up
+work.)
 
 XACMLVersion enum drives namespace detection, remapping behavior, and
 unsupported-feature checks. The internal ACAL dict is version-agnostic
@@ -98,18 +101,6 @@ class XACML4ConformanceError(ValueError):
     XACML 4.0 document is invalid input, not something to convert. Its meaning in 4.0 is
     undefined, so accepting it would guess at the author's intent.
     """
-
-
-# Children that XACML 2.0/3.0 allow but the XACML 4.0 (CSD-02) schema does not, by parent.
-# Each one is valid when the document declares the earlier version's namespace. In a 4.0
-# document it raises. This lists only elements the earlier versions define, so a 4.0
-# element the reader does not convert yet keeps its own handling.
-_NOT_IN_XACML4: dict[str, frozenset[str]] = {
-    "Policy": frozenset({"Obligations", "ObligationExpressions", "AdviceExpressions"}),
-    "Rule": frozenset({"Target", "Obligations", "ObligationExpressions", "AdviceExpressions"}),
-    "Result": frozenset({"Obligations", "AssociatedAdvice", "Attributes",
-                         "PolicyIdentifierList"}),
-}
 
 
 # ---------------------------------------------------------------------------
@@ -236,6 +227,11 @@ def load(path: str, strict: bool = False) -> dict[str, Any]:
     root, in_scope = _parse_with_namespaces(path)
     ns = _extract_ns(root)
     version = _version_for_namespace(ns)
+    if version == XACMLVersion.V4_0:
+        # The hub: read by the exact inverse of the XACML 4.0 writer
+        # (→ xacml4-reader-is-the-writer-inverse).
+        from .xacml4 import Reader
+        return Reader(in_scope, strict=strict).document(root)
     doc = _Converter(ns, version, strict=strict, in_scope=in_scope).convert_root(root)
     return _strip_nulls(doc)
 
@@ -440,21 +436,7 @@ class _Converter:
             return "1.0"
         return version
 
-    def _reject_non_xacml4_children(self, elem: ET.Element, container: str) -> None:
-        """In an XACML 4.0 document, refuse children only earlier XACML versions have."""
-        if self._version != XACMLVersion.V4_0:
-            return
-        for child in elem:
-            name = _local(child)
-            if name in _NOT_IN_XACML4[container]:
-                raise XACML4ConformanceError(
-                    f"<{name}> is not part of XACML 4.0: in the XACML 4.0 schema, <{container}> "
-                    "has no such child. If this is an XACML 2.0 or 3.0 document, declare that "
-                    "version's namespace so it is read as one."
-                )
-
     def _policy(self, elem: ET.Element) -> dict:
-        self._reject_non_xacml4_children(elem, "Policy")
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicyId")))
         _set_if(p, "Version", self._version_attr(elem))
@@ -755,7 +737,6 @@ class _Converter:
     })
 
     def _rule(self, elem: ET.Element) -> dict:
-        self._reject_non_xacml4_children(elem, "Rule")
         r: dict = {}
         # XACML 3.0 uses RuleId; XACML 4.0 uses Id
         _set_if(r, "Id", self._local_id(elem.get("Id") or elem.get("RuleId"), "RuleId"))
@@ -770,8 +751,8 @@ class _Converter:
                     "If this is a valid XACML construct, it is not yet implemented in acal-convert."
                 )
 
-        # RuleType has no Target property in the ACAL 1.0 spec — only PolicyType does. (In an
-    # XACML 4.0 document a Rule-level Target is refused above; this path is 2.0 and 3.0.)
+        # RuleType has no Target property in the ACAL 1.0 spec — only PolicyType does. (XACML 4.0
+    # is read by xacml4.py, which refuses a Rule-level Target; this path is 2.0 and 3.0.)
         # A Rule applies iff its Target matches AND its Condition is true, so a Rule-level
         # Target is AND'd into Condition rather than emitted as its own key; a bare
         # `rule["Target"]` produced a document our own validator rejects (and, worse, one a
@@ -1403,7 +1384,6 @@ class _Converter:
     _RESULT_KNOWN_CHILDREN = frozenset({"Status"})
 
     def _result(self, elem: ET.Element) -> dict:
-        self._reject_non_xacml4_children(elem, "Result")
         self._guard_children(elem, self._RESULT_KNOWN_CHILDREN, "Result")
         result: dict = {}
         _set_if(result, "Decision", elem.get("Decision"))

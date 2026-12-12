@@ -349,14 +349,29 @@ def test_xacml_document_default_namespace_on_a_selector_is_silent():
         load_xacml(str(XACML3 / "xpath-selector.xml"))
 
 
-def test_xacml4_request_content_raises(tmp_path):
-    """<Content> was accepted and then dropped; selectors evaluate against it."""
+def _request_with_content(tmp_path, content: str):
     src = (XACML4 / "request.xml").read_text()
-    head, sep, tail = src.partition("</RequestEntity>")
-    assert sep, "fixture has no RequestEntity"
+    head, sep, tail = src.partition("<RequestAttribute")
+    assert sep, "fixture has no RequestAttribute"
     f = tmp_path / "r.xml"
-    f.write_text(head + "<Content><record xmlns=\"urn:example:med\"/></Content>" + sep + tail)
-    with pytest.raises(XACMLUnsupportedFeatureError, match="<Content>"):
+    f.write_text(head + content + sep + tail)
+    return f
+
+
+def test_xacml4_request_content_is_read_not_dropped(tmp_path):
+    """<Content> was once accepted and dropped; selectors evaluate against it."""
+    f = _request_with_content(
+        tmp_path, '<Content><Body><record xmlns="urn:example:med" id="7"/></Body></Content>'
+    )
+    content = load_xacml(str(f))["Request"]["RequestEntity"][0]["Content"]
+    assert content == {"Body": '<record xmlns="urn:example:med" id="7"></record>'}
+
+
+def test_xacml4_content_without_a_body_is_not_xacml4(tmp_path):
+    from acal_core.readers.xacml import XACML4ConformanceError
+
+    f = _request_with_content(tmp_path, '<Content><record xmlns="urn:example:med"/></Content>')
+    with pytest.raises(XACML4ConformanceError, match="<Body>"):
         load_xacml(str(f))
 
 
@@ -1913,8 +1928,8 @@ def test_versionless_xacml3_policy_gets_the_schema_default(tmp_path):
 def test_versionless_xacml4_policy_does_not_invent_a_version(tmp_path):
     """XACML 4.0 declares Version use="required" — no schema default to fall back on.
 
-    Fabricating "1.0" would turn a malformed 4.0 document into a valid-looking ACAL one.
-    The field stays absent so `--validate` reports the real problem.
+    Fabricating "1.0" would turn a malformed 4.0 document into a valid-looking ACAL one. The
+    reader refuses it instead, naming the missing attribute.
     """
     src = tmp_path / "no-version-4.xml"
     src.write_text(
@@ -1925,9 +1940,10 @@ def test_versionless_xacml4_policy_does_not_invent_a_version(tmp_path):
         '  <Rule Id="r1" Effect="Permit"/>\n'
         "</Policy>\n"
     )
-    doc = load_xacml(str(src))
-    assert "Version" not in doc["Policy"]
-    assert _find_nulls(doc) == []
+    from acal_core.readers.xacml import XACML4ConformanceError
+
+    with pytest.raises(XACML4ConformanceError, match="Version"):
+        load_xacml(str(src))
 
 
 def test_detect_version_reads_the_namespace():

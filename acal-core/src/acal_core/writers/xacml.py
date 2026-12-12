@@ -61,7 +61,8 @@ _E = dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]]
 
 ELEMENTS: _E = {
     "Policy": (("PolicyId", "Version", "CombiningAlgId", "MaxDelegationDepth"), (
-        ("ShortIdSetReference", "text"), ("Description", "text"), ("PolicyIssuer", "obj"),
+        ("ShortIdSetReference", "text"), ("Description", "text"), ("Metadata", "obj"),
+        ("PolicyIssuer", "obj"),
         ("PolicyDefaults", "items"), ("Parameter", "obj"), ("VariableDefinition", "obj"),
         ("Target", "wrapped"), ("CombinerInput", "items"), ("NoticeExpression", "obj"),
     )),
@@ -70,6 +71,10 @@ ELEMENTS: _E = {
         ("NoticeExpression", "obj"),
     )),
     "PolicyIssuer": ((), (("Content", "content"), ("Attribute", "obj"))),
+    # The unadopted Metadata proposal's XML form (docs/proposals/metadata/xsd.fragment.xsd):
+    # Attribute children only; Content is refused (→ provenance-rides-a-metadata-property-
+    # behind-an-opt-in-flag). Output that carries it is valid only with that proposal applied.
+    "Metadata": ((), (("Attribute", "obj"),)),
     "Attribute": (("AttributeId", "Issuer", "DataType"), (("Value", "values"),)),
     "Parameter": (("Name", "DataType", "IsBag"), (("Description", "text"), ("Expression", "expr"))),
     "VariableDefinition": (("VariableId",), (("Expression", "expr"),)),
@@ -98,7 +103,7 @@ ELEMENTS: _E = {
     "Map": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
     "Select": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
     "Bundle": ((), (
-        ("ShortIdSet", "obj"), ("SharedVariableDefinition", "obj"), ("Policy", "obj"),
+        ("Metadata", "obj"), ("ShortIdSet", "obj"), ("SharedVariableDefinition", "obj"), ("Policy", "obj"),
         ("PolicyReference", "obj"),
     )),
     "SharedVariableDefinition": (("Id", "Version"), (
@@ -132,6 +137,24 @@ ELEMENTS: _E = {
     "ApplicablePolicyReference": (("Id", "Version"), ()),
 }
 
+# Children that repeat (maxOccurs > 1 in the schema): JSON arrays in the document model. Every
+# other child is a single value. "items" and "values" children are always arrays.
+REPEATED: frozenset[tuple[str, str]] = frozenset({
+    ("Policy", "ShortIdSetReference"), ("Policy", "Parameter"), ("Policy", "VariableDefinition"),
+    ("Policy", "NoticeExpression"), ("Rule", "VariableDefinition"), ("Rule", "NoticeExpression"),
+    ("PolicyIssuer", "Attribute"), ("Metadata", "Attribute"),
+    ("NoticeExpression", "AttributeAssignmentExpression"),
+    ("Bundle", "ShortIdSet"), ("Bundle", "SharedVariableDefinition"), ("Bundle", "Policy"),
+    ("SharedVariableDefinition", "ShortIdSetReference"), ("SharedVariableDefinition", "Parameter"),
+    ("ShortIdSet", "ShortIdSetReference"), ("ShortIdSet", "ShortId"),
+    ("Request", "ShortIdSetReference"), ("Request", "RequestEntity"),
+    ("RequestEntity", "RequestAttribute"), ("MultiRequests", "RequestReference"),
+    ("RequestReference", "RequestEntityReference"), ("Response", "ShortIdSetReference"),
+    ("Response", "Result"), ("Result", "Notice"), ("Result", "ResultEntity"),
+    ("Result", "ApplicablePolicyReference"), ("StatusDetail", "MissingAttributeDetail"),
+    ("StatusDetail", "Content"), ("Notice", "AttributeAssignment"), ("ResultEntity", "Attribute"),
+})
+
 # Elements of the profile namespaces; everything else is in the core namespace.
 _PROFILE_ELEMENTS = {
     "XPathAttributeSelector": XPATH_NS, "XPathEntityAttributeSelector": XPATH_NS,
@@ -140,10 +163,41 @@ _PROFILE_ELEMENTS = {
 }
 # Keys an element carries that are neither attributes nor children in the table.
 _EXTRA_KEYS = {"XPathAttributeSelector": {"Namespaces"}, "XPathEntityAttributeSelector": {"Namespaces"}}
+# Required attributes and children, from the schema (use="required"; minOccurs >= 1). The
+# writer refuses an object that lacks one, and the reader a document that does.
+REQUIRED_ATTRIBUTES: dict[str, frozenset[str]] = {name: frozenset(attrs) for name, attrs in {
+    "ApplicablePolicyReference": ("Id", "Version"), "Apply": ("FunctionId",),
+    "Attribute": ("AttributeId",), "AttributeAssignment": ("AttributeId",),
+    "AttributeAssignmentExpression": ("AttributeId",),
+    "AttributeDesignator": ("AttributeId", "Category"), "EntityAttributeDesignator": ("AttributeId",),
+    "ForAll": ("VariableId",), "ForAny": ("VariableId",), "Map": ("VariableId",),
+    "Select": ("VariableId",), "Function": ("Id",),
+    "MissingAttributeDetail": ("AttributeId", "DataType"), "NamedArgument": ("Name",),
+    "Notice": ("Id",), "NoticeExpression": ("Id",), "Parameter": ("Name",),
+    "Policy": ("PolicyId", "Version", "CombiningAlgId"), "PolicyReference": ("Id",),
+    "RequestAttribute": ("AttributeId",), "RequestEntity": ("Category",), "Result": ("Decision",),
+    "ResultEntity": ("Category",), "Rule": ("Id", "Effect"),
+    "SharedVariableDefinition": ("Id", "Version"), "SharedVariableReference": ("Id",),
+    "ShortId": ("Name", "Value"), "ShortIdSet": ("Id",), "StatusCode": ("Value",),
+    "VariableDefinition": ("VariableId",), "VariableReference": ("VariableId",),
+    "JSONPathAttributeSelector": ("Path", "Category"), "JSONPathEntityAttributeSelector": ("Path",),
+    "XPathAttributeSelector": ("Path", "Category"), "XPathEntityAttributeSelector": ("Path",),
+    "XPathPolicyDefaults": ("XPathVersion",), "XPathRequestDefaults": ("XPathVersion",),
+}.items()}
+REQUIRED_CHILDREN: frozenset[tuple[str, str]] = frozenset({
+    ("Attribute", "Value"), ("AttributeAssignment", "Value"), ("RequestAttribute", "Value"),
+    ("AttributeAssignmentExpression", "Expression"), ("EntityAttributeDesignator", "Expression"),
+    ("XPathEntityAttributeSelector", "Expression"), ("JSONPathEntityAttributeSelector", "Expression"),
+    ("ForAll", "Domain"), ("ForAll", "Iterant"), ("ForAny", "Domain"), ("ForAny", "Iterant"),
+    ("Map", "Domain"), ("Map", "Iterant"), ("Select", "Domain"), ("Select", "Iterant"),
+    ("MultiRequests", "RequestReference"), ("NamedArgument", "Expression"),
+    ("Request", "RequestEntity"), ("RequestReference", "RequestEntityReference"),
+    ("Response", "Result"), ("ResultEntity", "Attribute"), ("SharedVariableDefinition", "Expression"),
+    ("Status", "StatusCode"), ("VariableDefinition", "Expression"), ("Metadata", "Attribute"),
+})
+
 # Keys the document model may carry that XACML 4.0 has no place for.
-_NO_XML_FORM = {
-    "Metadata": "the Metadata property is an unadopted proposal with no XACML 4.0 form",
-}
+_NO_XML_FORM: dict[str, str] = {}
 
 
 # --- a minimal XML tree, so namespace declarations stay under this module's control -----------
@@ -208,6 +262,10 @@ class _Writer:
             if key not in known:
                 raise XACMLWriterError(f"{where}: <{name}> has no property {key!r} in XACML 4.0")
 
+        missing = [a for a in sorted(REQUIRED_ATTRIBUTES.get(name, ())) if obj.get(a) is None]
+        missing += [k for k, _ in children if (name, k) in REQUIRED_CHILDREN and not obj.get(k)]
+        if missing:
+            raise XACMLWriterError(f"{where}: <{name}> requires {', '.join(missing)}")
         node = _Node(_PROFILE_ELEMENTS.get(name, XACML4_NS), name)
         for attr in attrs:
             if obj.get(attr) is not None:
@@ -216,7 +274,15 @@ class _Writer:
             node.attrs.extend(self.namespace_declarations(obj["Namespaces"], f"{where}.Namespaces"))
         for key, kind in children:
             if obj.get(key) is not None:
-                node.children.extend(self.children(key, kind, obj[key], f"{where}.{key}"))
+                value = obj[key]
+                if kind in ("obj", "text", "content"):
+                    repeated = (name, key) in REPEATED
+                    if repeated != isinstance(value, list):
+                        shape = "an array" if repeated else "a single value"
+                        raise XACMLWriterError(f"{where}.{key}: must be {shape}")
+                elif kind in ("items", "values") and not isinstance(value, list):
+                    raise XACMLWriterError(f"{where}.{key}: must be an array")
+                node.children.extend(self.children(key, kind, value, f"{where}.{key}"))
         return node
 
     def children(self, key: str, kind: str, value: Any, where: str) -> list[_Node]:
@@ -257,11 +323,32 @@ class _Writer:
             raise XACMLWriterError(f"{where}: an expression is an object with exactly one key")
         ((name, value),) = expr.items()
         if name == "Value":
-            return _value_element(value, f"{where}.Value", inherited=False)
+            return self.value(value, f"{where}.Value", inherited=False)
         return self.element(name, value, f"{where}.{name}")
 
     def inherited_value(self, value: Any, where: str) -> _Node:
-        return _value_element(value, where, inherited=True)
+        return self.value(value, where, inherited=True)
+
+    def value(self, value: Any, where: str, *, inherited: bool) -> _Node:
+        if isinstance(value, dict) and "XPath" in value:
+            return self.xpath_value(value, where)
+        return _value_element(value, where, inherited=inherited)
+
+    def xpath_value(self, value: dict, where: str) -> _Node:
+        """The XPath profile's xpathExpression value: attributes of <Value>, its Namespaces as
+        xmlns declarations. Its type is implied, so no DataType is written."""
+        unknown = set(value) - {"XPathCategory", "XPath", "XPathVersion", "Namespaces"}
+        if unknown:
+            raise XACMLWriterError(f"{where}: an xpathExpression value has no {sorted(unknown)[0]!r}")
+        if not {"XPathCategory", "XPath"} <= set(value):
+            raise XACMLWriterError(f"{where}: an xpathExpression value needs XPathCategory and XPath")
+        node = _Node(XACML4_NS, "Value")
+        for attr in ("XPathCategory", "XPath", "XPathVersion"):
+            if value.get(attr) is not None:
+                node.attrs.append((attr, _scalar(value[attr], f"{where}.{attr}")))
+        if "Namespaces" in value:
+            node.attrs.extend(self.namespace_declarations(value["Namespaces"], f"{where}.Namespaces"))
+        return node
 
     def content(self, obj: Any, where: str) -> _Node:
         if not isinstance(obj, dict):
@@ -286,10 +373,16 @@ class _Writer:
             if not isinstance(raw, str):
                 raise XACMLWriterError(f"{where}.Body: XML content must be the document as text")
             try:
-                ET.fromstring(raw)
+                embedded = ET.fromstring(raw)
             except ET.ParseError as exc:
                 raise XACMLWriterError(f"{where}.Body: not a well-formed XML document: {exc}") from None
-            body.raw = raw.strip()
+            canonical = ET.canonicalize(raw.strip(), strip_text=False)
+            if not embedded.tag.startswith("{"):
+                # The embedded document's unprefixed names are in no namespace; under this
+                # document's default (XACML) namespace they would silently join it.
+                end = len(canonical.split(None, 1)[0].split(">", 1)[0])
+                canonical = canonical[:end] + ' xmlns=""' + canonical[end:]
+            body.raw = canonical
         node.children.append(body)
         return node
 

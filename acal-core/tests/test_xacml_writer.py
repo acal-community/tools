@@ -3,7 +3,7 @@
 (a) Everything written passes the XACML 4.0 schemas (xacml-validator, schema layer).
 (b) An XACML 4.0 document reaches a fixed point: read, write, read, write gives the same XML.
 (c) Every valid YACAL and JACAL fixture in this repo, written as XML and read back, is the
-    same document. "The same" is the same meaning, so these differences are allowed, and
+    same document. Every one of them; there is no list of exceptions. "The same" is the same meaning, so these differences are allowed, and
     only these:
     - a value may come back in another form the document model permits for the same type and
       value (the typed integer form {"DataType": integer, "Value": "5"} reads back as 5);
@@ -11,7 +11,9 @@
       other, since absent means the default;
     - an XPath selector may gain a binding to the profile's own namespace, which the writer
       declares for its own elements. An unused binding is harmless
-      (→ xacml-selectors-carry-their-in-scope-namespaces).
+      (→ xacml-selectors-carry-their-in-scope-namespaces);
+    - a Content Body is compared by content: a JSON body parsed, an XML body in canonical
+      form, so formatting and prefix spelling do not count.
 """
 from __future__ import annotations
 
@@ -107,7 +109,24 @@ def _canonical_value(value, inherited: str | None):
     return (dt, str(raw))
 
 
+def _canonical_body(content: dict):
+    """A Content's Body by content: JSON parsed, XML canonical (formatting and prefixes aside)."""
+    import xml.etree.ElementTree as ET
+
+    body = content.get("Body")
+    media = str(content.get("MediaType", "application/xml")).split(";")[0].strip().lower()
+    if "Encoding" in content or body is None:
+        return body
+    if media == "application/json" or media.endswith("+json"):
+        return json.loads(body) if isinstance(body, str) else body
+    if isinstance(body, str) and (media in ("application/xml", "text/xml") or media.endswith("+xml")):
+        return ET.canonicalize(body.strip(), strip_text=False)
+    return body
+
+
 def _normalize(node, key: str | None = None):
+    if isinstance(node, dict) and key == "Content":
+        node = {**node, "Body": _canonical_body(node)}
     if isinstance(node, list):
         return [_normalize(item, key) for item in node]
     if not isinstance(node, dict):
@@ -131,61 +150,13 @@ def _normalize(node, key: str | None = None):
     return out
 
 
-# Fixtures whose XML the XACML 4.0 reader cannot yet read back, with the reader gap each one
-# hits. The writer's output for every one of them is schema-valid (test (c1) below). The marks
-# are strict: when the table-driven reader closes a gap, its fixtures must come off this list.
-READER_GAPS = {
-    "yacal-validator/ex02-rule-short-identifiers.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex03-policy-website-content-access.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex04-rule-notice-expression.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex06-policy-nested-policies.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex08-rule-quantified-expression.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex09-bundle-shared-variable.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex10-bundle-parameterized-sharedvar.yaml": "refuses <Description>",
-    "yacal-validator/ex11-request-multirequests.yaml": "refuses <Content>",
-    "yacal-validator/ex12-response-missing-attribute.yaml": "silently drops StatusDetail",
-    "yacal-validator/ex13-shortidset-standalone.yaml": "refuses ShortIdSet documents",
-    "yacal-validator/ex15-policy-jsonpath-selector.yaml": "refuses <JSONPathAttributeSelector>",
-    "yacal-validator/ex16-response-full-result.yaml": "refuses <Notice>",
-    "yacal-validator/ex17-request-multirequests-expanded.yaml": "silently drops MultiRequests",
-    "yacal-validator/ex18-notice-duplicate-ids-rule.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex19-notice-duplicate-ids-policy.yaml": "refuses <ShortIdSetReference>",
-    "yacal-validator/ex20-notice-duplicate-ids-result.yaml": "refuses <Notice>",
-    "jacal-validator/ex01-rule-simple-permit.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex02-rule-short-identifiers.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex03-bundle-shared-variable.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex04-bundle-parameterized-sharedvar.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex05-request-multirequests.json": "silently drops IncludeInResult, MultiRequests",
-    "jacal-validator/ex06-response-missing-attribute.json": "silently drops StatusDetail",
-    "jacal-validator/ex07-policy-notice-expression.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex08-policy-nested-policies.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex10-policy-jsonpath-selector.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex11-request-xpath-defaults.json": "refuses <Content>",
-    "jacal-validator/ex12-policy-xpath-entity-attribute-selector.json": "refuses <XPathEntityAttributeSelector>",
-    "jacal-validator/ex13-policy-dual-profile.json": "refuses <JSONPathAttributeSelector>",
-    "jacal-validator/ex14-policy-issuer.json": "silently drops PolicyIssuer",
-    "jacal-validator/ex15-bundle-named-argument.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex16-response-full.json": "refuses <Notice>",
-    "jacal-validator/ex17-bundle-user-shortids.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex18-notice-duplicate-ids-rule.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex19-notice-duplicate-ids-policy.json": "refuses <ShortIdSetReference>",
-    "jacal-validator/ex20-notice-duplicate-ids-result.json": "refuses <Notice>",
-}
-
-
 def _fixture_id(path: Path) -> str:
     return f"{path.parent.parent.parent.parent.name}/{path.name}"
 
 
-def _hub_fixtures(*, with_reader_gaps: bool = False):
+def _hub_fixtures():
     fixtures = sorted(YACAL_VALID.glob("*.yaml")) + sorted(JACAL_VALID.glob("*.json"))
-    params = []
-    for path in fixtures:
-        marks = ()
-        if with_reader_gaps and _fixture_id(path) in READER_GAPS:
-            marks = (pytest.mark.xfail(strict=True, reason=f"reader {READER_GAPS[_fixture_id(path)]}"),)
-        params.append(pytest.param(path, id=_fixture_id(path), marks=marks))
-    return params
+    return [pytest.param(path, id=_fixture_id(path)) for path in fixtures]
 
 
 # --- (c) hub fixtures -> XML -> back ----------------------------------------------------------
@@ -196,17 +167,12 @@ def test_hub_fixture_written_as_xml_is_schema_valid(fixture, schema_check, tmp_p
     assert schema_check(xml, tmp_path) == [], xml
 
 
-@pytest.mark.parametrize("fixture", _hub_fixtures(with_reader_gaps=True))
+@pytest.mark.parametrize("fixture", _hub_fixtures())
 def test_hub_fixture_written_as_xml_reads_back_unchanged(fixture, tmp_path):
     document = _load_hub(fixture)
     back = _read_xml(to_string(document), tmp_path)
     original = {k: v for k, v in document.items() if k != "$schema"}
     assert _normalize(back) == _normalize(original)
-
-
-def test_every_reader_gap_names_a_real_fixture():
-    known = {_fixture_id(p) for p in list(YACAL_VALID.glob("*.yaml")) + list(JACAL_VALID.glob("*.json"))}
-    assert set(READER_GAPS) <= known
 
 
 # --- (b) XACML 4.0 fixtures reach a fixed point -----------------------------------------------
@@ -274,17 +240,52 @@ def test_an_unknown_property_raises_rather_than_vanishing():
         to_string(document)
 
 
-def test_metadata_has_no_xml_form():
+def test_metadata_takes_the_proposal_xml_form(tmp_path):
+    """The unadopted Metadata proposal's XML form: after Description, Attribute children."""
     document = _policy_with_values("x")
-    document["Policy"]["Metadata"] = {"x": 1}
-    with pytest.raises(XACMLWriterError, match="Metadata"):
+    document["Policy"]["Description"] = "d"
+    document["Policy"]["Metadata"] = {"Attribute": [{
+        "AttributeId": "urn:oasis:names:tc:acal:1.0:provenance:source-language", "Value": ["alfa"],
+    }]}
+    xml = to_string(document)
+    assert xml.index("<Description>") < xml.index("<Metadata>") < xml.index("<Rule ")
+    assert _normalize(_read_xml(xml, tmp_path)) == _normalize(document)
+
+
+def test_metadata_content_is_refused():
+    document = _policy_with_values("x")
+    document["Policy"]["Metadata"] = {"Content": {"Body": "x"}, "Attribute": []}
+    with pytest.raises(XACMLWriterError, match="Content"):
         to_string(document)
 
 
-def test_a_structured_value_is_refused():
-    document = _policy_with_values({"DataType": DT + "xpathExpression", "XPath": "a/b"})
+def test_a_required_property_is_enforced():
+    document = _policy_with_values("x")
+    del document["Policy"]["Version"]
+    with pytest.raises(XACMLWriterError, match="requires Version"):
+        to_string(document)
+
+
+def test_an_unknown_structured_value_is_refused():
+    document = _policy_with_values({"DataType": DT + "date", "Value": "2026-01-01", "Extra": 1})
     with pytest.raises(XACMLWriterError, match="structured value"):
         to_string(document)
+
+
+def test_an_xpath_expression_value_round_trips(schema_check, tmp_path):
+    """The XPath profile's structured value: attributes of <Value>, bindings as xmlns."""
+    value = {
+        "XPathCategory": "urn:oasis:names:tc:acal:1.0:attribute-category:resource",
+        "XPath": "md:record/md:patient",
+        "XPathVersion": "https://www.w3.org/TR/xpath-31/",
+        "Namespaces": {"md": "urn:example:med"},
+    }
+    document = _policy_with_values(value)
+    xml = to_string(document)
+    assert 'XPath="md:record/md:patient"' in xml and 'xmlns:md="urn:example:med"' in xml
+    assert "DataType" not in xml.split("XPath=")[0].rsplit("<Value", 1)[1]
+    assert schema_check(xml, tmp_path) == [], xml
+    assert _normalize(_read_xml(xml, tmp_path)) == _normalize(document)
 
 
 def test_a_document_needs_exactly_one_root():

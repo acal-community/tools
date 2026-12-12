@@ -11,7 +11,7 @@ import pytest
 
 from acal_core import metadata
 from acal_core.readers import load_with_report
-from acal_core.readers.xacml import XACMLUnsupportedFeatureError, load as load_xacml
+from acal_core.readers.xacml import XACML4ConformanceError, load as load_xacml
 from acal_core.report import APPROXIMATED, LOSSY, ConversionReport
 from acal_core.writers import write_to_string
 
@@ -234,10 +234,10 @@ _XACML_WITH_METADATA = """<?xml version="1.0" encoding="UTF-8"?>
         CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
   <Metadata>
     <Attribute AttributeId="urn:oasis:names:tc:acal:1.0:provenance:source-language">
-      <AttributeValue>alfa</AttributeValue>
+      <Value>alfa</Value>
     </Attribute>
     <Attribute AttributeId="urn:oasis:names:tc:acal:1.0:provenance:fidelity">
-      <AttributeValue>lossy</AttributeValue>
+      <Value>lossy</Value>
     </Attribute>
   </Metadata>
   <Rule Id="permit-all" Effect="Permit"/>
@@ -258,16 +258,17 @@ def test_xacml_reader_rejects_a_metadata_attribute_with_no_value(tmp_path):
     path = tmp_path / "bad-metadata.xml"
     path.write_text(
         _XACML_WITH_METADATA.replace(
-            "<AttributeValue>alfa</AttributeValue>", ""
+            "<Value>alfa</Value>", ""
         ),
         encoding="utf-8",
     )
-    with pytest.raises(XACMLUnsupportedFeatureError, match=r"\[1\.\.\*\]"):
+    with pytest.raises(XACML4ConformanceError, match="lacks Value"):
         load_xacml(str(path))
 
 
 def test_xacml_reader_rejects_metadata_content(tmp_path):
-    """Content is refused deliberately: ContentType support is optional in ACAL (§7.34)."""
+    """Content is refused deliberately: ContentType support is optional in ACAL, so
+    provenance never depends on it (→ provenance-rides-a-metadata-property-behind-an-opt-in-flag)."""
     path = tmp_path / "content-metadata.xml"
     path.write_text(
         _XACML_WITH_METADATA.replace(
@@ -275,7 +276,7 @@ def test_xacml_reader_rejects_metadata_content(tmp_path):
         ),
         encoding="utf-8",
     )
-    with pytest.raises(XACMLUnsupportedFeatureError, match="Content"):
+    with pytest.raises(XACML4ConformanceError, match="Content"):
         load_xacml(str(path))
 
 
@@ -474,5 +475,5 @@ def test_empty_metadata_element_is_rejected_not_dropped(tmp_path):
         "</Policy>",
         encoding="utf-8",
     )
-    with pytest.raises(XACMLUnsupportedFeatureError, match="empty"):
+    with pytest.raises(XACML4ConformanceError, match="lacks Attribute"):
         load_xacml(str(path))
