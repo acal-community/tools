@@ -1,0 +1,429 @@
+"""XACML 4.0 writer: the document model (the JACAL shape) as XACML 4.0 XML.
+
+XACML 4.0 is the XML serialization of ACAL 1.0, so this is serialization between hub forms,
+not export: it is lossless, and anything it cannot represent faithfully raises
+``XACMLWriterError`` instead of being dropped.
+
+The document model's keys are XML element names, with a few exceptions this writer resolves:
+
+- scalar properties become attributes;
+- ``Description``, ``StatusMessage``, ``ShortIdSetReference`` and ``RequestEntityReference``
+  become text elements;
+- ``Condition`` and ``Target`` become elements holding one expression;
+- the JSON-only wrappers ``CombinerInput``, ``Argument``, ``Expression``, ``Domain``,
+  ``Iterant``, ``PolicyDefaults`` and ``RequestDefaults`` disappear: their contents become
+  the element's own children;
+- values become ``<Value>`` elements, with a ``DataType`` wherever the model's form says
+  what the type is (see :func:`_value_element`).
+
+Children are written in the order the XACML 4.0 schema's sequences require. An XPath
+selector's ``Namespaces`` become ``xmlns:`` declarations on the selector, and the writer's
+own profile prefixes are chosen so that they never collide with a prefix the document binds.
+
+The output is checked against the published XACML 4.0 schemas by the tests, through
+xacml-validator; the schemas are the oracle, not part of this module.
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import xml.etree.ElementTree as ET
+from typing import Any, TextIO
+
+XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
+XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
+JSONPATH_NS = "urn:oasis:names:tc:xacml:4.0:jsonpath:schema"
+
+_DT = "urn:oasis:names:tc:acal:1.0:data-type:"
+_DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE = _DT + "boolean", _DT + "integer", _DT + "double"
+
+DOCUMENT_ROOTS = ("Policy", "Bundle", "Request", "Response", "ShortIdSet",
+                  "SharedVariableDefinition")
+
+
+class XACMLWriterError(ValueError):
+    """The document cannot be written as XACML 4.0 without losing or inventing something."""
+
+
+# --- the element table ------------------------------------------------------------------------
+#
+# For each element: its attributes, then its children in schema order as (key, kind):
+#   obj        an element of that name, from an object (a list repeats it)
+#   text       an element of that name holding text (a list repeats it)
+#   wrapped    an element of that name holding one expression (Condition, Target)
+#   expr       one expression, written as the element's own child (no wrapper element)
+#   items      a list of one-key objects, each written as the element's own child
+#   values     a list of values that take the parent's DataType, each a <Value>
+#   content    a Content element (a list repeats it)
+
+_E = dict[str, tuple[tuple[str, ...], tuple[tuple[str, str], ...]]]
+
+ELEMENTS: _E = {
+    "Policy": (("PolicyId", "Version", "CombiningAlgId", "MaxDelegationDepth"), (
+        ("ShortIdSetReference", "text"), ("Description", "text"), ("PolicyIssuer", "obj"),
+        ("PolicyDefaults", "items"), ("Parameter", "obj"), ("VariableDefinition", "obj"),
+        ("Target", "wrapped"), ("CombinerInput", "items"), ("NoticeExpression", "obj"),
+    )),
+    "Rule": (("Id", "Effect"), (
+        ("Description", "text"), ("VariableDefinition", "obj"), ("Condition", "wrapped"),
+        ("NoticeExpression", "obj"),
+    )),
+    "PolicyIssuer": ((), (("Content", "content"), ("Attribute", "obj"))),
+    "Attribute": (("AttributeId", "Issuer", "DataType"), (("Value", "values"),)),
+    "Parameter": (("Name", "DataType", "IsBag"), (("Description", "text"), ("Expression", "expr"))),
+    "VariableDefinition": (("VariableId",), (("Expression", "expr"),)),
+    "NoticeExpression": (("Id", "IsObligation", "AppliesTo"), (
+        ("Condition", "wrapped"), ("AttributeAssignmentExpression", "obj"),
+    )),
+    "AttributeAssignmentExpression": (("AttributeId", "Category", "Issuer"), (("Expression", "expr"),)),
+    "PolicyReference": (("Id", "Version"), (("Argument", "items"),)),
+    "SharedVariableReference": (("Id", "Version"), (("Argument", "items"),)),
+    "NamedArgument": (("Name",), (("Expression", "expr"),)),
+    "Apply": (("FunctionId",), (("Description", "text"), ("Argument", "items"))),
+    "AttributeDesignator": (("AttributeId", "DataType", "Issuer", "MustBePresent", "Category"), ()),
+    "EntityAttributeDesignator": (("AttributeId", "DataType", "Issuer", "MustBePresent"), (
+        ("Expression", "expr"),
+    )),
+    "XPathAttributeSelector": (("Path", "DataType", "MustBePresent", "Category", "ContextSelectorId"), ()),
+    "XPathEntityAttributeSelector": (("Path", "DataType", "MustBePresent", "ContextSelectorId"), (
+        ("Expression", "expr"),
+    )),
+    "JSONPathAttributeSelector": (("Path", "DataType", "MustBePresent", "Category"), ()),
+    "JSONPathEntityAttributeSelector": (("Path", "DataType", "MustBePresent"), (("Expression", "expr"),)),
+    "VariableReference": (("VariableId",), ()),
+    "Function": (("Id",), ()),
+    "ForAny": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
+    "ForAll": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
+    "Map": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
+    "Select": (("VariableId",), (("Domain", "expr"), ("Iterant", "expr"))),
+    "Bundle": ((), (
+        ("ShortIdSet", "obj"), ("SharedVariableDefinition", "obj"), ("Policy", "obj"),
+        ("PolicyReference", "obj"),
+    )),
+    "SharedVariableDefinition": (("Id", "Version"), (
+        ("Description", "text"), ("ShortIdSetReference", "text"), ("Parameter", "obj"),
+        ("Expression", "expr"),
+    )),
+    "ShortIdSet": (("Id",), (("ShortIdSetReference", "text"), ("ShortId", "obj"))),
+    "ShortId": (("Name", "Value"), ()),
+    "Request": (("ReturnPolicyIdList", "CombinedDecision"), (
+        ("ShortIdSetReference", "text"), ("RequestDefaults", "items"), ("RequestEntity", "obj"),
+        ("MultiRequests", "obj"),
+    )),
+    "RequestEntity": (("Category", "Id"), (("Content", "content"), ("RequestAttribute", "obj"))),
+    "RequestAttribute": (("AttributeId", "Issuer", "DataType", "IncludeInResult"), (("Value", "values"),)),
+    "MultiRequests": ((), (("RequestReference", "obj"),)),
+    "RequestReference": ((), (("RequestEntityReference", "text"),)),
+    "XPathPolicyDefaults": (("XPathVersion",), ()),
+    "XPathRequestDefaults": (("XPathVersion",), ()),
+    "Response": ((), (("ShortIdSetReference", "text"), ("Result", "obj"))),
+    "Result": (("Decision",), (
+        ("Status", "obj"), ("Notice", "obj"), ("ResultEntity", "obj"),
+        ("ApplicablePolicyReference", "obj"),
+    )),
+    "Status": ((), (("StatusCode", "obj"), ("StatusMessage", "text"), ("StatusDetail", "obj"))),
+    "StatusCode": (("Value",), (("StatusCode", "obj"),)),
+    "StatusDetail": ((), (("MissingAttributeDetail", "obj"), ("Content", "content"))),
+    "MissingAttributeDetail": (("Category", "AttributeId", "DataType", "Issuer"), (("Value", "values"),)),
+    "Notice": (("Id", "IsObligation"), (("AttributeAssignment", "obj"),)),
+    "AttributeAssignment": (("AttributeId", "Issuer", "DataType", "Category"), (("Value", "values"),)),
+    "ResultEntity": (("Category", "Id"), (("Attribute", "obj"),)),
+    "ApplicablePolicyReference": (("Id", "Version"), ()),
+}
+
+# Elements of the profile namespaces; everything else is in the core namespace.
+_PROFILE_ELEMENTS = {
+    "XPathAttributeSelector": XPATH_NS, "XPathEntityAttributeSelector": XPATH_NS,
+    "XPathPolicyDefaults": XPATH_NS, "XPathRequestDefaults": XPATH_NS,
+    "JSONPathAttributeSelector": JSONPATH_NS, "JSONPathEntityAttributeSelector": JSONPATH_NS,
+}
+# Keys an element carries that are neither attributes nor children in the table.
+_EXTRA_KEYS = {"XPathAttributeSelector": {"Namespaces"}, "XPathEntityAttributeSelector": {"Namespaces"}}
+# Keys the document model may carry that XACML 4.0 has no place for.
+_NO_XML_FORM = {
+    "Metadata": "the Metadata property is an unadopted proposal with no XACML 4.0 form",
+}
+
+
+# --- a minimal XML tree, so namespace declarations stay under this module's control -----------
+
+class _Node:
+    __slots__ = ("ns", "name", "attrs", "children", "text", "raw")
+
+    def __init__(self, ns: str, name: str) -> None:
+        self.ns = ns
+        self.name = name
+        self.attrs: list[tuple[str, str]] = []
+        self.children: list[_Node] = []
+        self.text: str | None = None
+        self.raw: str | None = None  # already-serialized XML content (a Content body)
+
+
+def _escape_text(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _escape_attr(text: str) -> str:
+    return (_escape_text(text).replace('"', "&quot;")
+            .replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;"))
+
+
+def _scalar(value: Any, where: str) -> str:
+    """An attribute or text value in its XML lexical form."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise XACMLWriterError(f"{where}: {value!r} is not a finite number")
+        return repr(value)
+    if isinstance(value, str):
+        return value
+    raise XACMLWriterError(f"{where}: expected a scalar value, got {type(value).__name__}")
+
+
+class _Writer:
+    def __init__(self, document: dict) -> None:
+        bindings = _bindings(document)
+        self.prefixes = {
+            XACML4_NS: "",
+            XPATH_NS: _profile_prefix("xp", XPATH_NS, bindings),
+            JSONPATH_NS: _profile_prefix("jp", JSONPATH_NS, bindings),
+        }
+
+    # elements
+
+    def element(self, name: str, obj: Any, where: str) -> _Node:
+        if name not in ELEMENTS:
+            raise XACMLWriterError(f"{where}: <{name}> is not an XACML 4.0 element this writer knows")
+        if not isinstance(obj, dict):
+            raise XACMLWriterError(f"{where}: <{name}> must be an object")
+        attrs, children = ELEMENTS[name]
+        known = set(attrs) | {key for key, _ in children} | _EXTRA_KEYS.get(name, set())
+        for key in obj:
+            if key in _NO_XML_FORM:
+                raise XACMLWriterError(f"{where}.{key}: {_NO_XML_FORM[key]}")
+            if key not in known:
+                raise XACMLWriterError(f"{where}: <{name}> has no property {key!r} in XACML 4.0")
+
+        node = _Node(_PROFILE_ELEMENTS.get(name, XACML4_NS), name)
+        for attr in attrs:
+            if obj.get(attr) is not None:
+                node.attrs.append((attr, _scalar(obj[attr], f"{where}.{attr}")))
+        if "Namespaces" in obj:
+            node.attrs.extend(self.namespace_declarations(obj["Namespaces"], f"{where}.Namespaces"))
+        for key, kind in children:
+            if obj.get(key) is not None:
+                node.children.extend(self.children(key, kind, obj[key], f"{where}.{key}"))
+        return node
+
+    def children(self, key: str, kind: str, value: Any, where: str) -> list[_Node]:
+        items = value if isinstance(value, list) else [value]
+        if kind == "obj":
+            return [self.element(key, item, f"{where}[{i}]") for i, item in enumerate(items)]
+        if kind == "text":
+            out = []
+            for i, item in enumerate(items):
+                node = _Node(XACML4_NS, key)
+                node.text = _scalar(item, f"{where}[{i}]")
+                out.append(node)
+            return out
+        if kind == "wrapped":
+            node = _Node(XACML4_NS, key)
+            node.children.append(self.expression(value, where))
+            return [node]
+        if kind == "expr":
+            return [self.expression(value, where)]
+        if kind == "items":
+            return [self.one_key(item, f"{where}[{i}]") for i, item in enumerate(items)]
+        if kind == "values":
+            return [self.inherited_value(item, f"{where}[{i}]") for i, item in enumerate(items)]
+        if kind == "content":
+            return [self.content(item, f"{where}[{i}]") for i, item in enumerate(items)]
+        raise AssertionError(kind)
+
+    def one_key(self, item: Any, where: str) -> _Node:
+        if not isinstance(item, dict) or len(item) != 1:
+            raise XACMLWriterError(f"{where}: expected an object with exactly one key")
+        ((name, value),) = item.items()
+        if name == "Value":
+            return self.expression(item, where)
+        return self.element(name, value, f"{where}.{name}")
+
+    def expression(self, expr: Any, where: str) -> _Node:
+        if not isinstance(expr, dict) or len(expr) != 1:
+            raise XACMLWriterError(f"{where}: an expression is an object with exactly one key")
+        ((name, value),) = expr.items()
+        if name == "Value":
+            return _value_element(value, f"{where}.Value", inherited=False)
+        return self.element(name, value, f"{where}.{name}")
+
+    def inherited_value(self, value: Any, where: str) -> _Node:
+        return _value_element(value, where, inherited=True)
+
+    def content(self, obj: Any, where: str) -> _Node:
+        if not isinstance(obj, dict):
+            raise XACMLWriterError(f"{where}: Content must be an object")
+        unknown = set(obj) - {"MediaType", "Encoding", "Body"}
+        if unknown:
+            raise XACMLWriterError(f"{where}: Content has no property {sorted(unknown)[0]!r}")
+        node = _Node(XACML4_NS, "Content")
+        for attr in ("MediaType", "Encoding"):
+            if obj.get(attr) is not None:
+                node.attrs.append((attr, _scalar(obj[attr], f"{where}.{attr}")))
+        body = _Node(XACML4_NS, "Body")
+        media = obj.get("MediaType", "application/xml")
+        raw = obj.get("Body")
+        if obj.get("Encoding") is not None or not _is_xml_media(media):
+            # Base64 data, or a JSON/YAML text: character content.
+            if isinstance(raw, (dict, list)):
+                body.text = json.dumps(raw, ensure_ascii=False)
+            elif raw is not None:
+                body.text = _scalar(raw, f"{where}.Body")
+        else:
+            if not isinstance(raw, str):
+                raise XACMLWriterError(f"{where}.Body: XML content must be the document as text")
+            try:
+                ET.fromstring(raw)
+            except ET.ParseError as exc:
+                raise XACMLWriterError(f"{where}.Body: not a well-formed XML document: {exc}") from None
+            body.raw = raw.strip()
+        node.children.append(body)
+        return node
+
+    def namespace_declarations(self, namespaces: Any, where: str) -> list[tuple[str, str]]:
+        if not isinstance(namespaces, dict):
+            raise XACMLWriterError(f"{where}: Namespaces must map prefixes to namespace names")
+        out = []
+        for prefix, uri in namespaces.items():
+            if prefix in ("xml", "xmlns") or not prefix:
+                raise XACMLWriterError(f"{where}: {prefix!r} cannot be declared as a prefix")
+            uri = _scalar(uri, f"{where}.{prefix}")
+            if self.prefixes.get(uri) == prefix:
+                continue  # already declared on the root, for the profile elements
+            out.append((f"xmlns:{prefix}", uri))
+        return out
+
+    # serialization
+
+    def serialize(self, root: _Node) -> str:
+        used = {node.ns for node in _walk(root)}
+        declarations = [("xmlns", XACML4_NS)] + [
+            (f"xmlns:{self.prefixes[ns]}", ns) for ns in (XPATH_NS, JSONPATH_NS) if ns in used
+        ]
+        root.attrs = declarations + root.attrs
+        lines = ['<?xml version="1.0" encoding="UTF-8"?>']
+        self._write(root, 0, lines)
+        return "\n".join(lines) + "\n"
+
+    def _tag(self, node: _Node) -> str:
+        prefix = self.prefixes[node.ns]
+        return f"{prefix}:{node.name}" if prefix else node.name
+
+    def _write(self, node: _Node, depth: int, lines: list[str]) -> None:
+        pad = "  " * depth
+        tag = self._tag(node)
+        attrs = "".join(f' {k}="{_escape_attr(v)}"' for k, v in node.attrs)
+        if node.raw is not None:
+            lines.append(f"{pad}<{tag}{attrs}>{node.raw}</{tag}>")
+        elif node.children:
+            lines.append(f"{pad}<{tag}{attrs}>")
+            for child in node.children:
+                self._write(child, depth + 1, lines)
+            lines.append(f"{pad}</{tag}>")
+        elif node.text is not None:
+            lines.append(f"{pad}<{tag}{attrs}>{_escape_text(node.text)}</{tag}>")
+        else:
+            lines.append(f"{pad}<{tag}{attrs}/>")
+
+
+def _value_element(value: Any, where: str, *, inherited: bool) -> _Node:
+    """A value as <Value>.
+
+    The typed form {"DataType", "Value"} writes both. A bare value under a parent that
+    declares the DataType (*inherited*) is written as text alone. A bare value in an
+    expression has its type in its form: a boolean, an integer or a non-integral number gets
+    the Boolean, Integer or Double DataType, and a string is a String, the default.
+    """
+    node = _Node(XACML4_NS, "Value")
+    if isinstance(value, dict):
+        if set(value) != {"DataType", "Value"}:
+            raise XACMLWriterError(
+                f"{where}: a structured value ({', '.join(sorted(value))}) is not supported by "
+                "this writer"
+            )
+        node.attrs.append(("DataType", _scalar(value["DataType"], f"{where}.DataType")))
+        node.text = _scalar(value["Value"], f"{where}.Value")
+        return node
+    if not inherited and not isinstance(value, str):
+        if isinstance(value, bool):
+            node.attrs.append(("DataType", _DT_BOOLEAN))
+        elif isinstance(value, int):
+            node.attrs.append(("DataType", _DT_INTEGER))
+        elif isinstance(value, float):
+            node.attrs.append(("DataType", _DT_DOUBLE))
+    node.text = _scalar(value, where)
+    return node
+
+
+def _is_xml_media(media: str) -> bool:
+    media = media.split(";", 1)[0].strip().lower()
+    return media in ("application/xml", "text/xml") or media.endswith("+xml")
+
+
+def _walk(node: _Node):
+    yield node
+    for child in node.children:
+        yield from _walk(child)
+
+
+def _bindings(node: Any, found: dict[str, set[str]] | None = None) -> dict[str, set[str]]:
+    """Every prefix any selector's Namespaces binds, with the namespace names it binds."""
+    found = {} if found is None else found
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "Namespaces" and isinstance(value, dict):
+                for prefix, uri in value.items():
+                    found.setdefault(prefix, set()).add(uri)
+            else:
+                _bindings(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _bindings(item, found)
+    return found
+
+
+def _profile_prefix(preferred: str, namespace: str, bindings: dict[str, set[str]]) -> str:
+    """A prefix for a profile namespace that no selector binds to anything else.
+
+    A prefix the document already binds to this very namespace is reused, so that writing a
+    document, reading it back and writing it again gives the same XML.
+    """
+    for prefix, uris in bindings.items():
+        if uris == {namespace}:
+            return prefix
+    candidate, n = preferred, 1
+    while candidate in bindings:
+        candidate, n = f"{preferred}{n}", n + 1
+    return candidate
+
+
+def to_string(document: dict) -> str:
+    """The document as an XACML 4.0 XML text."""
+    if not isinstance(document, dict):
+        raise XACMLWriterError("a document is an object with one top-level key")
+    keys = [k for k in document if k != "$schema"]  # JACAL's schema marker has no XML form
+    if len(keys) != 1 or keys[0] not in DOCUMENT_ROOTS:
+        raise XACMLWriterError(
+            f"a document has exactly one of {', '.join(DOCUMENT_ROOTS)} at the top level; got "
+            f"{', '.join(keys) or 'none'}"
+        )
+    writer = _Writer(document)
+    root = writer.element(keys[0], document[keys[0]], keys[0])
+    return writer.serialize(root)
+
+
+def dump(data: dict, stream: TextIO | None = None) -> None:
+    (stream or sys.stdout).write(to_string(data))

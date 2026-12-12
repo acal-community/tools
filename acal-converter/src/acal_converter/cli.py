@@ -207,7 +207,7 @@ def _tool_identity() -> str:
 
 
 def _validate(path: str, fmt: str, provenance: bool = False) -> int:
-    cmd = "yacal-validate" if fmt == "yacal" else "jacal-validate"
+    cmd = {"yacal": "yacal-validate", "jacal": "jacal-validate", "xacml": "xacml-validate"}[fmt]
     argv = [cmd, path]
     if provenance:
         # We wrote the Metadata property, so we are the ones who have to say which

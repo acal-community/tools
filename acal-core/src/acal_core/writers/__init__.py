@@ -12,6 +12,9 @@ def write(data: dict, fmt: str, stream=None) -> None:
     if fmt == "yacal":
         from . import yacal
         yacal.dump(data, stream)
+    elif fmt == "xacml":
+        from . import xacml
+        xacml.dump(data, stream)
     else:
         from . import jacal
         jacal.dump(data, stream)

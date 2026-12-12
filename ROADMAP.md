@@ -12,7 +12,7 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 | `xacml-validator` | XACML 4.0 (XML) validator: XSD 1.1 schemas and assertions, in pure Python (vendored xmlschema and elementpath, with one fix to elementpath). The catalog layer is not run yet, so a schema-valid document is reported INCOMPLETE, never PASS. |
 | `acal-validator` | `acal-validate`: one validate-only command for every serialization, detected by content; runs the matching validator with identical output and exit codes. |
 | `acal-core` | Shared library: readers (XACML, YACAL, JACAL, ALFA), writers (YACAL, JACAL), language registry, capability matrices. |
-| `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL or JACAL. |
+| `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL, JACAL or XACML 4.0 (the writer is lossless; reading XACML 4.0 back is being completed). |
 | `acal-explain` | Plain-English explanation of any readable source language, with import-fidelity reporting. |
 
 ## Next: more imports
@@ -31,31 +31,17 @@ Order is chosen by how cleanly a language imports, not by popularity:
 
 Each lands via `/import-model <LANGUAGE>` on its own branch.
 
-## Next: an XACML 4.0 writer
+## Next: a complete XACML 4.0 reader
 
-**Priority: next, before the XML catalog layer.** The writer comes before the catalog layer
-because it is what lets an XACML 3.0 user vet a policy as XACML 4.0 XML.
+The XACML 4.0 writer has shipped: every valid YACAL and JACAL fixture writes as schema-valid
+XACML 4.0. Reading it back does not yet work for most of them. The reader still lacks several
+XACML 4.0 elements (short-identifier set references, ShortIdSet documents, Result notices,
+JSONPath and entity selectors, Content), and silently drops others. It is being rebuilt as the
+exact inverse of the writer, driven by the same element table, so that every element one side
+handles, the other does too.
 
-**Not** the export tool. XACML 4.0 is the XML *serialization of ACAL 1.0* — one of the three
-native encodings alongside YACAL and JACAL — so writing it sits beside the YACAL and JACAL
-writers, not in `acal-export`.
-
-It was long believed blocked on Saxon EE licensing. That was a conflation twice over: emitting
-XACML 4.0 XML is `ElementTree`, exactly as reading it is, and validating it against XSD 1.1 no
-longer needs Saxon either. `xacml-validator` does the schema layer in pure Python with
-vendored copies of xmlschema and elementpath, with one fix to elementpath that is also offered
-upstream.
-
-It is also what lets an XACML 3.0 user vet a policy *as XACML 4.0 XML*: import the 3.0 policy,
-write XACML 4.0, and validate that with `xacml-validator`.
-
-It pays for itself twice:
-
-- **Round-trip tests.** `XACML 4.0 → YACAL → XACML 4.0` is the strongest correctness check
-  this codebase could have, and it is currently impossible to write.
-- **It closes [#1](https://github.com/acal-community/tools/issues/1)** ("Automatic conversion
-  from XACML 3.0 to XACML 4.0"), which is simply `load(xacml-3.0) → neutral dict →
-  write(xacml-4.0)`: import a spoke, serialize the hub. #1 is not blocked on export at all.
+That reader is also the exact XML-to-document mapping the shared model layer needs to run the
+constraint catalog over XACML 4.0.
 
 ## Next: interactive conversion (acal-decisions + acal-web)
 

@@ -960,7 +960,9 @@ class _Converter:
         if name == "SharedVariableReference":
             return {"SharedVariableReference": {"Id": elem.get("Id")}}
         if name == "Function":
-            raw = elem.get("FunctionId")
+            # XACML 4.0 names the function in Id; 2.0 and 3.0 in FunctionId. The document
+            # model's key is Id either way.
+            raw = elem.get("Id") if self._version == XACMLVersion.V4_0 else elem.get("FunctionId")
             self._reject_xpath_function(raw)
             if raw == _XACML3_XPATH_NODE_MATCH:
                 raise XACMLUnsupportedFeatureError(
@@ -968,7 +970,9 @@ class _Converter:
                     "higher-order function. ACAL's xpath-node-match takes its arguments in the "
                     "opposite order, and the reader cannot reorder arguments it does not see."
                 )
-            return {"Function": {"FunctionId": self._ident(raw)}}
+            if not raw:
+                raise XACMLUnsupportedFeatureError("A <Function> element names no function.")
+            return {"Function": {"Id": self._ident(raw)}}
         if name in ("ForAny", "ForAll", "Select", "Map"):
             return {name: self._quantified_expr(elem)}
         raise XACMLUnsupportedFeatureError(

@@ -59,7 +59,9 @@ class Dialect:
 
 
 LANGUAGES: tuple[Language, ...] = (
-    Language("xacml", "XACML (2.0, 3.0, 4.0)", (".xml",), can_read=True, can_write=False),
+    # Reads XACML 2.0, 3.0 and 4.0; writes XACML 4.0 only, the hub's XML serialization. The
+    # earlier versions are spokes, never written.
+    Language("xacml", "XACML (reads 2.0, 3.0, 4.0; writes 4.0)", (".xml",), can_read=True, can_write=True),
     Language("yacal", "YACAL (YAML)", (".yaml", ".yml"), can_read=True, can_write=True),
     Language("jacal", "JACAL (JSON)", (".json",), can_read=True, can_write=True),
     Language("alfa", "ALFA (Axiomatics PDP 7.x dialect)", (".alfa",), can_read=True, can_write=False),

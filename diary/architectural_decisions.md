@@ -4,6 +4,62 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## xacml-4-writer-is-table-driven-and-lossless (December 12, 2026)
+
+`acal-core` writes XACML 4.0 (`acal-convert --to xacml`, always 4.0) from the document model.
+One table lists every element: its attributes, and its children in the schema's sequence
+order, each with how it is written.
+
+**How the document model maps to XML:**
+- Scalar properties become attributes.
+- Text properties (`Description`, `StatusMessage`, `ShortIdSetReference`,
+  `RequestEntityReference`) become elements.
+- `Condition` and `Target` wrap their expression.
+- The JSON-only wrappers (`CombinerInput`, `Argument`, `Expression`, `Domain`, `Iterant`,
+  `PolicyDefaults`, `RequestDefaults`) disappear, and their contents become direct children.
+
+**Values carry their types:**
+- The typed form writes both its DataType and its value.
+- A bare value under a parent that declares the type is written as text alone.
+- A bare value in an expression gets the type its form denotes: a boolean, an integer or a
+  non-integral number gets the Boolean, Integer or Double DataType, and a string is a String.
+
+**Namespaces.** An XPath selector's `Namespaces` become `xmlns:` declarations on the selector.
+The writer's own profile prefixes reuse a prefix the document already binds to that namespace,
+and otherwise avoid every prefix it binds. That keeps the output a fixed point under
+read-then-write.
+
+**Refusals.** An unknown property, the unadopted `Metadata` property, a structured value, or
+anything else XACML 4.0 cannot hold raises `XACMLWriterError`. Nothing is dropped.
+
+**Tested against two oracles:**
+- *The published schemas.* Every valid YACAL and JACAL fixture in the repo writes as
+  schema-valid XACML 4.0, and the XACML 4.0 fixtures and spec examples reach a fixed point.
+- *The reader.* Written XML must read back to the same document. Fixtures the reader cannot
+  yet read back are listed with their gap, as strict expected failures, until the table-driven
+  reader closes them (→ xacml4-reader-is-the-writer-inverse).
+
+**Why:** Hub serialization is lossless by definition (→ acal-is-a-hub-not-a-xacml-dialect).
+The table keeps the writer small and checkable against the schema. Compared with encoding
+through `xmlschema`, it keeps acal-core free of the validator's vendored libraries, and the
+schema stays the test oracle rather than the engine.
+
+## xacml4-reader-is-the-writer-inverse (December 12, 2026)
+
+XACML 4.0 is read by a table-driven reader that inverts the XACML 4.0 writer, using the same
+element table. Every element one side handles, the other handles too, and an element the table
+does not know raises. The XACML 2.0 and 3.0 paths of the existing reader are unchanged: they
+are spokes, and they map foreign constructs, which the hub reader never has to do.
+
+This reader is also the exact XML-to-document mapping that the shared model layer needs to run
+the constraint catalog over XACML 4.0 (→ one-validator-per-serialization-sharing-model-code).
+
+**Why:** Owner decision. Writing every valid YACAL and JACAL fixture as XML and reading it back
+showed the hub reader to be incomplete. It refused standard XACML 4.0 elements, and it silently
+dropped `MultiRequests`, `IncludeInResult`, `StatusDetail`, `PolicyIssuer` and the function
+named by `<Function Id>`. Patching it would keep the three versions interleaved in one code
+path. A single table for both directions makes the round trip complete by construction.
+
 ## acal-validate-is-the-one-validate-only-command (December 11, 2026)
 
 `acal-validate` is the single command an adopter uses to test a policy in any ACAL

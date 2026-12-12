@@ -8,12 +8,12 @@ Converts policy documents between ACAL serialization formats, and reads legacy X
 |---|---|---|---|
 | YACAL (`.yaml`) | JACAL (`.json`) | ↔ bidirectional | Lossless round-trip |
 | JACAL (`.json`) | YACAL (`.yaml`) | ↔ bidirectional | Lossless round-trip |
-| XACML 2.0–4.0 (`.xml`) | YACAL or JACAL | → input only | Version detected from namespace (`XACMLVersion` enum); V2.0/V3.0 require identifier remapping |
+| XACML 2.0–4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum); V2.0/V3.0 require identifier remapping |
 | Axiomatics PDP 7.x ALFA dialect (`.alfa`) | YACAL or JACAL | → input only | See [ALFA input](#alfa-input) |
 
 YACAL and JACAL represent the same ACAL data model — one in YAML, one in JSON. Conversion between them is always lossless.
 
-XACML and ALFA are input-only. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
+XACML 2.0, XACML 3.0, ALFA and Cedar are input-only: they are foreign languages the tools import. XACML 4.0 is both read and written, as the XML serialization of ACAL. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
 
 ---
 
@@ -46,7 +46,7 @@ acal-convert [OPTIONS] FILE
 | Option | Description |
 |---|---|
 | `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`. Auto-detected from file content if omitted. |
-| `--to FORMAT` | **Required.** Output format: `yacal` or `jacal`. |
+| `--to FORMAT` | **Required.** Output format: `yacal`, `jacal` or `xacml` (always XACML 4.0, the hub's XML serialization; 2.0 and 3.0 are never written). |
 | `--strict` / `--no-strict` | Whether to treat non-semantic deprecations (e.g. `IncludeInResult`) as errors. Default: `--no-strict`. |
 | `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 2.0/3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
 | `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
@@ -166,7 +166,9 @@ XACML 4.0 already uses ACAL 1.0 URNs internally, so only structural mapping is n
 acal-convert --to jacal -o out.json legacy-policy.xml --validate
 ```
 
-`--validate` requires `-o` (output file) because it invokes `jacal-validate` or `yacal-validate` on the written file. Validation is skipped with a warning if the output goes to stdout.
+`--validate` requires `-o` (output file) because it invokes `jacal-validate`, `yacal-validate` or `xacml-validate` on the written file. Validation is skipped with a warning if the output goes to stdout. XACML 4.0 output exits 2 (INCOMPLETE) for now: `xacml-validate` checks the schemas but does not yet run the constraint catalog over XML.
+
+Writing XACML 4.0 is lossless, and anything it cannot represent faithfully (the unadopted `Metadata` property, structured values) is refused. The XACML 4.0 *reader* does not yet read back everything the writer produces; that is the next piece of work.
 
 ---
 

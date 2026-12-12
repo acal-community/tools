@@ -14,7 +14,7 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 | Package | What it does |
 |---|---|
 | [`acal-core`](acal-core/) | The shared library: readers (XACML, YACAL, JACAL, ALFA, Cedar), writers (YACAL, JACAL), the language registry, and the per-dialect capability matrices. |
-| [`acal-convert`](acal-converter/) | CLI: convert any readable source language to YACAL or JACAL. |
+| [`acal-convert`](acal-converter/) | CLI: convert any readable source language to YACAL, JACAL or XACML 4.0. |
 | [`acal-explain`](acal-explain/) | CLI: explain what a policy does in plain English, and report what its source language could not express faithfully in ACAL. |
 | [`yacal-validator`](yacal-validator/) | Gold-standard validator for YACAL (YAML) policies. |
 | [`jacal-validator`](jacal-validator/) | Validator for JACAL (JSON) policies. |

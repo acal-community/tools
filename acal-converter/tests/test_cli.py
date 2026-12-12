@@ -477,3 +477,34 @@ def test_provenance_preserves_alfa_attribute_declarations(runner, tmp_path):
     assert decl["id"] == "urn:example:attribute:doc-path"
     assert decl["category"].endswith("attribute-category:resource")
     assert decl["type"] == "xpath"
+
+
+# ---------------------------------------------------------------------------
+# XACML 4.0 output
+# ---------------------------------------------------------------------------
+
+def test_cli_writes_xacml_4(runner):
+    """--to xacml writes XACML 4.0, the hub's XML serialization (never 2.0 or 3.0)."""
+    result = runner.invoke(main, ["--to", "xacml", str(FIXTURES / "ex01-simple-permit.yaml")])
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith('<?xml version="1.0" encoding="UTF-8"?>')
+    assert 'xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"' in result.output
+
+
+def test_cli_validate_routes_xacml_output_to_xacml_validate(runner, tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(argv, capture_output=False):
+        calls.append(argv)
+
+        class Done:
+            returncode = 2
+        return Done()
+
+    monkeypatch.setattr("acal_converter.cli.subprocess.run", fake_run)
+    out = tmp_path / "out.xml"
+    result = runner.invoke(main, [
+        "--to", "xacml", "-o", str(out), "--validate", str(FIXTURES / "ex01-simple-permit.yaml"),
+    ])
+    assert calls and calls[0][0] == "xacml-validate"
+    assert result.exit_code == 2  # a schema-valid XACML 4.0 document is INCOMPLETE, never PASS
