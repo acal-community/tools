@@ -922,12 +922,6 @@ The `yacal-validator` suite intentionally maintains at least one deliberate test
 
 **Why:** This tool is being positioned as the reference validator for YAML ACAL policies. "A lot of tests" is not a sufficient bar; the suite needs traceable coverage over the actual rule inventory so we can tell the difference between an unimplemented rule, an unreachable rule, and a rule that is working correctly. This decision directly shaped the fixture expansion work: when the upstream schemas made some catalog rules unreachable, we patched the loader locally rather than accepting blind spots in the compliance suite.
 
-## xacml-converter-yacal-target (June 2026)
-
-The `xacml-converter` targets YACAL (YAML) output, not JACAL (JSON), even though Issue #2 specifically requested JACAL.
-
-**Why:** YACAL aligns with the `yacal-validator` tool already in the repo, giving users an immediate validate-after-convert workflow. The internal representation is a Python dict; serialising to JSON instead of YAML is a one-line change if JACAL output is needed later, so there is no technical cost to this choice.
-
 ## yacal-two-layer-validation (June 2026)
 
 YACAL validation runs in two layers: JSON Schema Draft 2020-12 structural validation first, then the machine-readable constraint catalog (`acal-core-yaml-v1.0-constraints.yaml`) only if structural validation passes.
@@ -971,6 +965,7 @@ Superseded or retired: history and what did not work, never current rules.
 - saxonche-for-xml-xsd11 — superseded by [xacml-validator-validates-xsd11-with-xmlschema](records/decisions/xacml-validator-validates-xsd11-with-xmlschema.md)
 - schema-source-configurable — superseded by [validators-default-to-the-pinned-spec-release](records/decisions/validators-default-to-the-pinned-spec-release.md)
 - xacml-converter-pure-python — superseded by [xacml-reading-and-validation-are-pure-python](records/decisions/xacml-reading-and-validation-are-pure-python.md)
+- xacml-converter-yacal-target — retired 2026-12-11: xacml-converter is retired: acal-convert reads XACML 2.0, 3.0 and 4.0 through acal-core and writes YACAL or JACAL, which superseded it. It had fallen out of CI and the README, and carried a copy of a reader bug fixed in acal-core.
 - patch-attributeselectortype-unevaluateditems (prior session) — retired 2026-12-06: No such patch exists in either validator; the validators use the published schemas unpatched (see validators-use-the-published-schemas-as-published).
 - separate-tools-per-language (prior session) — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)
 - two-layer-two-exit-code-design (prior session) — superseded by [two-layer-validation-and-three-exit-codes](records/decisions/two-layer-validation-and-three-exit-codes.md)
