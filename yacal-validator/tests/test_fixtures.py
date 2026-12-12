@@ -64,6 +64,8 @@ STRUCTURAL_INVALID_FIXTURES = [
 ]
 
 CONSTRAINT_INVALID_RULES = {
+    "err55-requestattribute-string-under-integer.yaml": "value-representation-matches-datatype",
+    "err56-policyissuer-boolean-under-string.yaml": "value-representation-matches-datatype",
     # NOTE: notice-Id uniqueness constraints were removed upstream. The former
     # err04 / err36 / err37 fixtures are now valid (see VALID_FIXTURES, ex18–ex20).
     "err06-bundle-duplicate-policy-ids.yaml": "bundle-policy-policyid-unique",

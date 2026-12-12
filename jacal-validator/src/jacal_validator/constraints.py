@@ -1431,8 +1431,112 @@ def _check_xpath_version_supported(
             ))
 
 
+# --- Bare values must denote the DataType they sit under -----------------------------------
+
+_DT = "urn:oasis:names:tc:acal:1.0:data-type:"
+_DT_STRING, _DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE = (
+    _DT + "string", _DT + "boolean", _DT + "integer", _DT + "double",
+)
+_STANDARD_DATATYPES = frozenset(_DT + t for t in (
+    "string", "boolean", "integer", "double", "time", "date", "dateTime", "anyURI",
+    "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration", "x500Name",
+    "rfc822Name", "ipAddress", "dnsName", "xpathExpression",
+))
+_VALUE_REPRESENTATION_RULE = "value-representation-matches-datatype"
+
+
+def _bare_value_contradiction(value: Any, data_type: str) -> str | None:
+    """Why a bare *value* cannot denote a value of *data_type*, or None if it can.
+
+    Only clear contradictions are reported. A bare boolean is always a Boolean; a bare number
+    is an Integer or a Double (or a value of an extension numeric type); a bare string can be
+    the lexical form of any type except the three that have their own native form.
+    """
+    if isinstance(value, bool):
+        return None if data_type == _DT_BOOLEAN else "a boolean"
+    if isinstance(value, (int, float)):
+        if data_type in (_DT_INTEGER, _DT_DOUBLE) or data_type not in _STANDARD_DATATYPES:
+            return None
+        return "a number"
+    if isinstance(value, str):
+        if data_type in (_DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE):
+            return "a string"
+        return None
+    return None
+
+
+def _check_value_representation(
+    document: Any, out: list[ValidationIssue], context: dict | None = None
+) -> None:
+    """A bare value must be able to denote a value of the DataType its parent declares.
+
+    Catalog gap: the catalog's propertyAgreement rules compare a parent's DataType only with a
+    child's explicit DataType, so a bare value is never compared at all. A string "42" under
+    DataType integer, or true under DataType string, passed. The serialization's
+    value-mapping rules forbid both: Boolean, Integer and Double values have their own native
+    form, and a bare string never denotes one of them.
+
+    The locations are the catalog's own: every propertyAgreement rule with a parent DataType
+    and a child value path. The two rules that compare a reference's arguments with the
+    referenced definition's parameters need a cross-document lookup and are left to their
+    catalog rules. Only a parent DataType that is present and can be evaluated is checked; an
+    absent one is left alone.
+    """
+    catalog = (context or {}).get("catalog") or {}
+    ids = _Identifiers(document, context)
+    for rule in catalog.get("Rule", []) or []:
+        if rule.get("Kind") != "propertyAgreement" or rule.get("Resolution"):
+            continue
+        applies_to = rule.get("AppliesTo", {}) or {}
+        parent_prop = applies_to.get("ParentProperty")
+        child_coll = applies_to.get("ChildCollectionPath")
+        child_expr = applies_to.get("ChildExpressionPath")
+        if not parent_prop or not (child_coll or child_expr):
+            continue
+        for loc in applies_to.get("ContainerLocations", []) or []:
+            for path_str, container in eval_path(document, loc):
+                if not isinstance(container, dict) or container.get(parent_prop) is None:
+                    continue
+                data_type = ids.decided(container[parent_prop], path_str)
+                if not isinstance(data_type, str):
+                    continue
+                if child_coll:
+                    children = container.get(child_coll, [])
+                    items = [
+                        (f"{path_str}.{child_coll}[{i}]", child)
+                        for i, child in enumerate(children if isinstance(children, list) else [children])
+                    ]
+                else:
+                    parts = child_expr.split(".")
+                    node: Any = container
+                    for part in parts:
+                        node = node.get(part) if isinstance(node, dict) else None
+                    items = [(f"{path_str}.{child_expr}", node)] if node is not None else []
+                for child_path, child in items:
+                    if isinstance(child, dict):
+                        continue  # the typed form; its explicit DataType is the catalog's to check
+                    found = _bare_value_contradiction(child, data_type)
+                    if found:
+                        out.append(ValidationIssue(
+                            severity=Severity.ERROR,
+                            message=(
+                                f"{child_path} is {found} ({child!r}), which cannot denote a "
+                                f"value of DataType {container[parent_prop]!r}"
+                            ),
+                            path=child_path,
+                            rule_id=f"jacal:{_VALUE_REPRESENTATION_RULE}",
+                            hint=(
+                                "Write the value in the form its DataType takes: a native "
+                                "boolean or number for Boolean, Integer and Double, or the "
+                                "typed {DataType, Value} form."
+                            ),
+                        ))
+    ids.report({"Id": _VALUE_REPRESENTATION_RULE}, out)
+
+
 _SUPPLEMENTARY_CHECKS = [
     _check_short_identifiers_resolve,
+    _check_value_representation,
     _check_xpath_version_supported,
     _check_no_bag_in_single_value_function,
     _check_rule_id_unique_within_policy,
@@ -1480,6 +1584,7 @@ def evaluate(
             shortid_sets.add_document(doc)
     context["shortids"] = shortid_sets
     context["predefined_set_files"] = predefined_set_files or {}
+    context["catalog"] = catalog
 
     for rule in catalog.get("Rule", []) or []:
         kind = rule.get("Kind")

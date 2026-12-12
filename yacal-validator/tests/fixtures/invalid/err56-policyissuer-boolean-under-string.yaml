@@ -1,0 +1,16 @@
+# ERROR FIXTURE: a bare boolean value under DataType string. A YAML boolean always denotes a
+# Boolean (constraint value-representation-matches-datatype).
+Policy:
+  PolicyId: "urn:example:yacal:policy:issuer-boolean"
+  Version: "1.0"
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"
+  PolicyIssuer:
+    Attribute:
+      - AttributeId: "urn:example:yacal:issuer:name"
+        DataType: "urn:oasis:names:tc:acal:1.0:data-type:string"
+        Value:
+          - true
+  CombinerInput:
+    - Rule:
+        Id: permit-all
+        Effect: Permit

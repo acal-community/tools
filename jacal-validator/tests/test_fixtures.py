@@ -77,6 +77,8 @@ STRUCTURAL_INVALID_FIXTURES: dict[str, str] = {
 
 # Constraint: semantic rule from the catalog or supplementary checker
 CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
+    "err46-requestattribute-string-under-integer.json": "jacal:value-representation-matches-datatype",
+    "err47-policyissuer-boolean-under-string.json": "jacal:value-representation-matches-datatype",
     # NOTE: notice-Id uniqueness constraints were removed upstream. The former
     # err04 / err28 / err29 fixtures are now valid (see VALID_FIXTURES, ex18–ex20).
     "err05-bundle-duplicate-policy-ids.json": "jacal:bundle-policy-policyid-unique",
