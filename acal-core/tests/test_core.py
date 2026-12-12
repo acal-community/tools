@@ -2761,3 +2761,46 @@ def test_xacml4_attribute_ids_are_never_rewritten(tmp_path):
     f.write_text(src)
     doc, report = load_with_report(str(f), "xacml")
     assert _designator_ids(doc) == ["role"] and not report.attribute_ids
+
+
+# ---------------------------------------------------------------------------
+# The 2.0/3.0 converter reads only 2.0/3.0. XACML 4.0 is read by xacml4.py, so a 4.0-only
+# construct inside a 3.0 document is not read as if it were 3.0: it raises.
+# ---------------------------------------------------------------------------
+
+_XACML3_POLICY = (
+    '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+    'Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:'
+    'deny-overrides"><Target/>{inner}</Policy>'
+)
+
+
+@pytest.mark.parametrize("inner, element", [
+    ('<PolicyIssuer><Attribute AttributeId="urn:example:a" IncludeInResult="false">'
+     '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">x</AttributeValue>'
+     '</Attribute></PolicyIssuer>', "PolicyIssuer"),
+    ('<Rule RuleId="r" Effect="Permit"><NoticeExpression Id="urn:example:n"/></Rule>',
+     "NoticeExpression"),
+    ('<Rule RuleId="r" Effect="Permit"><Condition><ForAny VariableId="v"/></Condition></Rule>',
+     "ForAny"),
+    ('<Rule RuleId="r" Effect="Permit"><Condition>'
+     '<Value DataType="urn:oasis:names:tc:acal:1.0:data-type:boolean">true</Value>'
+     '</Condition></Rule>', "Value"),
+])
+def test_xacml3_document_does_not_read_4_0_or_unconverted_elements(tmp_path, inner, element):
+    """PolicyIssuer was listed as known but never read, so a 3.0 policy issuer vanished."""
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
+    with pytest.raises(XACMLUnsupportedFeatureError, match=element):
+        load_xacml(str(path))
+
+
+def test_xacml3_response_is_refused_clearly(tmp_path):
+    path = tmp_path / "r.xml"
+    path.write_text(
+        '<Response xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"><Result>'
+        "<Decision>Permit</Decision></Result></Response>",
+        encoding="utf-8",
+    )
+    with pytest.raises(XACMLUnsupportedFeatureError, match="Response"):
+        load_xacml(str(path))
