@@ -11,7 +11,7 @@ from .base import Severity, ValidationIssue
 from ._sniff import refusal, sniff
 from .config import PINNED_TAG, is_pinned, load as load_config, resolve_ref
 from .output import as_json, human
-from .schemas import SCHEMA_FILES, SchemaStore
+from .schemas import SCHEMA_FILES, SchemaStore, resolve_predefined_sets
 from .validator import SchemaLoadError, validate
 
 
@@ -27,8 +27,19 @@ from .validator import SchemaLoadError, validate
     is_flag=True, default=False,
     help="Re-fetch schema files from the configured source before validating.",
 )
+@click.option(
+    "--include", "include_paths",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    metavar="FILE",
+    help=(
+        "Another XACML 4.0 document to load definitions from (repeatable): shared variables, "
+        "policies or short identifier sets the document references in other files."
+    ),
+)
 @click.version_option(__version__, prog_name="xacml-validate")
-def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
+def main(policy_file: Path, output_json: bool, refresh_schemas: bool,
+         include_paths: tuple[Path, ...]) -> None:
     """Validate an XACML 4.0 (XML) policy document.
 
     \b
@@ -39,8 +50,9 @@ def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
     needs an XACML 4.0 writer, which does not exist yet.
 
     \b
-    The constraint catalog is not evaluated for XML yet, so a document that
-    passes the schemas is reported INCOMPLETE (exit 2), not PASS.
+    A document that passes the schemas is then checked against the ACAL
+    constraint catalog and the supplementary model checks (acal-rules), with
+    identifiers compared after short-identifier expansion.
 
     \b
     Exit codes:
@@ -65,7 +77,10 @@ def main(policy_file: Path, output_json: bool, refresh_schemas: bool) -> None:
         click.echo(refusal(policy_file, found, "xacml"), err=True)
         sys.exit(2)
 
-    sys.exit(run(policy_file, output_json=output_json, refresh_schemas=refresh_schemas))
+    sys.exit(run(
+        policy_file, output_json=output_json, refresh_schemas=refresh_schemas,
+        include_paths=include_paths,
+    ))
 
 
 def run(
@@ -75,6 +90,7 @@ def run(
     refresh_schemas: bool = False,
     source: str | None = None,
     branch: str | None = None,
+    include_paths: tuple[Path, ...] = (),
 ) -> int:
     """Validate *policy_file* and print the result; return the exit code.
 
@@ -101,12 +117,14 @@ def run(
         xpath = store.resolve(SCHEMA_FILES["xpath_structure"])
         jsonpath = store.resolve(SCHEMA_FILES["jsonpath_structure"])
         catalog = store.resolve(SCHEMA_FILES["core_constraints"])
+        resolve_predefined_sets(store)
         result = validate(
             policy_file,
             core_structure_path=core,
             xpath_structure_path=xpath,
             jsonpath_structure_path=jsonpath,
             core_constraints_path=catalog,
+            include_paths=list(include_paths),
         )
     except FileNotFoundError as exc:
         click.echo(

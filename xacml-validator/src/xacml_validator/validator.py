@@ -8,8 +8,10 @@ Both libraries are vendored under ``_vendor`` with one fix to elementpath (see N
 
 Layers:
   1. XSD 1.1 structural validation, including identity constraints and assertions.
-  2. The constraint catalog. Not implemented for XML yet. A structurally valid document is
-     therefore reported INCOMPLETE, never PASS, and the warning says why.
+  2. The ACAL model rules (acal-rules): the constraint catalog and the supplementary checks,
+     with identifiers compared after short-identifier expansion. They run only on a document
+     that passed the schemas, read into the ACAL document model by acal-core's XACML 4.0
+     reader, the exact inverse of its writer. Findings are located by document-model path.
 
 Two things are deliberately loud:
 
@@ -20,6 +22,7 @@ Two things are deliberately loud:
 from __future__ import annotations
 
 import re
+import warnings
 import xml.etree.ElementTree as ET
 from collections import Counter
 from functools import lru_cache
@@ -30,6 +33,7 @@ from ._vendor.xmlschema.exceptions import XMLResourceForbidden, XMLResourceParse
 from ._vendor.xmlschema.validators import XsdAssert
 
 from .base import Severity, ValidationIssue, ValidationResult
+from .schemas import PREDEFINED_SHORT_ID_SETS
 
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
@@ -94,13 +98,14 @@ def validate(
     xpath_structure_path: Path,
     jsonpath_structure_path: Path,
     core_constraints_path: Path,
+    include_paths: list[Path] | None = None,
 ) -> ValidationResult:
     result = ValidationResult(format="xacml")
 
     schema = load_schema(core_structure_path, xpath_structure_path, jsonpath_structure_path)
     # Read before the document, so an unusable catalog is a tool error on every run, not
     # only on runs whose document happens to pass the schemas.
-    catalog_rules = catalog_rule_count(core_constraints_path)
+    catalog = load_catalog_or_fail(core_constraints_path)
 
     resource = _read(xml_path, result)
     if resource is None:
@@ -129,7 +134,7 @@ def validate(
         result.add_issue(_schema_issue(error))
 
     if result.valid:
-        _account_for_catalog(result, catalog_rules)
+        _run_model_rules(result, xml_path, catalog, core_constraints_path, include_paths or [])
     return result
 
 
@@ -345,36 +350,79 @@ def _first_sentence(annotation: object) -> str | None:
     return text if end == -1 else text[: end + 1]
 
 
-def _account_for_catalog(result: ValidationResult, rules: int) -> None:
-    """Record every catalog rule as not evaluated, so the run is INCOMPLETE."""
-    result.constraints_total = rules
-    result.constraints_evaluated = 0
-    result.constraints_skipped = rules
-    result.add_issue(ValidationIssue(
-        severity=Severity.WARNING,
-        message=(
-            f"The schemas passed, but none of the {rules} constraint catalog rules was "
-            "evaluated: this release does not run the catalog over XML. The XSD enforces many "
-            "catalog rules itself, but it compares identifiers as written, without "
-            "short-identifier expansion, and it does not check that short identifiers resolve."
-        ),
-        rule_id="catalog:not-evaluated",
-    ))
+def _run_model_rules(
+    result: ValidationResult,
+    xml_path: Path,
+    catalog: dict,
+    catalog_path: Path,
+    include_paths: list[Path],
+) -> None:
+    """Layer 2: the ACAL model rules over the document read into the document model."""
+    from acal_core.readers.xacml import load as read_xacml
+    from acal_rules.constraints import evaluate
+    from acal_rules.shortids import ShortIdSets
+
+    rules = len(catalog.get("Rule", []) or [])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            document = read_xacml(str(xml_path))
+        except ValueError as exc:
+            # The schemas accept this document but the reader cannot read it (an XACML 4.0
+            # form acal-core does not implement yet). The rules were not run: say so.
+            result.constraints_total = rules
+            result.constraints_skipped = max(rules, 1)
+            result.add_issue(ValidationIssue(
+                severity=Severity.WARNING,
+                message=f"The constraint catalog was not evaluated: the document could not be "
+                        f"read into the ACAL document model: {exc}",
+                rule_id="catalog:not-evaluated",
+            ))
+            return
+    for warning in caught:
+        result.add_issue(ValidationIssue(
+            severity=Severity.WARNING, message=str(warning.message), rule_id="xml:reader-warning",
+        ))
+
+    extra_docs = []
+    for path in include_paths:
+        try:
+            extra_docs.append(read_xacml(str(path)))
+        except ValueError as exc:
+            raise SchemaLoadError(f"cannot read --include file {path}: {exc}") from exc
+
+    sets = ShortIdSets()
+    for filename in PREDEFINED_SHORT_ID_SETS.values():
+        path = catalog_path.parent / filename
+        if path.exists():
+            sets.add_predefined(path, lambda p: read_xacml(str(p)))
+    sets.add_document(document)
+    for doc in extra_docs:
+        sets.add_document(doc)
+
+    issues, total, evaluated, skipped = evaluate(
+        document, catalog, extra_docs,
+        shortid_sets=sets,
+        predefined_set_files=dict(PREDEFINED_SHORT_ID_SETS),
+        prefix="xacml",
+        serialization="XACML 4.0",
+    )
+    result.constraints_total = total
+    result.constraints_evaluated = evaluated
+    result.constraints_skipped = skipped
+    for issue in issues:
+        result.add_issue(issue)
 
 
-def catalog_rule_count(path: Path) -> int:
-    """The number of rules in the constraint catalog. An unusable catalog is a tool error.
-
-    The count is what the INCOMPLETE result reports as not evaluated, so a missing or
-    malformed catalog must not be turned into a made-up number.
-    """
-    from ruamel.yaml import YAML
+def load_catalog_or_fail(path: Path) -> dict:
+    """The constraint catalog. A missing, unreadable or empty one is a tool error."""
+    from acal_rules.constraints import load_catalog
 
     try:
-        data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+        catalog = load_catalog(path)
     except Exception as exc:
         raise SchemaLoadError(f"cannot read the constraint catalog {path}: {exc}") from exc
-    rules = data.get("Rule") if isinstance(data, dict) else None
+    rules = catalog.get("Rule") if isinstance(catalog, dict) else None
     if not isinstance(rules, list) or not rules:
         raise SchemaLoadError(f"the constraint catalog {path} lists no rules")
-    return len(rules)
+    return catalog

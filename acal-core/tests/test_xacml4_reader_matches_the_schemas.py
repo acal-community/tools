@@ -55,11 +55,14 @@ def test_reader_and_schemas_agree(fixture, schema_paths):
         pytest.skip("refused for a reason other than conformance; covered by its own test")
 
     result = xacml_validator.validate(path, **schema_paths)
-    errors = [i.message for i in result.issues if i.severity.value == "error"]
+    # The schema layer only: these are reader fixtures, and the question is whether the reader
+    # accepts what the XACML 4.0 schemas accept. The model rules are the validators' concern.
+    errors = [i.message for i in result.issues
+              if i.severity.value == "error" and (i.rule_id or "").startswith(("xsd:", "xml:"))]
     if refused is None:
-        assert result.valid, f"the reader accepts {fixture}, but the schemas reject it: {errors}"
+        assert not errors, f"the reader accepts {fixture}, but the schemas reject it: {errors}"
     else:
-        assert not result.valid, (
+        assert errors, (
             f"the reader refuses {fixture} as not XACML 4.0 ({refused}), "
             "but the schemas accept it"
         )

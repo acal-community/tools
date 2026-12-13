@@ -30,7 +30,7 @@ def sniff(path: Path) -> str | None:
             head = fh.read(256)
     except OSError:
         return None
-    head = head.lstrip(_BOM).lstrip()
+    head = _skip_c_comments(head.lstrip(_BOM).lstrip())
     if not head:
         return None
     first = head[:1]
@@ -39,6 +39,20 @@ def sniff(path: Path) -> str | None:
     if first in (b"{", b"["):
         return "yacal" if path.suffix.lower() in (".yaml", ".yml") else "jacal"
     return "yacal"
+
+
+def _skip_c_comments(head: bytes) -> bytes:
+    """Skip leading // and /* */ comments. YAML never uses them, so a document that opens
+    with one is JSON written with comments (which the JSON validator then reports)."""
+    while head.startswith((b"//", b"/*")):
+        if head.startswith(b"//"):
+            _, _, head = head.partition(b"\n")
+        else:
+            _, found, head = head.partition(b"*/")
+            if not found:
+                return b"{"  # an unterminated comment: still JSON-shaped, let JSON report it
+        head = head.lstrip()
+    return head
 
 
 def refusal(path: Path, found: str, own: str) -> str:

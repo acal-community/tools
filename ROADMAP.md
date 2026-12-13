@@ -10,7 +10,7 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 | `acal-rules` | The ACAL model rules shared by every validator (constraint catalog, short identifiers, supplementary checks). |
 | `yacal-validator` | YACAL v1.0 (YAML) validator. Gold-standard: no known coverage gaps. |
 | `jacal-validator` | JACAL v1.0 (JSON) validator. |
-| `xacml-validator` | XACML 4.0 (XML) validator: XSD 1.1 schemas and assertions, in pure Python (vendored xmlschema and elementpath, with one fix to elementpath). The catalog layer is not run yet, so a schema-valid document is reported INCOMPLETE, never PASS. |
+| `xacml-validator` | XACML 4.0 (XML) validator: the XSD 1.1 schemas and assertions (pure Python, vendored xmlschema and elementpath with one fix), then the ACAL model rules from `acal-rules`. Same verdict and findings as YACAL and JACAL for the same policy. |
 | `acal-validator` | `acal-validate`: one validate-only command for every serialization, detected by content; runs the matching validator with identical output and exit codes. |
 | `acal-core` | Shared library: readers (XACML, YACAL, JACAL, ALFA), writers (YACAL, JACAL), language registry, capability matrices. |
 | `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL, JACAL or XACML 4.0. Conversion between the three hub serializations is lossless in every direction. |

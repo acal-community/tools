@@ -19,7 +19,7 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 | [`acal-rules`](acal-rules/) | The ACAL model rules every validator shares: the constraint-catalog engine, short-identifier resolution and the supplementary checks. No command line of its own. |
 | [`yacal-validator`](yacal-validator/) | Gold-standard validator for YACAL (YAML) policies. |
 | [`jacal-validator`](jacal-validator/) | Validator for JACAL (JSON) policies. |
-| [`xacml-validator`](xacml-validator/) | Validator for XACML 4.0 (XML) policies: the published XSD 1.1 schemas, assertions included. The constraint catalog is not evaluated for XML yet. |
+| [`xacml-validator`](xacml-validator/) | Validator for XACML 4.0 (XML) policies: the published XSD 1.1 schemas, assertions included, then the ACAL constraint catalog and model checks. |
 | [`acal-validator`](acal-validator/) | `acal-validate`: one command that validates a policy in any serialization (YACAL, JACAL, XACML 4.0), detected from the file's content, and does nothing else to it. |
 
 Each package installs on its own (`pip install -e ./<package>`) and has its own tests. Packages share code within this repo where the logic is the same for all of them, as `acal-core` does for the readers and writers.

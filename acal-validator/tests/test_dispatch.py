@@ -29,9 +29,9 @@ CASES = [
     (jacal_validate, _first(JACAL / "valid", "*.json"), 0),
     (jacal_validate, _first(JACAL / "invalid", "*.json"), 1),
     (jacal_validate, _first(JACAL / "incomplete", "*.json"), 2),
-    # XACML 4.0 cannot PASS yet: a schema-valid document is INCOMPLETE.
-    (xacml_validate, _first(XACML / "valid", "*.xml"), 2),
+    (xacml_validate, _first(XACML / "valid", "*.xml"), 0),
     (xacml_validate, _first(XACML / "invalid", "*.xml"), 1),
+    (xacml_validate, XACML / "incomplete" / "external-shared-variable.xml", 2),
 ]
 
 
@@ -54,8 +54,8 @@ def test_content_decides_not_the_extension(local_spec):
     policy = local_spec / "policy.json"
     shutil.copy(XACML / "valid" / "policy-simple.xml", policy)
     result = CliRunner().invoke(acal_validate, [str(policy)])
-    assert result.exit_code == 2
-    assert result.stdout.startswith("INCOMPLETE  XACML 4.0 (XML)")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.startswith("PASS  XACML 4.0 (XML)")
 
 
 def test_a_yaml_file_opening_with_a_brace_is_yacal(local_spec):
@@ -95,17 +95,22 @@ def test_an_empty_file_is_a_tool_error(local_spec):
     assert "empty" in result.stderr
 
 
-@pytest.mark.parametrize("option", [
-    ["--include", "OTHER"],
-    ["--proposal", "metadata"],
-])
-def test_yacal_jacal_only_options_are_refused_for_xml(local_spec, option):
-    if option[1] == "OTHER":
-        option = ["--include", str(XACML / "valid" / "bundle.xml")]
-    result = CliRunner().invoke(acal_validate, [*option, str(XACML / "valid" / "policy-simple.xml")])
+def test_proposal_is_refused_for_xml(local_spec):
+    result = CliRunner().invoke(
+        acal_validate, ["--proposal", "metadata", str(XACML / "valid" / "policy-simple.xml")]
+    )
     assert result.exit_code == 2
     assert result.stdout == ""
-    assert option[0] in result.stderr
+    assert "--proposal" in result.stderr
+
+
+def test_include_reaches_the_xml_validator(local_spec):
+    doc = str(XACML / "incomplete" / "external-shared-variable.xml")
+    assert CliRunner().invoke(acal_validate, [doc]).exit_code == 2
+    result = CliRunner().invoke(
+        acal_validate, ["--include", str(XACML / "include" / "shared-variable.xml"), doc]
+    )
+    assert result.exit_code == 0, result.output
 
 
 def test_one_configuration_file_serves_every_serialization(local_spec):
@@ -119,7 +124,7 @@ def test_one_configuration_file_serves_every_serialization(local_spec):
         result = CliRunner().invoke(acal_validate, [str(policy)])
         assert result.exit_code == 0, result.output
     xml = CliRunner().invoke(acal_validate, [str(XACML / "valid" / "policy-simple.xml")])
-    assert xml.exit_code == 2 and xml.stdout.startswith("INCOMPLETE  XACML 4.0 (XML)")
+    assert xml.exit_code == 0 and xml.stdout.startswith("PASS  XACML 4.0 (XML)"), xml.output
     assert "Schemas: " in xml.stdout and "/nonexistent/spec" not in xml.stdout
 
 
@@ -138,6 +143,15 @@ def test_without_a_configuration_file_the_pinned_release_is_used(tmp_path, monke
         SchemaStore, "resolve", lambda self, name: (refs.append(self.branch), SPEC_DIR / name)[1]
     )
     result = CliRunner().invoke(acal_validate, [str(XACML / "valid" / "policy-simple.xml")])
-    assert result.exit_code == 2, result.output
+    assert result.exit_code == 0, result.output
     assert "v1.0-csd02 (commit 4313f0fa80af)" in result.stdout
     assert set(refs) == {"4313f0fa80af8a0be3ba14b1f47491d51bfa5c03"}
+
+
+def test_json_with_a_leading_comment_goes_to_the_json_validator(local_spec):
+    policy = local_spec / "commented.json"
+    policy.write_text("/* note */\n" + _first(JACAL / "valid", "*.json").read_text(encoding="utf-8"),
+                      encoding="utf-8")
+    result = CliRunner().invoke(acal_validate, [str(policy)])
+    assert result.exit_code == 1
+    assert "JACAL" in result.stdout and "comments" in result.stdout

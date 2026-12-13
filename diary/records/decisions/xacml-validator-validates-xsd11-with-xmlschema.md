@@ -35,8 +35,11 @@ and they are kept under that private name, so they never mix with copies install
 
 The core and both profile schemas, and the constraint catalog, are all required: a missing
 one is a tool error. Loading is refused unless the assertions built match, by owning type and
-test, every `xs:assert` the schemas declare. Until the constraint catalog runs over XML, a
-document that passes the schemas is INCOMPLETE (exit 2), never PASS.
+test, every `xs:assert` the schemas declare. A document that passes the schemas is then read
+into the ACAL document model by acal-core's XACML 4.0 reader and checked by the shared model
+rules, `acal-rules`, as the YAML and JSON validators are (GitHub issue #29); `--include`
+supplies definitions held in other files. A document the schemas accept but the reader cannot
+read has its catalog reported as not evaluated (INCOMPLETE), never passed.
 
 **Why:** Saxon HE cannot validate against a schema at all, and Saxon PE/EE are commercial.
 Tested against the CSD-02 schemas, `xmlschema` handles XSD 1.1, apart from one specific,

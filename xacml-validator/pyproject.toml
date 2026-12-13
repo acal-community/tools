@@ -8,6 +8,8 @@ license = {text = "Apache-2.0"}
 # xmlschema and elementpath are vendored under src/xacml_validator/_vendor (see NOTICE.md
 # there), with one fix to elementpath. They are deliberately not dependencies.
 dependencies = [
+    "acal-core",
+    "acal-rules",
     "click>=8.1",
     "httpx>=0.25",
     "ruamel.yaml>=0.18",

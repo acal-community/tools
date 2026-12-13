@@ -650,6 +650,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [Validating the same policy in every serialization and comparing the verdicts finds conversion losses no single suite sees](records/lessons/a-differential-test-across-serializations-finds-what-each-misses.md)
 - [Round-tripping every fixture through a writer and back finds the reader's silent drops that its own tests cannot](records/lessons/a-writer-is-the-strongest-test-of-a-reader.md)
 - [Fixtures that only use strings hide every value-typing bug; test each DataType's representation explicitly](records/lessons/a-suite-without-typed-values-cannot-see-type-loss.md)
 - [A hand-written hub fixture is a claim about the spec; check it against the published schemas or it teaches the code the wrong rule](records/lessons/hub-fixtures-must-pass-the-published-schemas.md)

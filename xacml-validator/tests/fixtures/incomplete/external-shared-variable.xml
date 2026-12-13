@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The shared variable is defined in another file (include/shared-variable.xml). Without
+     it, the argument data-type agreement cannot be checked: the run is INCOMPLETE. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:p" Version="1.0"
+        CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
+  <Rule Id="permit-adults" Effect="Permit">
+    <Condition>
+      <SharedVariableReference Id="urn:example:shared:is-adult">
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:integer">18</Value>
+      </SharedVariableReference>
+    </Condition>
+  </Rule>
+</Policy>

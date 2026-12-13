@@ -1,7 +1,9 @@
 """Fixture tests for xacml-validator.
 
-VALID fixtures pass the schemas and are reported INCOMPLETE (exit 2): the constraint catalog
-is not evaluated for XML yet, and a run must never claim coverage it did not have.
+VALID fixtures pass the schemas and every constraint: PASS (exit 0), with every catalog rule
+and supplementary check evaluated.
+INCOMPLETE fixtures pass what could be evaluated but leave a constraint unevaluated (exit 2),
+for example a reference to a definition in another file; --include completes them.
 
 INVALID fixtures name the exact set of rule ids their errors must carry. An exact set, not
 "some error", so that a fixture written for one assertion cannot pass by tripping another.
@@ -64,6 +66,16 @@ INVALID: dict[str, set[str]] = {
     "malformed.xml": {"xml:parse"},
     # Schema-valid XML, but not an ACAL document.
     "rule-fragment.xml": {"xml:fragment-root"},
+    # Schema-valid, caught only by the model rules (comparison after short-identifier expansion).
+    "catalog-duplicate-attribute-after-expansion.xml": {"xacml:request-attribute-id-unique-within-entity"},
+    "catalog-short-identifier-unresolved.xml": {"xacml:short-identifier-resolves"},
+}
+
+INCOMPLETE: dict[str, tuple[str, str]] = {
+    # fixture -> (the rule left unevaluated, the --include file that completes it)
+    "external-shared-variable.xml": (
+        "xacml-skip:sharedvariablereference-argument-datatype-agreement", "shared-variable.xml",
+    ),
 }
 
 
@@ -72,13 +84,22 @@ def _errors(result) -> set[str]:
 
 
 @pytest.mark.parametrize("name", sorted(VALID))
-def test_valid_fixture_is_incomplete_not_pass(name, schema_paths):
+def test_valid_fixture_passes_every_constraint(name, schema_paths):
     result = validate(FIXTURES / "valid" / name, **schema_paths)
     assert result.valid, [i.message for i in result.issues]
-    assert result.incomplete
-    assert result.constraints_evaluated == 0
-    assert result.constraints_skipped == result.constraints_total > 0
-    assert "catalog:not-evaluated" in {i.rule_id for i in result.issues}
+    assert not result.incomplete, [i.message for i in result.issues]
+    assert result.constraints_evaluated == result.constraints_total > 0
+
+
+@pytest.mark.parametrize("name", sorted(INCOMPLETE))
+def test_incomplete_fixture_names_what_include_would_complete(name, schema_paths):
+    rule, include = INCOMPLETE[name]
+    result = validate(FIXTURES / "incomplete" / name, **schema_paths)
+    assert result.valid and result.incomplete
+    assert rule in {i.rule_id for i in result.issues}
+    completed = validate(FIXTURES / "incomplete" / name,
+                         include_paths=[FIXTURES / "include" / include], **schema_paths)
+    assert completed.valid and not completed.incomplete, [i.message for i in completed.issues]
 
 
 @pytest.mark.parametrize("name", sorted(INVALID))
@@ -86,8 +107,9 @@ def test_invalid_fixture_fails_with_exactly_its_rules(name, schema_paths):
     result = validate(FIXTURES / "invalid" / name, **schema_paths)
     assert not result.valid
     assert _errors(result) == INVALID[name]
-    # The catalog is accounted for only on a document that passed the schemas.
-    assert result.constraints_total == 0
+    # The model rules run only on a document that passed the schemas.
+    if not any(r.startswith("xacml:") for r in INVALID[name]):
+        assert result.constraints_total == 0
 
 
 def test_every_fixture_file_is_listed():
@@ -95,6 +117,8 @@ def test_every_fixture_file_is_listed():
     assert on_disk == set(VALID)
     on_disk = {p.name for p in (FIXTURES / "invalid").glob("*.xml")}
     assert on_disk == set(INVALID)
+    on_disk = {p.name for p in (FIXTURES / "incomplete").glob("*.xml")}
+    assert on_disk == set(INCOMPLETE)
 
 
 def test_document_root_is_not_a_fragment(schema_paths):

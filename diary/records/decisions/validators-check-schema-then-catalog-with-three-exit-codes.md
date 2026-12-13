@@ -33,9 +33,8 @@ A constraint counts as not evaluated, and the run as incomplete, when:
 - it needs a cross-document reference that `--include` did not supply;
 - its catalog rule kind is one the evaluator does not implement;
 - evaluating it raised;
-- the validator does not run the catalog for its serialization at all. That is the case for
-  XACML 4.0 until the shared model layer serves XML, so a schema-valid XML document is
-  reported INCOMPLETE, never PASS.
+- the document passes the schemas but cannot be read into the document model, so the
+  catalog could not run (an XACML 4.0 form acal-core does not read yet).
 
 Each case also emits a warning naming the rule, so the outcome line never claims more
 coverage than the run had.

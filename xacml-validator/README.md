@@ -12,20 +12,26 @@ which `yacal-validate` or `jacal-validate` then check against the ACAL model, bu
 writes XACML 4.0 XML yet, so the XML-specific rules are not exercised on a converted policy.
 An XACML 4.0 writer is on the [roadmap](../ROADMAP.md).
 
-## What is checked today
+## What is checked
 
 1. **Schemas.** The document is validated against the XSD 1.1 core schema and the XPath and
    JSONPath profile schemas, exactly as published. All three, and the constraint catalog, are
    required; a missing one is a tool error, not a smaller validation. That includes the core schema's
    identity constraints (`xs:key`, `xs:unique`, `xs:keyref`) and its `xs:assert` rules.
-2. **Constraint catalog.** *Not evaluated for XML yet.* A document that passes the schemas
-   is therefore reported **INCOMPLETE** (exit 2), not PASS.
+2. **The ACAL model rules.** A document that passes the schemas is read into the ACAL
+   document model and checked against the specification's constraint catalog and the
+   supplementary model checks: the same rules, from the shared `acal-rules` package, that
+   `yacal-validate` and `jacal-validate` apply. Their findings are located by document-model
+   path (`$.Request.RequestEntity[0].RequestAttribute[1]`).
 
-The schemas enforce many catalog rules themselves, but they compare identifiers as written.
-ACAL equality depends on short-identifier expansion, which no schema-level check performs,
-and nothing at the schema level checks that a short identifier resolves. The catalog layer
-closes that gap. Until it exists, the tool says so rather than reporting a pass it did not
-earn.
+The second layer is what the schemas cannot do. They enforce many catalog rules themselves,
+but they compare identifiers as written, while ACAL equality depends on short-identifier
+expansion: two attributes written `{subject-id}` and
+`urn:oasis:names:tc:acal:1.0:subject:subject-id` are the same attribute, which the XSD cannot
+see. Nothing at the schema level checks that a short identifier resolves, either.
+
+The same policy written in YAML, JSON or XML gets the same verdict and the same findings: a
+test writes every YACAL and JACAL test policy as XACML 4.0 and compares the two runs.
 
 A document must be a whole ACAL document: Policy, Bundle, Request, Response, ShortIdSet or
 SharedVariableDefinition. Any other root, such as a bare `<Rule>`, is an error, even though
@@ -74,6 +80,7 @@ xacml-validate [OPTIONS] FILE
 |---|---|
 | `--json` | Emit results as JSON instead of human-readable text |
 | `--refresh-schemas` | Re-fetch schema files from the configured source before validating |
+| `--include FILE` | Another XACML 4.0 document to load definitions from (repeatable): shared variables, policies or short identifier sets referenced in other files |
 | `--version` | Show version and exit |
 | `-h`, `--help` | Show help and exit |
 
@@ -81,9 +88,9 @@ xacml-validate [OPTIONS] FILE
 
 | Code | Meaning |
 |---|---|
-| `0` | Valid, and every constraint was evaluated (not reachable until the catalog layer exists) |
+| `0` | Valid, and every constraint was evaluated |
 | `1` | Validation failed (one or more errors) |
-| `2` | Incomplete (the schemas passed, the catalog was not evaluated), or a tool error |
+| `2` | Incomplete (a constraint could not be evaluated, for example a reference to a definition in another file that `--include` would supply), or a tool error |
 
 ## Configuration
 

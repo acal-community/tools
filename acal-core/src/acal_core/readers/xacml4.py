@@ -38,6 +38,7 @@ from .xacml import (
 )
 
 _DT_STRING = "urn:oasis:names:tc:acal:1.0:data-type:string"
+_DT_BOOLEAN = "urn:oasis:names:tc:acal:1.0:data-type:boolean"
 _DT_XPATH_EXPRESSION = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
 # The XPath profile's structured value: an xpathExpression given by attributes of <Value>.
 _XPATH_VALUE_ATTRIBUTES = frozenset({"XPathCategory", "XPath", "XPathVersion"})
@@ -213,7 +214,7 @@ class Reader:
         text = elem.text or ""
         data_type = elem.get("DataType")
         if data_type is not None:
-            return _literal(text, data_type, inherited=False)
+            return _explicit(text, data_type)
         if inherited is not None:
             return _literal(text, inherited, inherited=True)
         return _literal(text, _DT_STRING, inherited=False)
@@ -337,6 +338,20 @@ class Reader:
             warnings.warn(msg, UserWarning, stacklevel=2)
         bindings = {p: u for p, u in scope.items() if p and p != "xml"}
         return dict(sorted(bindings.items())) or None
+
+
+def _explicit(text: str, data_type: str) -> Any:
+    """A <Value> whose own DataType attribute says its type.
+
+    The explicit DataType is kept, in the typed form, because the model rules compare it: with
+    a parent's DataType, with a parameter's, with what an iterant must be. Only Boolean and
+    String, which the document model never writes in the typed form, are bare.
+    """
+    value = _literal(text, data_type, inherited=False)
+    if data_type in (_DT_STRING, _DT_BOOLEAN) or isinstance(value, dict):
+        return value
+    lexical = text.strip()  # Integer, the only other type _literal can return bare
+    return {"DataType": data_type, "Value": lexical}
 
 
 def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]]) -> str:

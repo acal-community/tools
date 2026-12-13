@@ -55,7 +55,10 @@ read-then-write.
   carries it is valid only with that proposal applied.
 
 **Refusals and requirements.** An unknown property, any other structured value, `Content` in
-`Metadata`, or anything else XACML 4.0 cannot hold raises `XACMLWriterError`. So does an
+`Metadata`, or anything else XACML 4.0 cannot hold raises `XACMLWriterError`. So does a bare
+value that cannot denote its parent's DataType (the string `"42"` under Integer). That defect
+of the JSON/YAML form has no XML form, since in XML every value is text, and writing it would
+silently turn an invalid value into a valid one. So does an
 object missing an attribute or child the schema requires. Nothing is dropped, and nothing
 incomplete is written.
 
@@ -80,6 +83,10 @@ and children are required. An element's children are matched to the table's slot
 order. An element, attribute or child out of place, or a required one missing, raises
 `XACML4ConformanceError`. Identifiers are never rewritten, and values keep their types.
 
+- **Explicit DataTypes are kept.** A `<Value>` with its own DataType attribute is read in the
+  typed form (Boolean and String excepted, which the model never writes typed), because the
+  model rules compare that DataType with the parent's, a parameter's, or what an iterant must
+  be. Dropping it once let a mismatch pass in XML that failed in JSON.
 - **Content.** A JSON body is read as its parsed value. An XML body is read as canonical XML
   text, its original prefixes kept.
 - **Two forms beyond the core schema.** The XPath profile's `xpathExpression` value is read
@@ -274,9 +281,8 @@ A constraint counts as not evaluated, and the run as incomplete, when:
 - it needs a cross-document reference that `--include` did not supply;
 - its catalog rule kind is one the evaluator does not implement;
 - evaluating it raised;
-- the validator does not run the catalog for its serialization at all. That is the case for
-  XACML 4.0 until the shared model layer serves XML, so a schema-valid XML document is
-  reported INCOMPLETE, never PASS.
+- the document passes the schemas but cannot be read into the document model, so the
+  catalog could not run (an XACML 4.0 form acal-core does not read yet).
 
 Each case also emits a warning naming the rule, so the outcome line never claims more
 coverage than the run had.
@@ -377,8 +383,11 @@ and they are kept under that private name, so they never mix with copies install
 
 The core and both profile schemas, and the constraint catalog, are all required: a missing
 one is a tool error. Loading is refused unless the assertions built match, by owning type and
-test, every `xs:assert` the schemas declare. Until the constraint catalog runs over XML, a
-document that passes the schemas is INCOMPLETE (exit 2), never PASS.
+test, every `xs:assert` the schemas declare. A document that passes the schemas is then read
+into the ACAL document model by acal-core's XACML 4.0 reader and checked by the shared model
+rules, `acal-rules`, as the YAML and JSON validators are (GitHub issue #29); `--include`
+supplies definitions held in other files. A document the schemas accept but the reader cannot
+read has its catalog reported as not evaluated (INCOMPLETE), never passed.
 
 **Why:** Saxon HE cannot validate against a schema at all, and Saxon PE/EE are commercial.
 Tested against the CSD-02 schemas, `xmlschema` handles XSD 1.1, apart from one specific,

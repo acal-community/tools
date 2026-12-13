@@ -59,7 +59,10 @@ def schema_check():
         path = tmp_path / "written.xml"
         path.write_text(xml, encoding="utf-8")
         result = validator.validate(path, **paths)
-        return [f"{i.path}: {i.message}" for i in result.issues if i.severity.value == "error"]
+        # The schema layer: whether the writer produces schema-valid XACML 4.0. Whether the
+        # policy also satisfies the model rules is the source document's business.
+        return [f"{i.path}: {i.message}" for i in result.issues
+                if i.severity.value == "error" and (i.rule_id or "").startswith(("xsd:", "xml:"))]
 
     return check
 

@@ -166,7 +166,7 @@ XACML 4.0 already uses ACAL 1.0 URNs internally, so only structural mapping is n
 acal-convert --to jacal -o out.json legacy-policy.xml --validate
 ```
 
-`--validate` requires `-o` (output file) because it invokes `jacal-validate`, `yacal-validate` or `xacml-validate` on the written file. Validation is skipped with a warning if the output goes to stdout. XACML 4.0 output exits 2 (INCOMPLETE) for now: `xacml-validate` checks the schemas but does not yet run the constraint catalog over XML.
+`--validate` requires `-o` (output file) because it invokes `jacal-validate`, `yacal-validate` or `xacml-validate` on the written file. Validation is skipped with a warning if the output goes to stdout.
 
 Conversion between YACAL, JACAL and XACML 4.0 is lossless in every direction: XACML 4.0 is read and written from one element table, so everything one side handles, the other does too. Anything XACML 4.0 cannot hold raises instead of being dropped.
 

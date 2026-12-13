@@ -41,7 +41,10 @@ read-then-write.
   carries it is valid only with that proposal applied.
 
 **Refusals and requirements.** An unknown property, any other structured value, `Content` in
-`Metadata`, or anything else XACML 4.0 cannot hold raises `XACMLWriterError`. So does an
+`Metadata`, or anything else XACML 4.0 cannot hold raises `XACMLWriterError`. So does a bare
+value that cannot denote its parent's DataType (the string `"42"` under Integer). That defect
+of the JSON/YAML form has no XML form, since in XML every value is text, and writing it would
+silently turn an invalid value into a valid one. So does an
 object missing an attribute or child the schema requires. Nothing is dropped, and nothing
 incomplete is written.
 

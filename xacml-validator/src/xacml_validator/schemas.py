@@ -17,9 +17,29 @@ SCHEMA_FILES: dict[str, str] = {
     "core_structure": "acal-core-xml-v4.0-schema.xsd",
     "xpath_structure": "acal-xpath-xml-v4.0-schema.xsd",
     "jsonpath_structure": "acal-jsonpath-xml-v4.0-schema.xsd",
-    # Not evaluated over XML yet. Read only to count the rules a run leaves unevaluated.
     "core_constraints": "acal-core-yaml-v1.0-constraints.yaml",
+    # The predefined short identifier sets, as XACML 4.0 ShortIdSet documents.
+    "core_identifiers": "acal-core-xml-v4.0-identifiers.xml",
+    "xpath_identifiers": "acal-xpath-xml-v4.0-identifiers.xml",
 }
+
+# The predefined short identifier sets the specification ships, by the set Id each file
+# declares. They apply only to documents that reference them; one that cannot be loaded makes
+# a document that references it incomplete, naming the file.
+PREDEFINED_SHORT_ID_SETS: dict[str, str] = {
+    "urn:oasis:names:tc:acal:1.0:core:identifiers": SCHEMA_FILES["core_identifiers"],
+    "urn:oasis:names:tc:acal:1.0:xpath:identifiers": SCHEMA_FILES["xpath_identifiers"],
+}
+
+
+def resolve_predefined_sets(store: "SchemaStore") -> None:
+    """Fetch the predefined set files beside the schemas, where validate() looks for them. A
+    file that cannot be fetched is left absent; it is reported only if a document needs it."""
+    for filename in PREDEFINED_SHORT_ID_SETS.values():
+        try:
+            store.resolve(filename)
+        except (FileNotFoundError, httpx.HTTPError):
+            pass
 
 
 class SchemaStore:

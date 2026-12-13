@@ -25,10 +25,17 @@ def run(spec_dir, tmp_path, monkeypatch):
     return invoke
 
 
-def test_valid_document_exits_2_incomplete(run):
+def test_valid_document_exits_0_pass(run):
     result = run(str(FIXTURES / "valid" / "policy-simple.xml"))
-    assert result.exit_code == 2, result.output
-    assert result.output.startswith("INCOMPLETE  XACML 4.0 (XML)")
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("PASS  XACML 4.0 (XML)")
+
+
+def test_include_completes_a_document(run):
+    doc = str(FIXTURES / "incomplete" / "external-shared-variable.xml")
+    assert run(doc).exit_code == 2
+    result = run("--include", str(FIXTURES / "include" / "shared-variable.xml"), doc)
+    assert result.exit_code == 0, result.output
 
 
 def test_invalid_document_exits_1(run):
@@ -63,8 +70,8 @@ def test_xml_is_accepted_whatever_its_extension(run, tmp_path):
     doc.write_text((FIXTURES / "valid" / "policy-simple.xml").read_text(encoding="utf-8"),
                    encoding="utf-8")
     result = run(str(doc))
-    assert result.exit_code == 2, result.output  # schema-valid XML is INCOMPLETE, never PASS
-    assert result.output.startswith("INCOMPLETE  XACML 4.0 (XML)")
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("PASS  XACML 4.0 (XML)")
 
 
 def test_local_schema_source_is_reported(run, spec_dir):

@@ -98,3 +98,17 @@ def test_the_policy_is_accepted_whatever_its_extension(spec_dir, tmp_path, monke
     doc.write_bytes(POLICY.read_bytes())
     result = CliRunner().invoke(main, [str(doc)])
     assert result.exit_code == 0, result.output
+
+
+def test_json_with_a_leading_comment_is_reported_as_json(spec_dir, tmp_path, monkeypatch):
+    """A leading // comment is JSON written with comments, not YAML: the JSON validator
+    reports the comment instead of refusing the file as another serialization."""
+    (tmp_path / "jacal-validator.toml").write_text(
+        f'[schemas]\nsource = "{spec_dir.as_posix()}"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    doc = tmp_path / "commented.json"
+    doc.write_text("// a comment\n" + POLICY.read_text(encoding="utf-8"), encoding="utf-8")
+    result = CliRunner().invoke(main, ["--json", str(doc)])
+    assert result.exit_code == 1, result.output
+    assert "json:comment" in [i["rule_id"] for i in json.loads(result.stdout)["issues"]]

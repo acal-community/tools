@@ -15,6 +15,10 @@ and children are required. An element's children are matched to the table's slot
 order. An element, attribute or child out of place, or a required one missing, raises
 `XACML4ConformanceError`. Identifiers are never rewritten, and values keep their types.
 
+- **Explicit DataTypes are kept.** A `<Value>` with its own DataType attribute is read in the
+  typed form (Boolean and String excepted, which the model never writes typed), because the
+  model rules compare that DataType with the parent's, a parameter's, or what an iterant must
+  be. Dropping it once let a mismatch pass in XML that failed in JSON.
 - **Content.** A JSON body is read as its parsed value. An XML body is read as canonical XML
   text, its original prefixes kept.
 - **Two forms beyond the core schema.** The XPath profile's `xpathExpression` value is read

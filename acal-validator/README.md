@@ -17,9 +17,9 @@ is written in JSON-compatible syntax. `--format yacal|jacal|xacml` skips detecti
 `xacml-validate`) exactly as running it directly would: the same checks, the same output and
 the same exit code. A Cedar or ALFA file is refused with a pointer to `acal-convert`.
 
-Today an XACML 4.0 document cannot PASS: its schemas are checked, but the constraint catalog
-does not run over XML yet, so a schema-valid document is reported INCOMPLETE. See
-[`xacml-validator`](../xacml-validator/README.md).
+All three serializations are checked against the same ACAL model rules (the shared
+`acal-rules` package), after their own schemas, so the same policy gets the same verdict
+whichever serialization it is written in.
 
 ## Options
 

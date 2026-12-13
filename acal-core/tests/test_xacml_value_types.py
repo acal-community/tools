@@ -43,7 +43,8 @@ def _value4(dt: str, text: str) -> str:
     ("string", "  padded ", "  padded "),
     ("boolean", "1", True),
     ("boolean", "false", False),
-    ("integer", " 42 ", 42),
+    # An explicit DataType is kept: the model rules compare it (→ the typed form).
+    ("integer", " 42 ", {"DataType": DT + "integer", "Value": "42"}),
     ("integer", "9007199254740993", {"DataType": DT + "integer", "Value": "9007199254740993"}),
     ("double", "1.0", {"DataType": DT + "double", "Value": "1.0"}),
     ("double", "INF", {"DataType": DT + "double", "Value": "INF"}),

@@ -35,7 +35,7 @@ _LABELS = {"yacal": "YACAL (YAML)", "jacal": "JACAL (JSON)", "xacml": "XACML 4.0
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     metavar="FILE",
-    help="YACAL/JACAL only: another document to load definitions from (repeatable).",
+    help="Another document, in the same serialization, to load definitions from (repeatable).",
 )
 @click.option(
     "--proposal", "proposal_names",
@@ -84,13 +84,9 @@ def main(
             click.echo(f"error: {exc}", err=True)
             sys.exit(2)
 
-    if fmt == "xacml" and (include_paths or proposal_names):
-        used = " and ".join(
-            name for name, given in (("--include", include_paths), ("--proposal", proposal_names))
-            if given
-        )
+    if fmt == "xacml" and proposal_names:
         click.echo(
-            f"error: '{policy_file.name}' is {_LABELS['xacml']}, and {used} applies only to "
+            f"error: '{policy_file.name}' is {_LABELS['xacml']}, and --proposal applies only to "
             "YACAL and JACAL documents.",
             err=True,
         )
@@ -106,7 +102,7 @@ def main(
     if fmt == "xacml":
         from xacml_validator.cli import run as run_xacml
 
-        sys.exit(run_xacml(policy_file, **common))
+        sys.exit(run_xacml(policy_file, **common, include_paths=include_paths))
 
     if fmt == "jacal":
         from jacal_validator.cli import run

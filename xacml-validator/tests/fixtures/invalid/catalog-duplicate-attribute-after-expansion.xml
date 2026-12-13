@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The two RequestAttributes differ as written ({subject-id} and its full URI) but are the
+     same attribute once {subject-id} is expanded through the core identifier set. The XSD
+     compares the strings and passes; the catalog compares the expanded identifiers and fails. -->
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema">
+  <ShortIdSetReference>urn:oasis:names:tc:acal:1.0:core:identifiers</ShortIdSetReference>
+  <RequestEntity Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject">
+    <RequestAttribute AttributeId="{subject-id}"><Value>alice</Value></RequestAttribute>
+    <RequestAttribute AttributeId="urn:oasis:names:tc:acal:1.0:subject:subject-id"><Value>bob</Value></RequestAttribute>
+  </RequestEntity>
+</Request>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharedVariableDefinition xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"
+                          Id="urn:example:shared:is-adult" Version="1.0">
+  <Parameter Name="threshold" DataType="urn:oasis:names:tc:acal:1.0:data-type:integer"/>
+  <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-greater-than-or-equal">
+    <AttributeDesignator Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
+        AttributeId="urn:example:attribute:age" DataType="urn:oasis:names:tc:acal:1.0:data-type:integer"
+        MustBePresent="true"/>
+    <VariableReference VariableId="threshold"/>
+  </Apply>
+</SharedVariableDefinition>

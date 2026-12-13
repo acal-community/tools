@@ -273,6 +273,15 @@ class _Writer:
         if "Namespaces" in obj:
             node.attrs.extend(self.namespace_declarations(obj["Namespaces"], f"{where}.Namespaces"))
         for key, kind in children:
+            if obj.get(key) is not None and kind == "values":
+                if not isinstance(obj[key], list):
+                    raise XACMLWriterError(f"{where}.{key}: must be an array")
+                declared = obj.get("DataType") or _DT + "string"
+                node.children.extend(
+                    self.declared_value(item, declared, f"{where}.{key}[{i}]")
+                    for i, item in enumerate(obj[key])
+                )
+                continue
             if obj.get(key) is not None:
                 value = obj[key]
                 if kind in ("obj", "text", "content"):
@@ -305,7 +314,7 @@ class _Writer:
         if kind == "items":
             return [self.one_key(item, f"{where}[{i}]") for i, item in enumerate(items)]
         if kind == "values":
-            return [self.inherited_value(item, f"{where}[{i}]") for i, item in enumerate(items)]
+            raise AssertionError("values are written in element(), with their parent's DataType")
         if kind == "content":
             return [self.content(item, f"{where}[{i}]") for i, item in enumerate(items)]
         raise AssertionError(kind)
@@ -326,7 +335,21 @@ class _Writer:
             return self.value(value, f"{where}.Value", inherited=False)
         return self.element(name, value, f"{where}.{name}")
 
-    def inherited_value(self, value: Any, where: str) -> _Node:
+    def declared_value(self, value: Any, declared: str, where: str) -> _Node:
+        """A value under a parent that declares its DataType.
+
+        A bare value that cannot denote that type (a string under Integer, a boolean under
+        String) is a defect of the document-model form that XML cannot express: in XML every
+        value is text, so writing it would silently turn the defect into a valid value.
+        It is refused instead.
+        """
+        if not isinstance(value, dict):
+            contradiction = _bare_contradiction(value, declared)
+            if contradiction:
+                raise XACMLWriterError(
+                    f"{where}: {contradiction} ({value!r}) cannot denote a value of DataType "
+                    f"{declared!r}; XML cannot carry that defect, so it is not written"
+                )
         return self.value(value, where, inherited=True)
 
     def value(self, value: Any, where: str, *, inherited: bool) -> _Node:
@@ -430,6 +453,30 @@ class _Writer:
             lines.append(f"{pad}<{tag}{attrs}>{_escape_text(node.text)}</{tag}>")
         else:
             lines.append(f"{pad}<{tag}{attrs}/>")
+
+
+_STANDARD_DATATYPES = frozenset(_DT + t for t in (
+    "string", "boolean", "integer", "double", "time", "date", "dateTime", "anyURI",
+    "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration", "x500Name",
+    "rfc822Name", "ipAddress", "dnsName", "xpathExpression",
+))
+
+
+def _bare_contradiction(value: Any, declared: str) -> str | None:
+    """What a bare value is, when it cannot denote a value of the declared DataType.
+
+    The same rule the validators apply (value-representation-matches-datatype): a boolean only
+    under Boolean; a number only under Integer, Double or a non-standard type; a string under
+    anything but Boolean, Integer and Double.
+    """
+    if isinstance(value, bool):
+        return None if declared == _DT_BOOLEAN else "a boolean"
+    if isinstance(value, (int, float)):
+        return None if declared in (_DT_INTEGER, _DT_DOUBLE) or declared not in _STANDARD_DATATYPES \
+            else "a number"
+    if isinstance(value, str) and declared in (_DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE):
+        return "a string"
+    return None
 
 
 def _value_element(value: Any, where: str, *, inherited: bool) -> _Node:

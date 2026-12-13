@@ -15,6 +15,21 @@ SERIALIZATIONS = ("yacal", "jacal", "xacml")
 _FOREIGN = {"cedar": "Cedar", "alfa": "ALFA"}
 
 
+_BOM = b"\xef\xbb\xbf"
+
+
+def _skip_c_comments(head: bytes) -> bytes:
+    while head.startswith((b"//", b"/*")):
+        if head.startswith(b"//"):
+            _, _, head = head.partition(b"\n")
+        else:
+            _, found, head = head.partition(b"*/")
+            if not found:
+                return b"{"
+        head = head.lstrip()
+    return head
+
+
 class DetectionError(ValueError):
     """The file is not one of the ACAL serializations this tool validates."""
 
@@ -24,6 +39,10 @@ def detect(path: Path) -> str:
     with open(path, "rb") as fh:
         head = fh.read(256)
     found = detect_format_from_bytes(head)
+    # JSON written with leading // or /* */ comments (which YAML never uses) is still JSON:
+    # the JSON validator reports the comments. acal-core's detection reads it as YAML.
+    if found == "yacal" and _skip_c_comments(head.lstrip(_BOM).lstrip()).startswith((b"{", b"[")):
+        found = "jacal"
     if found is None:
         raise DetectionError(f"'{path.name}' is empty.")
     if found in _FOREIGN:
