@@ -50,6 +50,8 @@ jobs:
           pip install -e ./acal-core[dev]
           pip install -e ./acal-converter[dev]
           pip install -e ./acal-explain[dev]
+          # The validators share their model rules (acal-rules) and depend on it by name.
+          pip install -e ./acal-rules[dev]
           pip install -e ./yacal-validator
           pip install -e ./jacal-validator
           pip install -e ./xacml-validator
@@ -78,6 +80,10 @@ jobs:
       - name: acal-explain
         if: ${{ !cancelled() }}
         run: pytest -q acal-explain
+
+      - name: acal-rules
+        if: ${{ !cancelled() }}
+        run: pytest -q acal-rules
 
       - name: yacal-validator
         if: ${{ !cancelled() }}

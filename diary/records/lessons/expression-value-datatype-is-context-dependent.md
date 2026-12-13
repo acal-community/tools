@@ -3,7 +3,11 @@
   "date": "2026-06",
   "id": "expression-value-datatype-is-context-dependent",
   "kind": "lesson",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-12",
+    "reason": "Since CSD-02 no JACAL container forbids a typed Value under a parent that declares a DataType; the DataType-agreement rules fire, and jacal-never-errors-datatype-constraints was retired for the same reason."
+  }
 }
 ---
 ## expression-value-datatype-is-context-dependent (June 2026)

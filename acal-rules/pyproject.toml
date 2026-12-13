@@ -1,0 +1,25 @@
+[project]
+name = "acal-rules"
+version = "0.1.0"
+description = "The ACAL model rules shared by every validator: constraint catalog, short identifiers, supplementary checks"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "ruamel.yaml>=0.18",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/acal_rules"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

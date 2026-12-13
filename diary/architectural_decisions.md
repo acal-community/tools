@@ -4,6 +4,23 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## constraint-coverage-is-always-reported (December 12, 2026)
+
+`evaluate()` returns `(issues, total, evaluated, skipped)`, and `ValidationResult` carries the
+three counters. Both human and JSON output always include a constraint coverage line when
+constraints ran. A validator validates one document per invocation; validating many is left
+to the caller (a shell loop, `xargs`).
+
+**Why:** Some constraints cannot always be evaluated from the document alone. The two
+argument data-type agreement rules, for example, compare a reference's arguments with the
+referenced definition's parameters. They resolve a definition held in the same document, but a
+reference to one in another file cannot be checked unless `--include` supplies it. Without an
+explicit coverage line, users get no signal that their document received only partial
+semantic validation, which is unacceptable for tools meant to be the gold standard. Keeping
+each invocation to one document means each produces a complete, accurate verdict. The tool's
+job is to report truthfully; orchestration is the caller's
+(→ validators-check-schema-then-catalog-with-three-exit-codes).
+
 ## xacml-4-writer-is-table-driven-and-lossless (December 12, 2026)
 
 `acal-core` writes XACML 4.0 (`acal-convert --to xacml`, always 4.0) from the document model.
@@ -165,8 +182,9 @@ depend on the serialization belongs in a shared package that every validator use
 - the supplementary model checks.
 
 That layer is written once over the parsed document, in the way `acal-core` already holds the
-readers and writers. Until that package exists, the layer is duplicated in `yacal-validator`
-and `jacal-validator`. `xacml-validator` gets it from the shared package, not as a third copy.
+readers and writers. It lives in `acal-rules`. Each validator binds it to its own rule-id
+prefix (`yacal:`, `jacal:`) and serialization name, and `xacml-validator` uses the same
+package, not a third copy (GitHub issue #29).
 
 **Alternatives weighed.**
 
@@ -201,9 +219,8 @@ had to be made twice, and a third copy for XML would have made it three times.
 
 Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
 and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
-serialization's validator, and belongs in the code they share
-(→ one-validator-per-serialization-sharing-model-code). Until that shared package exists, the
-rules are duplicated in `yacal-validator` and `jacal-validator`.
+serialization's validator. It is written once, in the shared `acal-rules` package
+(→ one-validator-per-serialization-sharing-model-code).
 
 **The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
 as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
@@ -963,12 +980,6 @@ The ALFA reader operates in two passes: a pre-pass (`_collect_symbols(tree)`) th
 
 **WHY**: ALFA allows shorthand attribute paths (`user.role`) where `user` is bound to a category via an `attribute { category = subjectCat }` declaration elsewhere in the file. A single-pass Lark Transformer visits nodes bottom-up and cannot resolve a shorthand path without first knowing all declarations. Policy-scoped variables are the one exception — they are tracked in `self._current_vars` inside the Transformer (reset per policy block) rather than in the symbol table, because they are short-lived and not referenced across blocks.
 
-## constraint-coverage-always-surfaced (June 2026)
-
-`evaluate()` returns `(issues, total, evaluated, skipped)`. `ValidationResult` carries the three counters. Both human and JSON output always include a constraint coverage line when constraints ran.
-
-**Why:** The catalog has 36 rules. Two (`sharedvariablereference-argument-datatype-agreement` and `policyreference-argument-datatype-agreement`) require cross-document reference lookup and are permanently skipped in single-file mode. Without explicit surfacing, users get no signal that their document received partial semantic validation — which is unacceptable for a tool positioned as the gold standard. Multi-file batch validation is intentionally left to external tooling (shell loops, `xargs`) so the tool stays single-file and each invocation produces a complete, accurate verdict. The tool's job is to report truthfully; orchestration is the caller's job.
-
 ## content-sniff-first-detection (June 2026)
 
 Format detection sniffs the file content first and uses the file extension only as a fallback when the content produces no clear signal.
@@ -1036,6 +1047,7 @@ Superseded or retired: history and what did not work, never current rules.
 - source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) — superseded by [source-language-symbols-ride-document-metadata-in-the-tool-namespace](records/decisions/source-language-symbols-ride-document-metadata-in-the-tool-namespace.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - xacml-writer-is-not-blocked — superseded by [xacml-4-writer-is-serialization-not-export](records/decisions/xacml-4-writer-is-serialization-not-export.md)
+- constraint-coverage-always-surfaced — superseded by [constraint-coverage-is-always-reported](records/decisions/constraint-coverage-is-always-reported.md)
 - diary-initialized — retired 2026-12-06: A scaffolding placeholder, not a decision; the diary has long since been populated.
 - jacal-never-errors-datatype-constraints — retired 2026-12-06: CSD-02's JACAL schema admits a typed value in these positions, so the DataType-agreement rules fire; each now has an error fixture.
 - per-language-tools-no-xml — superseded by [one-validator-per-serialization-sharing-model-code](records/decisions/one-validator-per-serialization-sharing-model-code.md)

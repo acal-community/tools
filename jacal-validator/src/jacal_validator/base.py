@@ -1,22 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 
-
-class Severity(str, Enum):
-    ERROR = "error"
-    WARNING = "warning"
-
-
-@dataclass
-class ValidationIssue:
-    severity: Severity
-    message: str
-    path: str | None = None
-    rule_id: str | None = None
-    hint: str | None = None
-    spec_ref: str | None = None
+from acal_rules.issues import Severity, ValidationIssue  # noqa: F401  (shared by every validator)
 
 
 @dataclass

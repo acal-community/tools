@@ -4,6 +4,26 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## catalog-gaps-are-filled-by-counted-supplementary-checks (December 12, 2026)
+
+**Rule:** When the upstream constraint catalog is wrong or incomplete, implement a
+supplementary check in the validators' model layer, and count it in `constraints_total` and
+`constraints_evaluated`. Never document a silent false negative as a "known gap." Where a
+supplementary check overlaps a catalog rule, the catalog's own finding is the one kept
+(→ supplementary-checks-yield-to-overlapping-catalog-findings).
+
+**Why:** The validators are meant to be the gold-standard reference implementation. The
+catalog has repeatedly fallen short:
+
+- There is no rule for duplicate Rule ids within a Policy.
+- An earlier catalog path for ShortId-name uniqueness matched no real document form. It was
+  checked locally until upstream fixed the path.
+- The catalog's data-type agreement rules compare only explicit DataTypes, so a bare string
+  `"42"` under an integer attribute passed (→ bare-values-must-denote-their-datatype).
+
+Each gap became a counted check, so coverage reporting stays accurate
+(→ constraint-coverage-is-always-reported).
+
 ## a-rule-level-target-is-folded-only-from-spokes (December 10, 2026)
 
 **Rule**: In ACAL 1.0, `RuleType` has no `Target` property; only `PolicyType` does. How a
@@ -561,12 +581,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why**: When building an `XPathEntityAttributeSelector` fixture, omitting `Expression` produces a top-level `jsonschema:anyOf` failure with no direct pointer to the missing field. The distinction from `AttributeSelector` is easy to overlook since both descend from `BaseAttributeSelectorType` and look structurally similar at the property level.
 
-## expression-value-datatype-is-context-dependent (June 2026)
-
-**Rule**: In JACAL, whether `Expression.Value.DataType` is allowed depends on WHERE in the schema the expression appears, not on the ExpressionTypeTree definition itself. Always test the specific container type before assuming TypedValueType works.
-
-**Why**: `ExpressionTypeTree` includes `TypedValueType` as a valid option at the schema level. But many container types add `dependentSchemas` that forbid `DataType` in the Value when the parent already declares DataType. Affected containers: `ParameterType.Expression`, `AttributeType.Value[]`, `SharedVariableReferenceType.Argument.Value`, `PolicyReferenceType.Argument.Value`. Writing fixtures with `{Value: {DataType: "...", Value: ...}}` in these containers produces top-level `jsonschema:anyOf` errors that give no direct hint about which nested `dependentSchemas.DataType: {not: true}` triggered.
-
 ## lark-rule-alias-passthrough-trap (June 2026)
 
 **Rule**: In a Lark rule with alternation aliases (`rule: A -> alias_a | B`), the alternative WITHOUT an alias (`| B`) still invokes the method named after the RULE, not after B. Check for the distinguishing token in the items list rather than assuming the method is only called for the primary alternative.
@@ -615,12 +629,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why**: `TypedValueType` in the JACAL schema uses `{"type": ["number", "string"]}` for primitive Value. Boolean values always have a fixed DataType (`{boolean}`) so they don't need one specified; the schema comment says "Boolean values not included here because they have a fixed DataType: ACAL Boolean." Writing `{DataType: "{boolean}", Value: true}` causes `jsonschema:anyOf` failures that look like top-level document errors, making it very hard to diagnose without inspecting sub-errors.
 
-## yacal-catalog-gaps-must-be-patched-locally (June 2026)
-
-**Rule:** When the upstream constraint catalog is wrong or incomplete, implement supplementary checks in `constraints.py` and increment `constraints_total`/`constraints_evaluated`. Never document a silent false negative as a "known gap."
-
-**Why:** yacal-validator is positioned as the gold-standard reference implementation. Two catalog defects were found: (1) no rule for duplicate Rule IDs within a Policy CombinerInput, (2) `shortidset-shortid-name-unique` has path `$.ShortIdSet[].ShortId` matching no real document form. Both were implemented locally. Coverage reporting must stay accurate — supplementary checks must increment counters. (→ constraint-coverage-always-surfaced)
-
 ## yacal-constraint-catalog-AppliesTo-nesting (June 2026)
 
 **Rule:** In `acal-core-yaml-v1.0-constraints.yaml`, path fields for non-graph constraint kinds (`uniqueByProperty`, `uniqueByConcreteSubtype`, `nonEmptyWhenPresent`, `conditionalPresence`, `referenceMustResolve`, `uniqueByDerivedSet`, `noNestedExpressionKind`) live under `rule["AppliesTo"]`, not at `rule` top level.
@@ -638,12 +646,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 **Rule:** In `_graph_no_repeat`, seed `visited` as an empty set `set()`, NOT `set(refs)` where `refs` is the current node's direct outbound edges.
 
 **Why:** Pre-populating `visited` with the node's own refs caused the traversal to immediately flag any first-hop neighbor that appeared in the starting node's ref list as a "revisit" — producing false-positive cycle detection on valid documents (specifically ex09-bundle-shared-variable). The correct invariant is: mark a node visited only when the DFS actually visits it, not when it's queued.
-
-## yacal-policy-reference-catalog-paths-do-not-cover-bundle-nested (June 2026)
-
-**Rule:** The catalog paths `$.Policy.CombinerInput[].PolicyReference` and `$.Bundle.PolicyReference` do NOT cover `PolicyReference` inside `$.Bundle.Policy[i].CombinerInput[j].PolicyReference`. Test fixtures exercising `policyreference-argument-datatype-agreement` must use a standalone PolicyDocument (root key `Policy`), not a Bundle.
-
-**Why:** The eval_path evaluator matches exact absolute paths. A PolicyReference nested two levels deep inside a Bundle's Policy's CombinerInput is at `$.Bundle.Policy[0].CombinerInput[0].PolicyReference`, which matches neither catalog location. Discovered when Phase 2 test fixtures produced 0 skips instead of 1 because the checker never visited the PolicyReference.
 
 
 # Index of the other entries in force
@@ -667,8 +669,11 @@ Superseded or retired: history and what did not work, never current rules.
 - a-content-blind-cache-makes-a-test-suite-lie — superseded by [a-local-spec-checkout-is-read-in-place-not-cached](records/lessons/a-local-spec-checkout-is-read-in-place-not-cached.md)
 - acal-spec-has-no-rule-level-target — superseded by [a-rule-level-target-is-folded-only-from-spokes](records/lessons/a-rule-level-target-is-folded-only-from-spokes.md)
 - simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)
+- expression-value-datatype-is-context-dependent — retired 2026-12-12: Since CSD-02 no JACAL container forbids a typed Value under a parent that declares a DataType; the DataType-agreement rules fire, and jacal-never-errors-datatype-constraints was retired for the same reason.
 - saxon-he-schema-not-licensed — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
 - supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.
 - xml-parsing-vs-xml-schema-validation — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
+- yacal-catalog-gaps-must-be-patched-locally — superseded by [catalog-gaps-are-filled-by-counted-supplementary-checks](records/lessons/catalog-gaps-are-filled-by-counted-supplementary-checks.md)
+- yacal-policy-reference-catalog-paths-do-not-cover-bundle-nested — retired 2026-12-12: The catalog now locates PolicyReference with $..PolicyReference, which matches at any depth, including inside a Bundle's policies.
 - yacal-profile-and-statusdetail-hooks-need-local-normalization — superseded by [validators-use-the-published-schemas-as-published](records/decisions/validators-use-the-published-schemas-as-published.md)
 - yacal-spec-schema-has-three-yaml-bugs — retired 2026-12-06: The three YAML authoring bugs are fixed in the CSD-02 schema, and the patch that worked around them is removed.

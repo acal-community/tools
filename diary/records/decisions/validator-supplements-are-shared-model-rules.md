@@ -14,9 +14,8 @@
 
 Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
 and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
-serialization's validator, and belongs in the code they share
-(→ one-validator-per-serialization-sharing-model-code). Until that shared package exists, the
-rules are duplicated in `yacal-validator` and `jacal-validator`.
+serialization's validator. It is written once, in the shared `acal-rules` package
+(→ one-validator-per-serialization-sharing-model-code).
 
 **The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
 as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`

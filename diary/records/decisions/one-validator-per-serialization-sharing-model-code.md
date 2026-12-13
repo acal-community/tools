@@ -34,8 +34,9 @@ depend on the serialization belongs in a shared package that every validator use
 - the supplementary model checks.
 
 That layer is written once over the parsed document, in the way `acal-core` already holds the
-readers and writers. Until that package exists, the layer is duplicated in `yacal-validator`
-and `jacal-validator`. `xacml-validator` gets it from the shared package, not as a third copy.
+readers and writers. It lives in `acal-rules`. Each validator binds it to its own rule-id
+prefix (`yacal:`, `jacal:`) and serialization name, and `xacml-validator` uses the same
+package, not a third copy (GitHub issue #29).
 
 **Alternatives weighed.**
 

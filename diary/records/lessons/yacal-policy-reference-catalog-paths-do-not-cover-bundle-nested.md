@@ -3,7 +3,11 @@
   "date": "2026-06",
   "id": "yacal-policy-reference-catalog-paths-do-not-cover-bundle-nested",
   "kind": "lesson",
-  "level": "principle"
+  "level": "principle",
+  "retired": {
+    "date": "2026-12-12",
+    "reason": "The catalog now locates PolicyReference with $..PolicyReference, which matches at any depth, including inside a Bundle's policies."
+  }
 }
 ---
 ## yacal-policy-reference-catalog-paths-do-not-cover-bundle-nested (June 2026)

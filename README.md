@@ -16,6 +16,7 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 | [`acal-core`](acal-core/) | The shared library: readers (XACML, YACAL, JACAL, ALFA, Cedar), writers (YACAL, JACAL), the language registry, and the per-dialect capability matrices. |
 | [`acal-convert`](acal-converter/) | CLI: convert any readable source language to YACAL, JACAL or XACML 4.0. |
 | [`acal-explain`](acal-explain/) | CLI: explain what a policy does in plain English, and report what its source language could not express faithfully in ACAL. |
+| [`acal-rules`](acal-rules/) | The ACAL model rules every validator shares: the constraint-catalog engine, short-identifier resolution and the supplementary checks. No command line of its own. |
 | [`yacal-validator`](yacal-validator/) | Gold-standard validator for YACAL (YAML) policies. |
 | [`jacal-validator`](jacal-validator/) | Validator for JACAL (JSON) policies. |
 | [`xacml-validator`](xacml-validator/) | Validator for XACML 4.0 (XML) policies: the published XSD 1.1 schemas, assertions included. The constraint catalog is not evaluated for XML yet. |

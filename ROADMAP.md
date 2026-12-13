@@ -7,6 +7,7 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 
 | Tool | Status |
 |---|---|
+| `acal-rules` | The ACAL model rules shared by every validator (constraint catalog, short identifiers, supplementary checks). |
 | `yacal-validator` | YACAL v1.0 (YAML) validator. Gold-standard: no known coverage gaps. |
 | `jacal-validator` | JACAL v1.0 (JSON) validator. |
 | `xacml-validator` | XACML 4.0 (XML) validator: XSD 1.1 schemas and assertions, in pure Python (vendored xmlschema and elementpath, with one fix to elementpath). The catalog layer is not run yet, so a schema-valid document is reported INCOMPLETE, never PASS. |
