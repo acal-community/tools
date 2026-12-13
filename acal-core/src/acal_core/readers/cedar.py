@@ -26,6 +26,7 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+from . import _bags
 from ._local_ids import to_local_id
 
 # ACAL identifier shorthands. YACAL/JACAL accept the {name} brace form for reserved URNs.
@@ -335,7 +336,7 @@ class _Converter:
         terms.extend(self._scope_terms("resource", pol.get("resource") or {"op": "All"}))
 
         for cond in pol.get("conditions") or []:
-            expr = self._expr(cond["body"])
+            expr = _bags.reduce(self._expr(cond["body"]), "boolean")
             if cond["kind"] == "unless":
                 expr = _apply("not", [expr])
             terms.append(expr)
@@ -359,12 +360,11 @@ class _Converter:
             operand = None
         if op == "==":
             lhs = operand or {"Value": _entity_uid_string(scope["entity"])}
-            return [_apply("string-equal", [lhs, self._designator(category, _ENTITY_UID)])]
+            return [_lift_equal("string", lhs, self._designator(category, _ENTITY_UID))]
         if op == "is":
-            return [_apply("string-equal", [
-                {"Value": scope["entity_type"]},
-                self._designator(category, _ENTITY_TYPE),
-            ])]
+            return [_lift_equal(
+                "string", {"Value": scope["entity_type"]}, self._designator(category, _ENTITY_TYPE),
+            )]
         if op == "in":
             ancestors = self._designator(category, _ENTITY_ANCESTORS)
             if operand is not None:
@@ -381,8 +381,16 @@ class _Converter:
         )
 
     def _is_in_any(self, targets: list[dict], ancestors: dict) -> dict:
-        """target ∈ ancestors, OR'd across every candidate target."""
-        checks = [_apply("string-is-in", [t, ancestors]) for t in targets]
+        """target ∈ ancestors, OR'd across every candidate target.
+
+        A target that is itself an attribute (`principal in resource.owner.team`) yields a
+        bag, so the check is bag against bag: at-least-one-member-of.
+        """
+        checks = [
+            _apply("string-at-least-one-member-of" if _bags.is_bag_valued(t) else "string-is-in",
+                   [t, ancestors])
+            for t in targets
+        ]
         return checks[0] if len(checks) == 1 else _apply("or", checks)
 
     # -- expression tree --------------------------------------------------------------------
@@ -426,7 +434,8 @@ class _Converter:
         if key in self._BINARY_FN:
             return self._binary(key, val)
         if key == "!":
-            return _apply("not", [self._expr(val["arg"] if "arg" in val else val)])
+            operand = self._expr(val["arg"] if "arg" in val else val)
+            return _apply("not", [_bags.reduce(operand, "boolean")])
         if key == "!=":
             return _apply("not", [self._binary("==", val)])
         if key == "has":
@@ -440,8 +449,12 @@ class _Converter:
             # sets (left, right) share a member. Element type is inferred from whichever
             # operand the EST makes knowable.
             prefix = _type_prefix(val["right"], val["left"])
-            op = "is-in" if key == "contains" else "at-least-one-member-of"
-            return _apply(f"{prefix}-{op}", [self._expr(val["right"]), self._expr(val["left"])])
+            if key == "contains":
+                # The needle is a single value; an attribute needle is reduced to its value.
+                needle = _bags.reduce(self._expr(val["right"]), prefix)
+                return _apply(f"{prefix}-is-in", [needle, self._expr(val["left"])])
+            return _apply(f"{prefix}-at-least-one-member-of",
+                          [self._expr(val["right"]), self._expr(val["left"])])
         if key == "containsAll":
             prefix = _type_prefix(val["right"], val["left"])
             return _apply(f"{prefix}-subset", [self._expr(val["right"]), self._expr(val["left"])])
@@ -462,7 +475,10 @@ class _Converter:
             if fidelity == "approximate":
                 self._note_approximate(type_name)
             operands = val if isinstance(val, list) else [val.get("left"), val.get("right")]
-            return _apply(acal_fn, [self._expr(o) for o in operands])
+            # A method call names a function that takes single values: an attribute argument
+            # is reduced to its value, not lifted (→ bag-to-single-value-bridging-is-the-readers-job).
+            operand_type = _bags.type_of_function(f"{_FN}:{acal_fn}")
+            return _apply(acal_fn, [_bags.reduce(self._expr(o), operand_type) for o in operands])
 
         # Everything else — records, and any extension function with no datamap entry — is a
         # hard error naming the fix, never a silent drop.
@@ -473,12 +489,23 @@ class _Converter:
         )
 
     def _binary(self, op: str, val: dict) -> dict:
+        """A binary operator, with attribute (bag) operands bridged.
+
+        `==` and the orderings are infix sugar whose bag behaviour is existential, so they are
+        lifted: `<type>-is-in` for equality against one bag, `any-of-any` otherwise. The
+        arithmetic and logical operators return no Boolean comparison to lift, so a bag operand
+        is reduced to its single value.
+        """
         left = self._expr(val["left"])
         right = self._expr(val["right"])
-        fn = self._BINARY_FN[op]
         if op == "==":
-            fn = _equality_fn(val.get("left"), val.get("right"))
-        return _apply(fn, [left, right])
+            datatype = _type_prefix(val.get("right"), val.get("left"))
+            return _lift_equal(datatype, left, right)
+        fn = self._BINARY_FN[op]
+        if op in ("<", "<=", ">", ">="):
+            return _bags.lift(f"{_FN}:{fn}", "integer", left, right, equality=False)
+        operand_type = "boolean" if op in ("&&", "||") else "integer"
+        return _apply(fn, [_bags.reduce(left, operand_type), _bags.reduce(right, operand_type)])
 
     def _resolve_chain(self, node: dict) -> tuple[str, str | None]:
         """Walk a `.attr` / `["key"]` access chain (identical EST shape) down to its base
@@ -573,10 +600,8 @@ class _Converter:
                 "variables themselves, not for an entity reached via attribute access."
             )
         category = _VAR_CATEGORY[left["Var"]]
-        is_check = _apply("string-equal", [
-            {"Value": val["entity_type"]},
-            self._designator(category, _ENTITY_TYPE),
-        ])
+        is_check = _lift_equal("string", {"Value": val["entity_type"]},
+                               self._designator(category, _ENTITY_TYPE))
         if "in" not in val:
             return is_check
         ancestors = self._designator(category, _ENTITY_ANCESTORS)
@@ -603,15 +628,14 @@ class _Converter:
     def _like(self, val: dict) -> dict:
         pattern = val.get("pattern")
         regex = _glob_to_regex(pattern)
-        return _apply("string-regexp-match", [
-            {"Value": regex},
-            self._expr(val["left"]),
-        ])
+        # `like` on an attribute holds if any of its values matches.
+        return _bags.lift(f"{_FN}:string-regexp-match", "string",
+                          {"Value": regex}, self._expr(val["left"]), equality=False)
 
     def _if_then_else(self, val: dict) -> dict:
-        cond = self._expr(val["if"])
-        then = self._expr(val["then"])
-        els = self._expr(val["else"])
+        cond = _bags.reduce(self._expr(val["if"]), "boolean")
+        then = _bags.reduce(self._expr(val["then"]), "boolean")
+        els = _bags.reduce(self._expr(val["else"]), "boolean")
         # Only sound when both branches are boolean: (c && t) || (!c && e).
         if not (_is_boolean(then) and _is_boolean(els)):
             raise CedarUnsupportedFeatureError(
@@ -630,6 +654,11 @@ class _Converter:
 
 def _apply(fn_suffix: str, arguments: list[dict]) -> dict:
     return {"Apply": {"FunctionId": f"{_FN}:{fn_suffix}", "Argument": arguments}}
+
+
+def _lift_equal(datatype: str, left: dict, right: dict) -> dict:
+    """`<type>-equal`, lifted over attribute (bag) operands."""
+    return _bags.lift(f"{_FN}:{datatype}-equal", datatype, left, right, equality=True)
 
 
 def _load_datamap() -> dict:
@@ -706,16 +735,6 @@ def _type_prefix(*nodes: Any) -> str:
         if t is not None:
             return t
     return "string"
-
-
-def _equality_fn(left_node: Any, right_node: Any) -> str:
-    """Infer the ACAL equality function from a literal on either side of ==.
-
-    Checking both sides (not just the right) means `context.count == 5` and `5 == context.count`
-    both resolve to integer-equal. Attribute == attribute, with no literal, is unknowable from
-    the EST and falls back to string-equal.
-    """
-    return f"{_type_prefix(right_node, left_node)}-equal"
 
 
 def _is_boolean(expr: dict) -> bool:

@@ -155,3 +155,12 @@ def test_json_with_a_leading_comment_goes_to_the_json_validator(local_spec):
     result = CliRunner().invoke(acal_validate, [str(policy)])
     assert result.exit_code == 1
     assert "JACAL" in result.stdout and "comments" in result.stdout
+
+
+def test_a_cedar_file_with_a_long_comment_is_still_refused_as_cedar(local_spec):
+    policy = local_spec / "commented.cedar"
+    policy.write_text("// " + "x" * 300 + "\npermit (principal, action, resource);\n",
+                      encoding="utf-8")
+    result = CliRunner().invoke(acal_validate, [str(policy)])
+    assert result.exit_code == 2
+    assert "Cedar" in result.stderr and "acal-convert" in result.stderr

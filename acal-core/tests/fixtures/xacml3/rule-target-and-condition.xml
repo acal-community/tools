@@ -20,9 +20,11 @@
     <Condition>
       <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-equal">
         <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">true</AttributeValue>
-        <AttributeDesignator Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
-                             AttributeId="urn:example:attribute:on-call"
-                             DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="true"/>
+        <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-one-and-only">
+          <AttributeDesignator Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
+                               AttributeId="urn:example:attribute:on-call"
+                               DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="true"/>
+        </Apply>
       </Apply>
     </Condition>
   </Rule>

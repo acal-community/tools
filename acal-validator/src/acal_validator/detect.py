@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from acal_core.languages import EXT_TO_FORMAT
 from acal_core.readers import detect_format_from_bytes
 
 SERIALIZATIONS = ("yacal", "jacal", "xacml")
@@ -43,6 +44,12 @@ def detect(path: Path) -> str:
     # the JSON validator reports the comments. acal-core's detection reads it as YAML.
     if found == "yacal" and _skip_c_comments(head.lstrip(_BOM).lstrip()).startswith((b"{", b"[")):
         found = "jacal"
+    # YAML is only the sniffer's fallback: a .cedar or .alfa file whose leading comment runs
+    # past the sniffed bytes is still that language.
+    if found == "yacal":
+        by_extension = EXT_TO_FORMAT.get(path.suffix.lower())
+        if by_extension in _FOREIGN:
+            found = by_extension
     if found is None:
         raise DetectionError(f"'{path.name}' is empty.")
     if found in _FOREIGN:

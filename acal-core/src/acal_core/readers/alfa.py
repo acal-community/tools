@@ -31,6 +31,8 @@ from typing import Any
 from lark import Lark, Token, Transformer, Tree, UnexpectedInput, v_args
 from lark.exceptions import VisitError
 
+from . import _bags
+
 # ---------------------------------------------------------------------------
 # Exception types
 # ---------------------------------------------------------------------------
@@ -398,8 +400,6 @@ _NAMED_FUNCTION_MAP: dict[str, str] = {
     "xpathNodeMatch":                "urn:oasis:names:tc:acal:1.0:function:xpath-node-match",
 }
 
-# Map from ALFA type name to the ACAL is-in function for bag membership tests.
-# Used in cmp_expr when is_bag=True and operator is == or !=.
 _ACAL_DATATYPE = "urn:oasis:names:tc:acal:1.0:data-type:"
 _ACAL_STRING_DATATYPE = _ACAL_DATATYPE + "string"
 
@@ -433,27 +433,10 @@ def _apply_return_type(fn_id: str) -> str | None:
     return None
 
 
-# Functions whose result is a bag rather than a single value. `<type>-bag-size` is
-# deliberately not matched by the `-bag` suffix — it returns an integer.
-_BAG_RETURNING_SUFFIXES = ("-bag", "-bag-intersection", "-bag-union")
-
 
 def _is_bag_valued(node: Any) -> bool:
-    """Whether an operand yields a bag rather than a single value.
-
-    An attribute designator always yields a bag — that is the model, not a property of how
-    the attribute was declared — so a comparison against one has to be bridged even when
-    the source treats the attribute as single-valued.
-    """
-    if not isinstance(node, dict):
-        return False
-    if "AttributeDesignator" in node or "AttributeSelector" in node:
-        return True
-    if "Apply" in node:
-        tail = node["Apply"].get("FunctionId", "").rsplit(":", 1)[-1]
-        return tail == "map" or tail.endswith(_BAG_RETURNING_SUFFIXES)
-    return False
-
+    """Whether an operand yields a bag (shared with the other readers, in _bags)."""
+    return _bags.is_bag_valued(node)
 
 def _operand_datatype(node: Any) -> tuple[str | None, bool]:
     """(datatype, is_declared) for a comparison operand.
@@ -482,23 +465,6 @@ def _operand_datatype(node: Any) -> tuple[str | None, bool]:
             return "string", False
     return None, False
 
-
-_TYPE_IS_IN_MAP: dict[str, str] = {
-    "string":              "urn:oasis:names:tc:acal:1.0:function:string-is-in",
-    "integer":             "urn:oasis:names:tc:acal:1.0:function:integer-is-in",
-    "boolean":             "urn:oasis:names:tc:acal:1.0:function:boolean-is-in",
-    "double":              "urn:oasis:names:tc:acal:1.0:function:double-is-in",
-    "date":                "urn:oasis:names:tc:acal:1.0:function:date-is-in",
-    "time":                "urn:oasis:names:tc:acal:1.0:function:time-is-in",
-    "dateTime":            "urn:oasis:names:tc:acal:1.0:function:dateTime-is-in",
-    "anyURI":              "urn:oasis:names:tc:acal:1.0:function:anyURI-is-in",
-    "hexBinary":           "urn:oasis:names:tc:acal:1.0:function:hexBinary-is-in",
-    "base64Binary":        "urn:oasis:names:tc:acal:1.0:function:base64Binary-is-in",
-    "x500Name":            "urn:oasis:names:tc:acal:1.0:function:x500Name-is-in",
-    "rfc822Name":          "urn:oasis:names:tc:acal:1.0:function:rfc822Name-is-in",
-    "dayTimeDuration":     "urn:oasis:names:tc:acal:1.0:function:dayTimeDuration-is-in",
-    "yearMonthDuration":   "urn:oasis:names:tc:acal:1.0:function:yearMonthDuration-is-in",
-}
 
 # ---------------------------------------------------------------------------
 # Symbol table
@@ -1379,22 +1345,7 @@ class AlfaTransformer(Transformer):
           applies it across their cross product. Operand order is preserved, so an
           ordering comparison keeps its orientation.
         """
-        lhs_bag = _is_bag_valued(lhs)
-        rhs_bag = _is_bag_valued(rhs)
-
-        if not lhs_bag and not rhs_bag:
-            return {"Apply": {"FunctionId": fn_id, "Argument": [lhs, rhs]}}
-
-        if is_equality and lhs_bag != rhs_bag:
-            is_in = _TYPE_IS_IN_MAP.get(dtype)
-            if is_in:
-                single, bag = (rhs, lhs) if lhs_bag else (lhs, rhs)
-                return {"Apply": {"FunctionId": is_in, "Argument": [single, bag]}}
-
-        return {"Apply": {
-            "FunctionId": f"{_ACAL_FN}any-of-any",
-            "Argument": [{"Function": {"Id": fn_id}}, lhs, rhs],
-        }}
+        return _bags.lift(fn_id, dtype, lhs, rhs, equality=is_equality)
 
     def _comparison_datatype(self, op: str, lhs: Any, rhs: Any) -> str:
         """The datatype an infix comparison operates on.
@@ -1707,7 +1658,7 @@ def _normalize_datatypes(node: Any) -> None:
 
     Runs as a post-pass rather than at emission because the reader's own type logic keys
     off the ALFA short names — typed comparison selection (`_operand_datatype`) and bag
-    function selection (`_TYPE_IS_IN_MAP`) both look up `boolean`, `double` and friends.
+    function selection (`_bags.lift`, by type name) both look up `boolean`, `double` and friends.
     Normalizing at emission would force every one of those consumers to parse URNs back
     into short names.
 

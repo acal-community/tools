@@ -54,16 +54,27 @@ def detect_format_from_bytes(chunk: bytes) -> str | None:
 
 
 def detect_format(path: str) -> str | None:
-    """Detect format by inspecting file content, falling back to extension."""
+    """Detect format by inspecting file content, falling back to extension.
+
+    YACAL is the content sniffer's fallback, not a positive signal: anything that is not
+    XML, JSON, Cedar or ALFA in its first 256 bytes reads as YAML. So when the sniffer says
+    YACAL and the extension names another readable language, the extension wins. A Cedar
+    file whose leading comment runs past the sniffed bytes is still Cedar
+    (→ content-sniff-first-detection: the extension breaks the tie when the content gives
+    no clear signal).
+    """
+    by_extension = EXT_TO_FORMAT.get(Path(path).suffix.lower())
     try:
         with open(path, "rb") as fh:
             raw = fh.read(256)
         result = detect_format_from_bytes(raw)
         if result is not None:
+            if result == "yacal" and by_extension not in (None, "yacal"):
+                return by_extension
             return result
     except OSError:
         pass
-    return EXT_TO_FORMAT.get(Path(path).suffix.lower())
+    return by_extension
 
 
 def load(

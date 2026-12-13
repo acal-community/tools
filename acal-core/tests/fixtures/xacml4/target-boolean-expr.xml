@@ -8,22 +8,26 @@
         CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
   <Target>
     <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-equal">
-      <AttributeDesignator
-          Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"
-          AttributeId="urn:example:attribute:resource-type"
-          DataType="urn:oasis:names:tc:acal:1.0:data-type:string"
-          MustBePresent="true"/>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-one-and-only">
+        <AttributeDesignator
+            Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"
+            AttributeId="urn:example:attribute:resource-type"
+            DataType="urn:oasis:names:tc:acal:1.0:data-type:string"
+            MustBePresent="true"/>
+      </Apply>
       <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">medical-record</Value>
     </Apply>
   </Target>
   <Rule Id="permit-read" Effect="Permit">
     <Condition>
       <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-equal">
-        <AttributeDesignator
-            Category="urn:oasis:names:tc:acal:1.0:attribute-category:action"
-            AttributeId="urn:oasis:names:tc:acal:1.0:action:action-id"
-            DataType="urn:oasis:names:tc:acal:1.0:data-type:string"
-            MustBePresent="true"/>
+        <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-one-and-only">
+          <AttributeDesignator
+              Category="urn:oasis:names:tc:acal:1.0:attribute-category:action"
+              AttributeId="urn:oasis:names:tc:acal:1.0:action:action-id"
+              DataType="urn:oasis:names:tc:acal:1.0:data-type:string"
+              MustBePresent="true"/>
+        </Apply>
         <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">read</Value>
       </Apply>
     </Condition>

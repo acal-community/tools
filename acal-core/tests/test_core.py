@@ -517,7 +517,9 @@ def test_xacml2_target_subject_match_converted():
     result = load_xacml(str(XACML2 / "simple-policy.xml"))
     target = result["Policy"]["Target"]
     apply = target["Apply"]
-    assert apply["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-equal"
+    # A <Match> applies its function to each value of the designator's bag: written out, an
+    # equality match is <type>-is-in(value, bag).
+    assert apply["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-is-in"
     args = apply["Argument"]
     assert args[0] == {"Value": "doctor"}
     desig = args[1]["AttributeDesignator"]
@@ -534,7 +536,9 @@ def test_xacml2_condition_function_id_on_element():
     assert apply["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-equal"
     args = apply["Argument"]
     assert args[0] == {"Value": "read"}
-    desig = args[1]["AttributeDesignator"]
+    # The source Condition reduces the bag explicitly, as XACML 2.0 requires.
+    assert args[1]["Apply"]["FunctionId"].endswith(":string-one-and-only")
+    desig = args[1]["Apply"]["Argument"][0]["AttributeDesignator"]
     assert desig["Category"] == "urn:oasis:names:tc:acal:1.0:attribute-category:action"
     assert desig["AttributeId"] == "urn:oasis:names:tc:acal:1.0:action:action-id"
 
@@ -1548,7 +1552,7 @@ def test_xacml4_identifiers_are_not_remapped():
     )
     apply_ = policy["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
     assert apply_["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-equal"
-    designator = apply_["Argument"][0]["AttributeDesignator"]
+    designator = apply_["Argument"][0]["Apply"]["Argument"][0]["AttributeDesignator"]
     assert designator["Category"] == (
         "urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
     )
@@ -1663,7 +1667,8 @@ def test_xacml3_rule_target_is_not_dropped():
     rule = doc["Policy"]["CombinerInput"][0]["Rule"]
     assert "Target" not in rule, "RuleType has no Target property in the ACAL 1.0 spec"
     apply_ = rule["Condition"]["Apply"]
-    assert apply_["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-equal"
+    # The Rule's <Match>, folded into the Condition with its bag semantics written out.
+    assert apply_["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-is-in"
     assert {"Value": "doctor"} in apply_["Argument"]
 
 
@@ -2244,12 +2249,13 @@ def test_cedar_scope_in_list_is_ored_across_entities():
 
 
 def _collect_is_in_leaves(node: dict) -> list[dict]:
-    """Every `string-is-in` Apply anywhere under node, regardless of how `||` nests them
-    (left-associative parsing means N ORed terms are a chain, not one flat N-ary Apply)."""
+    """Every membership check (`string-is-in`, or `string-at-least-one-member-of` when the
+    target is itself an attribute and so a bag) anywhere under node, regardless of how `||`
+    nests them (left-associative parsing means N ORed terms are a chain, not one flat Apply)."""
     apply = node.get("Apply")
     if apply is None:
         return []
-    if apply["FunctionId"].endswith(":string-is-in"):
+    if apply["FunctionId"].endswith((":string-is-in", ":string-at-least-one-member-of")):
         return [apply]
     leaves: list[dict] = []
     for arg in apply["Argument"]:
@@ -2301,14 +2307,14 @@ def test_cedar_expr_is_bare_and_combined_with_in():
     inner_rules = main["CombinerInput"][0]["Policy"]["CombinerInput"]
     bare_condition = inner_rules[0]["Rule"]["Condition"]
     is_check = bare_condition["Apply"]["Argument"][0]
-    assert is_check["Apply"]["FunctionId"].endswith(":string-equal")
+    assert is_check["Apply"]["FunctionId"].endswith(":string-is-in")
     assert is_check["Apply"]["Argument"][0]["Value"] == "List"
     assert is_check["Apply"]["Argument"][1]["AttributeDesignator"]["AttributeId"] == "urn:cedar:1.0:entity-type"
 
     combined_condition = inner_rules[1]["Rule"]["Condition"]
     assert combined_condition["Apply"]["FunctionId"].endswith(":and")
     type_check, in_check = combined_condition["Apply"]["Argument"]
-    assert type_check["Apply"]["FunctionId"].endswith(":string-equal")
+    assert type_check["Apply"]["FunctionId"].endswith(":string-is-in")
     assert in_check["Apply"]["FunctionId"].endswith(":string-is-in")
     assert in_check["Apply"]["Argument"][0]["Value"] == 'Application::"Demo"'
 
@@ -2490,7 +2496,8 @@ def test_cedar_integer_operators_are_typed_not_string():
     defaulting every membership/equality/bag to string."""
     doc = load_cedar(str(CEDAR / "typed-operators.cedar"))
     s = json.dumps(doc)
-    for fn in ("integer-equal", "integer-is-in", "integer-subset", "integer-bag"):
+    # `==` against an attribute is bridged to integer-is-in (the attribute is a bag).
+    for fn in ("integer-is-in", "integer-subset", "integer-bag"):
         assert f"function:{fn}" in s, f"expected {fn}"
     assert "function:string-equal" not in s
     assert "function:string-is-in" not in s
@@ -2498,12 +2505,12 @@ def test_cedar_integer_operators_are_typed_not_string():
 
 @cedar_required
 def test_cedar_equality_infers_type_from_either_side():
-    from acal_core.readers.cedar import _equality_fn
+    from acal_core.readers.cedar import _type_prefix
     lit = {"Value": 5}
     attr = {".": {"left": {"Var": "principal"}, "attr": "age"}}
-    assert _equality_fn(attr, lit) == "integer-equal"   # literal on the right
-    assert _equality_fn(lit, attr) == "integer-equal"   # literal on the left
-    assert _equality_fn(attr, attr) == "string-equal"   # neither knowable → documented default
+    assert _type_prefix(lit, attr) == "integer"   # literal on the right of ==
+    assert _type_prefix(attr, lit) == "integer"   # literal on the left
+    assert _type_prefix(attr, attr) == "string"   # neither knowable → documented default
 
 
 @cedar_required
@@ -2804,3 +2811,32 @@ def test_xacml3_response_is_refused_clearly(tmp_path):
     )
     with pytest.raises(XACMLUnsupportedFeatureError, match="Response"):
         load_xacml(str(path))
+
+
+# ---------------------------------------------------------------------------
+# No reader passes a bag to a single-value function (→ bag-to-single-value-bridging-is-the-
+# readers-job). Checked with the validators' own rule, from acal-rules.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "path,fmt",
+    [pytest.param(p, f, id=f"{f}/{p.name}") for p, f in _all_loadable_fixtures()],
+)
+def test_no_reader_passes_a_bag_to_a_single_value_function(path, fmt):
+    rules = pytest.importorskip("acal_rules.constraints")
+    doc = _load_fixture_or_skip(path, fmt)
+    if doc is None:
+        return
+    found: list = []
+    rules._check_no_bag_in_single_value_function(doc, found, {})
+    assert found == [], [f"{i.path}: {i.message}" for i in found]
+
+
+def test_a_long_leading_comment_does_not_make_cedar_yaml(tmp_path):
+    """YACAL is only the sniffer's fallback: past 256 bytes of comment it sees nothing, and
+    the .cedar extension decides."""
+    from acal_core.readers import detect_format
+
+    path = tmp_path / "commented.cedar"
+    path.write_text("// " + "x" * 300 + "\npermit (principal, action, resource);\n", encoding="utf-8")
+    assert detect_format(str(path)) == "cedar"

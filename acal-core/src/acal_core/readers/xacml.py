@@ -189,6 +189,25 @@ def _literal(text: str, data_type: str | None, *, inherited: bool) -> Any:
     return lexical if inherited else {"DataType": dt, "Value": lexical}
 
 
+def _match_expression(fn_id: str | None, value: dict, bag: dict) -> dict:
+    """A <Match> as an ACAL expression, with its bag semantics written out.
+
+    A <Match> applies its function to the AttributeValue and each value the designator or
+    selector yields, and matches if any of them does. The hub's Target is a plain Boolean
+    expression with no implicit bag rule, so the reader states it
+    (→ bag-to-single-value-bridging-is-the-readers-job): ``<type>-is-in(value, bag)`` for a
+    plain equality, otherwise the match function lifted over the bag, the AttributeValue
+    first, as <Match> passes it.
+    """
+    from . import _bags
+
+    if not fn_id:
+        return {"Apply": {"FunctionId": fn_id, "Argument": [value, bag]}}
+    datatype = _bags.type_of_function(fn_id)
+    equality = datatype is not None and fn_id == f"{_bags.ACAL_FN}{datatype}-equal"
+    return _bags.lift(fn_id, datatype, value, bag, equality=equality)
+
+
 def _set_if(d: dict, key: str, value: Any) -> None:
     if value is not None:
         d[key] = value
@@ -761,7 +780,7 @@ class _Converter:
             as_ = elem.find(self._t("AttributeSelector"))
             arg1 = self._selector(as_) if as_ is not None else {"Value": None}
 
-        return {"Apply": {"FunctionId": fn_id, "Argument": [arg0, arg1]}}
+        return _match_expression(fn_id, arg0, arg1)
 
     def _xacml2_attr_desig(self, elem: ET.Element, desig_name: str) -> dict:
         """Convert a XACML 2.0 specialized AttributeDesignator to generic form."""
@@ -818,7 +837,7 @@ class _Converter:
             if ad is not None
             else self._selector(as_)
         )
-        return {"Apply": {"FunctionId": fn_id, "Argument": [arg0, arg1]}}
+        return _match_expression(fn_id, arg0, arg1)
 
     # -----------------------------------------------------------------------
     # Expressions

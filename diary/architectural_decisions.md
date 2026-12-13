@@ -21,6 +21,50 @@ each invocation to one document means each produces a complete, accurate verdict
 job is to report truthfully; orchestration is the caller's
 (→ validators-check-schema-then-catalog-with-three-exit-codes).
 
+## readers-of-foreign-languages-bridge-bags (December 12, 2026)
+
+An attribute designator or selector yields a *bag*; the comparison, arithmetic and logical
+functions take *single* values. A reader of a foreign language (ALFA, Cedar, XACML 2.0 and
+3.0) that emits such a function over a designator bridges the two explicitly, through one
+shared module (`acal_core/readers/_bags.py`):
+
+| Case | Encoding |
+|---|---|
+| Neither operand a bag | the function, directly |
+| Equality, exactly one bag | `<type>-is-in(single, bag)` |
+| Two bags, or a non-equality Boolean function against a bag | `any-of-any(function, a, b)`, argument order kept |
+| A bag passed to a function that is not lifted | `<type>-one-and-only(bag)` |
+
+Lifting is for infix sugar whose bag behaviour is existential: ALFA's and Cedar's `==` and
+orderings, Cedar's `like`, and an XACML 2.0/3.0 `<Match>`. A Match applies its function to
+the AttributeValue and each value of the bag, so it becomes `<type>-is-in(value, bag)` for a
+plain equality and the lifted function otherwise. Reduction is for everything that names a
+function taking single values, or returns no Boolean to lift:
+
+- ALFA named calls and Cedar method calls;
+- arithmetic operators;
+- the logical operators applied to a bare Boolean attribute.
+
+A Cedar `in` whose target is itself an attribute compares bag with bag:
+`at-least-one-member-of`.
+
+The XACML 4.0 reader never bridges. XACML 4.0 is the hub, read faithfully. A bag passed to a
+single-value function there is the document's own error, which the validators report
+(`no-bag-in-single-value-function`). The same holds for a 2.0 or 3.0 Condition the source
+wrote without `one-and-only`: the reader converts what the source says. A sweep test checks
+that no reader's output for any fixture passes a bag to a single-value function.
+
+**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, yet it
+is structurally well-formed, so nothing noticed until output was read against an independent
+implementation. The bridge is mandatory, so it is the reader's job, not the document author's.
+Infix operators are lifted because their bag behaviour is existential. A written-out function
+names a signature that takes single values, so it is reduced; reduction also serves functions
+that return no Boolean, which `any-of-any` cannot lift. `<type>-is-in` is preferred for
+one-bag equality because it takes two arguments and no nested `Function`. The hub's flattened
+`Target` has no implicit bag rule, so what `<Match>` once handled must be written out. One
+module keeps every reader's bridging identical; the Cedar reader and XACML `<Match>` had never
+been brought in line with ALFA's (GitHub issue #28).
+
 ## xacml-4-writer-is-table-driven-and-lossless (December 12, 2026)
 
 `acal-core` writes XACML 4.0 (`acal-convert --to xacml`, always 4.0) from the document model.
@@ -560,40 +604,6 @@ When a Lark `Transformer` subclass needs top-down context (e.g. "which namespace
 
 **Why:** Lark's `Transformer` visits nodes strictly bottom-up — a node's callback only receives its already-transformed children, never a handle on its own position in the tree, so there's no way to thread "current namespace" downward as recursion proceeds. `Tree.meta` is the one thing that survives identically across two independent passes over the same parsed tree (`Lark.parse()` is only called once; both the symbol-collection pass and the transform pass walk that one tree object), even without `propagate_positions=True` — the `Meta` object itself is created once per node and stays the same object across repeated `.meta` access. This let the ALFA reader's `policy_decl`/`policyset_decl`/`rule_decl` recover their true enclosing namespace without switching the whole transformer to a top-down `Interpreter`, which would have required rewriting every method's signature.
 
-## bag-to-single-value-bridging-is-the-readers-job (July 2026)
-
-An attribute designator yields a *bag*; the comparison, arithmetic and logical functions take
-*single* values. A reader that emits a comparison over a designator must bridge the two explicitly.
-Three encodings, chosen by operand shape:
-
-| Case | Encoding |
-|---|---|
-| Neither operand a bag | apply the function directly |
-| Equality, exactly one bag | `<type>-is-in(single, bag)` |
-| Two bags, or an ordering against a bag | `any-of-any(function, left, right)` |
-| Bag passed to an explicitly *named* single-value function | `<type>-one-and-only(bag)` |
-
-**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, but it is
-structurally well-formed — the schema admits it and every catalog rule passes it, so nothing in the
-toolchain noticed until output was read against an independent implementation. The bridge is
-mandatory, so it is the reader's job rather than something to leave to the document author.
-
-The last row differs from the others deliberately. An infix `==` is source-language sugar whose bag
-behaviour is defined existentially, so it is *lifted*. A written-out function call names a signature
-that takes single values, so the faithful reading is that the author means the single value, and it
-is *reduced*. Reduction also works for functions that do not return a boolean, which `any-of-any`
-cannot lift at all — it requires a Boolean function.
-
-`<type>-is-in` is preferred over `any-of-any` for the one-bag equality case because it takes two
-arguments instead of three, needs no nested `Function` wrapper, and was already the idiom emitted
-for attributes declared as bags — this extends a tested path rather than adding a second one.
-
-Note that the hub's flattening makes the bridge more visible than it was in XACML, where `<Match>`
-carried the bag rule inside its own semantics. With `Target` reduced to a plain boolean expression,
-what an element once handled implicitly must now be written out.
-
-(→ `schema-valid-is-not-type-correct` in [`lessons_learned.md`](lessons_learned.md))
-
 ## capability-matrix-is-the-delta-list (July 2026) (→ ADR-0005)
 
 Each non-native source language gets a machine-readable capability matrix at
@@ -1053,6 +1063,7 @@ Superseded or retired: history and what did not work, never current rules.
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
 - Validators run schema then catalog; exit 2 means a constraint was not evaluated — superseded by [validators-check-schema-then-catalog-with-three-exit-codes](records/decisions/validators-check-schema-then-catalog-with-three-exit-codes.md)
 - Supplementary checks may enforce typing; validators resolve short identifiers strictly, per containing object — superseded by [validator-supplements-are-shared-model-rules](records/decisions/validator-supplements-are-shared-model-rules.md)
+- bag-to-single-value-bridging-is-the-readers-job — superseded by [readers-of-foreign-languages-bridge-bags](records/decisions/readers-of-foreign-languages-bridge-bags.md)
 - source-language-declarations-ride-document-metadata-not-shortidtype (July 2026) — superseded by [source-language-symbols-ride-document-metadata-in-the-tool-namespace](records/decisions/source-language-symbols-ride-document-metadata-in-the-tool-namespace.md)
 - validator-supplements-cover-typing-not-just-structure — superseded by [validator-supplements-enforce-typing-and-resolve-short-identifiers](records/decisions/validator-supplements-enforce-typing-and-resolve-short-identifiers.md)
 - xacml-writer-is-not-blocked — superseded by [xacml-4-writer-is-serialization-not-export](records/decisions/xacml-4-writer-is-serialization-not-export.md)
