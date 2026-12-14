@@ -6,7 +6,7 @@ import click
 
 from acal_core import metadata as acal_metadata
 from acal_core.languages import READ_FORMATS, WRITE_FORMATS
-from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, detect_format, load, load_with_report
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load, load_with_report
 from acal_core.writers import write
 
 
@@ -75,6 +75,16 @@ from acal_core.writers import write
     ),
 )
 @click.option(
+    "--policy-id-base",
+    default=DEFAULT_POLICY_ID_BASE,
+    show_default=True,
+    help=(
+        "Base URI for policy ids the source language names rather than identifies: an ALFA "
+        "policy 'root' in namespace 'demo' gets the PolicyId <base>demo.root, and every "
+        "reference to it the same. Not a loss: the reader made the id up."
+    ),
+)
+@click.option(
     "--full-uris",
     is_flag=True,
     default=False,
@@ -112,7 +122,7 @@ from acal_core.writers import write
     ),
 )
 def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, include_files, debug,
-         fail_closed, id_base, full_uris, provenance):
+         fail_closed, id_base, policy_id_base, full_uris, provenance):
     if no_strict:
         strict = False
     """Convert ACAL policy documents between formats.
@@ -162,6 +172,7 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
             data, report = load_with_report(
                 input_file, fmt, strict=strict, include=include_files,
                 debug=debug, fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
+                policy_id_base=policy_id_base,
             )
             acal_metadata.stamp_provenance(data, report, tool=_tool_identity())
             # load_with_report captures the fidelity warnings instead of letting them
@@ -173,6 +184,7 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
             data = load(
                 input_file, fmt, strict=strict, include=include_files, debug=debug,
                 fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
+                policy_id_base=policy_id_base,
             )
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc

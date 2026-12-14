@@ -48,6 +48,23 @@ decisions:
       full-uris:
         consequence: Self-contained ids; no generated set, and a single policy stays a Policy.
 
+  policy-id-base:
+    question: >
+      An ALFA policy has a dotted name (namespace plus name, such as demo.root), never a
+      URI, and ACAL types PolicyId and policy references as absolute URIs. Which base
+      qualifies them as <base><name>? Not a loss: the source had no policy id to keep.
+    triggers: every ALFA policy
+    default: "https://github.com/acal-community/tools/id/policy/"
+    flag: "--policy-id-base"
+    options:
+      default:
+        consequence: The project's own namespace.
+      your-own:
+        consequence: >
+          An absolute URI your organization owns. Convert every file that references another
+          with the same base, and pass each referenced file with --include, so the
+          references match.
+
 acal_features:
 
   PolicyId:
@@ -55,7 +72,8 @@ acal_features:
     disposition: d
     note: >
       ALFA has no PolicyId field. On import the id is synthesized by dot-joining the
-      namespace hierarchy with the element name. Exporting an arbitrary URN-style PolicyId
+      namespace hierarchy with the element name and qualifying the result with the
+      policy-id-base decision's base. Exporting an arbitrary URN-style PolicyId
       back to a `namespace { policy }` nesting is not generally possible.
 
   Version:

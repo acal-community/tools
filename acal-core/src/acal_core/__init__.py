@@ -31,6 +31,7 @@ def convert(
     strict: bool = False,
     id_base: str | None = None,
     full_uris: bool = False,
+    policy_id_base: str | None = None,
 ) -> str:
     """Convert a policy file and return the serialized output as a string.
 
@@ -42,6 +43,8 @@ def convert(
         id_base: Base URI for attribute ids a spoke cannot supply (Cedar, ALFA). None means
             the project default.
         full_uris: Write those ids out in full instead of as `{attr}<name>`.
+        policy_id_base: Base URI for policy ids a spoke names rather than identifies (ALFA).
+            None means the project default.
 
     Returns:
         Serialized policy document as a string.
@@ -53,5 +56,7 @@ def convert(
             f"Use from_fmt= to specify one of: {sorted(READ_FORMATS)}."
         )
     kwargs = {"id_base": id_base} if id_base else {}
+    if policy_id_base:
+        kwargs["policy_id_base"] = policy_id_base
     data = load(path, fmt, strict=strict, full_uris=full_uris, **kwargs)
     return write_to_string(data, to_fmt)

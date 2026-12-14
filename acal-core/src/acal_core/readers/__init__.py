@@ -4,6 +4,7 @@ from pathlib import Path
 from ..languages import EXT_TO_FORMAT, READ_FORMATS, detect_dialect
 from ..report import LOSSY, ConversionReport
 from ._attribute_ids import DEFAULT_ATTRIBUTE_ID_BASE, qualify_attribute_ids
+from ._policy_ids import DEFAULT_POLICY_ID_BASE, qualify_policy_ids
 
 # Re-export language-specific errors so callers can catch them by name.
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
@@ -86,11 +87,15 @@ def load(
     fail_closed: bool = False,
     id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
     full_uris: bool = False,
+    policy_id_base: str = DEFAULT_POLICY_ID_BASE,
 ) -> dict:
     doc = _load_source(
         path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
     )
-    doc, _ = _qualify(doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris)
+    doc, _, _ = _qualify(
+        doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
+        policy_id_base=policy_id_base,
+    )
     return doc
 
 
@@ -99,11 +104,20 @@ def load(
 # False means the reader made the id up, so it is not.
 _QUALIFIED_SPOKES = {"cedar": False, "alfa": True, "xacml-2.0": True, "xacml-3.0": True}
 
+# Spokes whose policies have names, not URIs, so the reader makes the PolicyId up. XACML
+# 2.0/3.0 is not here: its author chose the PolicyId, and a relative one is refused.
+_POLICY_NAMED_SPOKES = frozenset({"alfa"})
+
 
 def _qualify(
-    doc: dict, path: str, fmt: str, *, strict: bool, id_base: str, full_uris: bool
-) -> tuple[dict, dict[str, str]]:
-    """Give a spoke's invalid attribute ids a base (see _attribute_ids).
+    doc: dict, path: str, fmt: str, *, strict: bool, id_base: str, full_uris: bool,
+    policy_id_base: str = DEFAULT_POLICY_ID_BASE,
+) -> tuple[dict, dict[str, str], dict[str, str]]:
+    """Give a spoke's invalid attribute ids, and its made-up policy ids, a base.
+
+    Returns the document, the attribute id mapping and the policy id mapping. Policy ids are
+    qualified for spokes whose policies have names, not ids (see _policy_ids); that is never a
+    loss, since the reader made the id up.
 
     Where the source author chose the id (ALFA, XACML 2.0/3.0), requests sent it, so each
     rewrite is reported as a loss and refused under --strict. Cedar has no attribute ids to
@@ -115,9 +129,12 @@ def _qualify(
         try:
             key = detect_dialect(path, fmt)
         except (ValueError, OSError):
-            return doc, {}
+            return doc, {}, {}
     if key not in _QUALIFIED_SPOKES:
-        return doc, {}
+        return doc, {}, {}
+    policy_mapping: dict[str, str] = {}
+    if key in _POLICY_NAMED_SPOKES:
+        doc, policy_mapping = qualify_policy_ids(doc, base=policy_id_base)
     doc, mapping = qualify_attribute_ids(doc, base=id_base, full_uris=full_uris)
     if _QUALIFIED_SPOKES[key]:
         error = XACMLUnsupportedFeatureError if fmt == "xacml" else ALFAUnsupportedFeatureError
@@ -130,7 +147,7 @@ def _qualify(
             if strict:
                 raise error(msg)
             warnings.warn(msg, UserWarning, stacklevel=3)
-    return doc, mapping
+    return doc, mapping, policy_mapping
 
 
 def _load_source(
@@ -170,6 +187,7 @@ def load_with_report(
     fail_closed: bool = False,
     id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
     full_uris: bool = False,
+    policy_id_base: str = DEFAULT_POLICY_ID_BASE,
 ) -> tuple[dict, ConversionReport]:
     """Load a policy and report what the reader had to compromise on.
 
@@ -196,8 +214,9 @@ def load_with_report(
             doc = _load_source(
                 path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
             )
-        doc, report.attribute_ids = _qualify(
-            doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris
+        doc, report.attribute_ids, report.policy_ids = _qualify(
+            doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
+            policy_id_base=policy_id_base,
         )
 
     for entry in caught:

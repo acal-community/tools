@@ -12,7 +12,7 @@ import pytest
 import ruamel.yaml
 from click.testing import CliRunner
 
-from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE
 
 from acal_converter import cli
 from acal_converter.cli import main
@@ -149,7 +149,19 @@ def test_cli_alfa_to_yacal(runner):
     yaml = ruamel.yaml.YAML()
     doc = dict(yaml.load(result.output))
     assert "Policy" in doc
-    assert doc["Policy"]["PolicyId"] == "com.example.SimplePermit"
+    assert doc["Policy"]["PolicyId"] == DEFAULT_POLICY_ID_BASE + "com.example.SimplePermit"
+
+
+def test_cli_policy_id_base(runner):
+    """--policy-id-base sets the base an ALFA policy's name is qualified with."""
+    result = runner.invoke(main, [
+        "--from", "alfa", "--to", "jacal", "--strict",
+        "--policy-id-base", "urn:example:policy:",
+        str(ALFA / "simple-permit.alfa"),
+    ])
+    assert result.exit_code == 0, result.output
+    doc = json.loads(result.output)
+    assert doc["Policy"]["PolicyId"] == "urn:example:policy:com.example.SimplePermit"
 
 
 def test_cli_alfa_to_jacal(runner):

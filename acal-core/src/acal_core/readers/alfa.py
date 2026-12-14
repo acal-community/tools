@@ -491,6 +491,10 @@ class _SymbolTable:
     # stable key even though Transformer processes bottom-up and can't otherwise
     # tell a policy_decl which namespace it's nested in.
     decl_namespace: dict[int, list[str]] = field(default_factory=dict)
+    # The full dotted name of every policy and policyset declared, in the main file and in
+    # every --include file. A reference to a policy in another file resolves against these,
+    # the way an ALFA compiler compiles files together.
+    policy_names: set[str] = field(default_factory=set)
 
 
 # ---------------------------------------------------------------------------
@@ -679,6 +683,7 @@ def _merge_into(base: _SymbolTable, other: _SymbolTable) -> None:
     base.obligations.update(other.obligations)
     base.advice.update(other.advice)
     base.decl_namespace.update(other.decl_namespace)
+    base.policy_names |= other.policy_names
     if len(other.namespace_parts) >= len(base.namespace_parts):
         base.namespace_parts = other.namespace_parts
 
@@ -724,10 +729,18 @@ def _process_namespace(
         st.namespace_parts = parts
 
 
+def _record_policy_name(node: Tree, st: _SymbolTable, parts: list[str]) -> None:
+    """Record a policy's dotted name as the transformer will spell its PolicyId."""
+    name = _token_value(node, "IDENTIFIER")
+    if name is not None:
+        st.policy_names.add(".".join(parts + [name]))
+
+
 def _process_policy_decl(node: Tree, st: _SymbolTable, parts: list[str]) -> None:
     """Record the namespace enclosing this policy, and each of its rules (a policy
     body can only ever contain rules, never a nested policy/policyset — see grammar)."""
     st.decl_namespace[id(node.meta)] = parts
+    _record_policy_name(node, st, parts)
     body = next((c for c in node.children if isinstance(c, Tree) and c.data == "policy_body"), None)
     if body is None:
         return
@@ -743,6 +756,7 @@ def _process_policyset_decl(
     may itself contain namespace_decl, policy_decl and policyset_decl (unlike a plain
     policy body), so nested declarations need the same treatment as top-level ones."""
     st.decl_namespace[id(node.meta)] = parts
+    _record_policy_name(node, st, parts)
     body = next((c for c in node.children if isinstance(c, Tree) and c.data == "policyset_body"), None)
     if body is None:
         return
@@ -755,6 +769,8 @@ def _process_policyset_decl(
             _process_policy_decl(child, st, parts)
         elif child.data == "policyset_decl":
             _process_policyset_decl(child, st, parts, strict)
+        elif child.data == "ref_stmt":
+            st.decl_namespace[id(child.meta)] = parts
 
 
 def _process_attribute(
@@ -1020,8 +1036,18 @@ class AlfaTransformer(Transformer):
     def policyset_body(self, items: list) -> list:
         return [i for i in items if i is not None]
 
-    def ref_stmt(self, items: list) -> dict:
+    @v_args(meta=True)
+    def ref_stmt(self, meta, items: list) -> dict:
+        """A reference, resolved the way ALFA resolves a name: against the enclosing
+        namespace, then each namespace outside it, then as written. Candidates are the
+        policies the main file and its --include files declare. A name none of them
+        declares stays as written, for `_resolve_policy_references` to report."""
         name = str(items[0])
+        parts = self._decl_ns_parts(meta)
+        for depth in range(len(parts), -1, -1):
+            candidate = ".".join(parts[:depth] + [name])
+            if candidate in self._symbols.policy_names:
+                return {"PolicyReference": {"Id": candidate}}
         return {"PolicyReference": {"Id": name}}
 
     # -----------------------------------------------------------------------
@@ -1571,7 +1597,9 @@ def _all_policy_ids(node: Any, out: set[str]) -> None:
             _all_policy_ids(item, out)
 
 
-def _resolve_policy_references(doc: dict, strict: bool = False) -> dict:
+def _resolve_policy_references(
+    doc: dict, strict: bool = False, declared: frozenset[str] | set[str] = frozenset()
+) -> dict:
     """Rewrite relative cross-references to the PolicyId they actually name.
 
     ALFA resolves a reference relative to its enclosing namespace: inside
@@ -1580,12 +1608,18 @@ def _resolve_policy_references(doc: dict, strict: bool = False) -> dict:
     relative reference would otherwise point at a PolicyId no policy in the document has
     — a dangling reference the ACAL schema does not reject (an Id is just a URI).
 
-    Resolution is by unique suffix match against the real PolicyIds, which handles the
-    relative and already-qualified forms without needing namespace context here. A
-    reference that resolves to nothing is left untouched: it may legitimately target a
-    policy in another file, which is the validator's ``--include`` case, not an error.
+    Resolution is by unique suffix match against the real PolicyIds, and against
+    ``declared``, the policies the main file and its ``--include`` files declare. That
+    handles the relative and already-qualified forms without needing namespace context
+    here, and lets a reference name a policy in another file.
+
+    A reference that resolves to nothing is a loss note, and an error under ``--strict``.
+    It is left as written, and qualified like any policy id, but the reader cannot tell
+    a namespace-relative reference (``records`` inside ``axiomatics.demo``) from an
+    absolute one (``aerospace.aerospace``), so the result may not match the PolicyId its
+    target gets. Passing the defining file with ``--include`` resolves it.
     """
-    known: set[str] = set()
+    known: set[str] = set(declared)
     _all_policy_ids(doc, known)
     refs: list[dict] = []
     _walk_policy_refs(doc, refs)
@@ -1597,7 +1631,16 @@ def _resolve_policy_references(doc: dict, strict: bool = False) -> dict:
         candidates = sorted(pid for pid in known if pid.endswith("." + name))
         if len(candidates) == 1:
             ref["Id"] = candidates[0]
-        elif len(candidates) > 1:
+        elif not candidates:
+            msg = (
+                f"Policy reference {name!r} names no policy in this file or its --include "
+                "files. It was kept as written, so it may not match the PolicyId its target "
+                "gets; pass the file that defines it with --include."
+            )
+            if strict:
+                raise ALFAUnsupportedFeatureError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=3)
+        else:
             msg = (
                 f"Policy reference {name!r} is ambiguous — it matches {candidates}. "
                 "Qualify the reference in the source to disambiguate."
@@ -1694,14 +1737,23 @@ def _synthesize_rule_ids(doc: dict) -> dict:
 
 
 def _fill_rule_ids(policy: dict) -> None:
+    """Name each anonymous rule `rule_<n>`, skipping any Id a named rule in the policy has.
+
+    A rule Id is a local identifier, unique within its policy, so it needs no policy prefix,
+    and it must not carry one: a PolicyId may contain `:` or be a whole URI, neither of which
+    a local identifier admits.
+    """
+    entries = policy.get("CombinerInput", [])
+    taken = {e["Rule"]["Id"] for e in entries if "Rule" in e and "Id" in e["Rule"]}
     counter = 0
-    policy_id = policy.get("PolicyId", "")
-    for entry in policy.get("CombinerInput", []):
+    for entry in entries:
         if "Rule" in entry:
             rule = entry["Rule"]
             if "Id" not in rule:
-                rule["Id"] = f"{policy_id}:rule_{counter}"
-                counter += 1
+                while f"rule_{counter}" in taken:
+                    counter += 1
+                rule["Id"] = f"rule_{counter}"
+                taken.add(rule["Id"])
         elif "Policy" in entry:
             _fill_rule_ids(entry["Policy"])
 
@@ -1870,7 +1922,7 @@ def load_with_symbols(
     doc = _synthesize_rule_ids(doc)
     # Order matters: references must be resolved to real PolicyIds before the entry point
     # can be inferred, since inference asks which top-level policy nothing references.
-    doc = _resolve_policy_references(doc, strict=strict)
+    doc = _resolve_policy_references(doc, strict=strict, declared=combined.policy_names)
     doc = _designate_bundle_entry_point(doc, strict=strict)
     # Must stay outside the transformer: the type logic in cmp_expr matches ALFA short
     # names, so normalizing at the designator instead would make every lookup miss and

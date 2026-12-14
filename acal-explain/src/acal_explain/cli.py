@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 
 from acal_core.languages import DIALECTS, READ_FORMATS
-from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, detect_format, load_with_report
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load_with_report
 
 from .analyzer import analyze
 from .config import Config
@@ -74,6 +74,16 @@ from .output import render
     ),
 )
 @click.option(
+    "--policy-id-base",
+    default=DEFAULT_POLICY_ID_BASE,
+    show_default=True,
+    help=(
+        "Base URI for policy ids the source language names rather than identifies: an ALFA "
+        "policy 'root' in namespace 'demo' gets the PolicyId <base>demo.root, and every "
+        "reference to it the same. Same meaning as acal-convert --policy-id-base."
+    ),
+)
+@click.option(
     "--full-uris",
     is_flag=True,
     default=False,
@@ -107,6 +117,7 @@ def main(
     strict: bool,
     fail_closed: bool,
     id_base: str,
+    policy_id_base: str,
     full_uris: bool,
     export_targets: tuple[str, ...],
     model: str | None,
@@ -148,7 +159,7 @@ def main(
     try:
         doc, report = load_with_report(
             input_file, fmt, strict=strict, include=include_files, fail_closed=fail_closed,
-            id_base=id_base, full_uris=full_uris,
+            id_base=id_base, full_uris=full_uris, policy_id_base=policy_id_base,
         )
     except Exception as exc:
         raise click.ClickException(f"Failed to load policy: {exc}") from exc

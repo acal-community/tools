@@ -54,6 +54,10 @@ class ConversionReport:
     # publish, not necessarily a loss (for Cedar the reader made the id up). Where it is a loss
     # (ALFA, whose author chose the id) the reader also adds a note.
     attribute_ids: dict = field(default_factory=dict)
+    # Policy ids the conversion made URIs of, {source name: ACAL PolicyId}, for spokes whose
+    # policies have names, not ids (ALFA). Never a loss: the reader made the id up. Recorded
+    # because a reference from another file, or a response's policy list, carries the new id.
+    policy_ids: dict = field(default_factory=dict)
 
     @property
     def lossy(self) -> bool:
@@ -73,4 +77,5 @@ class ConversionReport:
                 for n in self.notes
             ],
             "attribute_ids": dict(self.attribute_ids),
+            "policy_ids": dict(self.policy_ids),
         }

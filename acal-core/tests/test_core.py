@@ -2840,3 +2840,188 @@ def test_a_long_leading_comment_does_not_make_cedar_yaml(tmp_path):
     path = tmp_path / "commented.cedar"
     path.write_text("// " + "x" * 300 + "\npermit (principal, action, resource);\n", encoding="utf-8")
     assert detect_format(str(path)) == "cedar"
+
+
+# ---------------------------------------------------------------------------
+# Every reader's output carries valid identifiers: URI-typed values are absolute identifier
+# URIs (→ uri-values-must-be-valid-identifier-uris), checked with the validators' own rule,
+# and every rule Id is a local identifier.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "path,fmt",
+    [pytest.param(p, f, id=f"{f}/{p.name}") for p, f in _all_loadable_fixtures()],
+)
+def test_every_reader_emits_valid_identifiers(path, fmt):
+    rules = pytest.importorskip("acal_rules.constraints")
+    from acal_core.readers._local_ids import LOCAL_ID_RE
+
+    doc = _load_fixture_or_skip(path, fmt)
+    if doc is None:
+        return
+    found: list = []
+    rules._check_uri_values_are_valid(doc, found, {})
+    assert found == [], [f"{i.path}: {i.message}" for i in found]
+    rule_ids = [
+        entry["Rule"]["Id"]
+        for policy in _iter_policies(doc)
+        for entry in policy.get("CombinerInput", [])
+        if "Rule" in entry
+    ]
+    assert [r for r in rule_ids if not LOCAL_ID_RE.match(r)] == []
+
+
+# ---------------------------------------------------------------------------
+# ALFA policy ids are qualified with a base (→ alfa-policy-ids-are-qualified-with-a-base)
+# ---------------------------------------------------------------------------
+
+from acal_core.readers import DEFAULT_POLICY_ID_BASE  # noqa: E402
+from acal_core.readers._policy_ids import qualify_policy_ids  # noqa: E402
+
+
+def test_qualify_policy_ids_rewrites_definitions_and_every_reference():
+    doc = {"Bundle": {
+        "Policy": [
+            {"PolicyId": "a.top", "CombinerInput": [
+                {"PolicyReference": {"Id": "a.child"}},
+                {"PolicyReference": {"Id": "elsewhere.p"}},
+            ]},
+            {"PolicyId": "a.child", "CombinerInput": [{"Policy": {"PolicyId": "a.nested"}}]},
+            {"PolicyId": "urn:example:kept"},
+        ],
+        "PolicyReference": {"Id": "a.top"},
+    }}
+    doc, mapping = qualify_policy_ids(doc, base="https://example.com/p/")
+    bundle = doc["Bundle"]
+    top, child, kept = bundle["Policy"]
+    assert bundle["PolicyReference"]["Id"] == top["PolicyId"] == "https://example.com/p/a.top"
+    assert top["CombinerInput"][0]["PolicyReference"]["Id"] == child["PolicyId"]
+    # A reference to another file's policy gets the same rewrite that file's PolicyId gets.
+    assert top["CombinerInput"][1]["PolicyReference"]["Id"] == "https://example.com/p/elsewhere.p"
+    assert child["CombinerInput"][0]["Policy"]["PolicyId"] == "https://example.com/p/a.nested"
+    assert kept["PolicyId"] == "urn:example:kept"
+    assert mapping == {n: "https://example.com/p/" + n
+                       for n in ("a.top", "a.child", "elsewhere.p", "a.nested")}
+
+
+def test_qualify_policy_ids_encodes_the_name_and_refuses_a_bad_base():
+    doc, _ = qualify_policy_ids({"Policy": {"PolicyId": "a b/c"}}, base="urn:example:p:")
+    assert doc["Policy"]["PolicyId"] == "urn:example:p:a%20b%2Fc"
+    with pytest.raises(ValueError):
+        qualify_policy_ids({"Policy": {"PolicyId": "x"}}, base="policies/")
+
+
+def test_alfa_policy_ids_and_references_are_qualified_and_not_a_loss():
+    path = str(ALFA / "multi-namespace-policyset.alfa")
+    doc, report = load_with_report(path, "alfa", strict=True)
+    bundle = doc["Bundle"]
+    ids = {p["PolicyId"] for p in bundle["Policy"]}
+    assert ids == {DEFAULT_POLICY_ID_BASE + "access.Top", DEFAULT_POLICY_ID_BASE + "healthcare.A"}
+    top = next(p for p in bundle["Policy"] if p["PolicyId"].endswith("access.Top"))
+    assert top["CombinerInput"][0]["PolicyReference"]["Id"] == DEFAULT_POLICY_ID_BASE + "healthcare.A"
+    assert bundle["PolicyReference"]["Id"] == top["PolicyId"]
+    assert report.policy_ids == {n: DEFAULT_POLICY_ID_BASE + n for n in ("access.Top", "healthcare.A")}
+    assert report.notes == []
+
+
+def test_alfa_policy_id_base_is_configurable():
+    doc = load(str(ALFA / "simple-permit.alfa"), "alfa", policy_id_base="urn:example:policy:")
+    assert doc["Policy"]["PolicyId"] == "urn:example:policy:com.example.SimplePermit"
+
+
+def test_policy_ids_are_stamped_into_provenance():
+    from acal_core.metadata import POLICY_IDS, provenance_attributes
+
+    _, report = load_with_report(str(ALFA / "simple-permit.alfa"), "alfa")
+    attrs = {a["AttributeId"]: a for a in provenance_attributes(report, tool="t")}
+    assert json.loads(attrs[POLICY_IDS]["Value"][0]) == report.policy_ids
+
+
+def test_hub_policy_ids_are_never_rewritten(tmp_path):
+    """Even an invalid hub PolicyId is left for the validator to report, not repaired."""
+    path = tmp_path / "relative.json"
+    path.write_text(json.dumps({"Policy": {
+        "PolicyId": "demo.p", "Version": "1.0",
+        "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:first-applicable",
+        "CombinerInput": [{"PolicyReference": {"Id": "demo.q"}}],
+    }}), encoding="utf-8")
+    doc, report = load_with_report(str(path), "jacal")
+    assert doc["Policy"]["PolicyId"] == "demo.p"
+    assert doc["Policy"]["CombinerInput"][0]["PolicyReference"]["Id"] == "demo.q"
+    assert report.policy_ids == {}
+
+
+def test_alfa_anonymous_rules_get_local_ids(tmp_path):
+    path = tmp_path / "anon.alfa"
+    path.write_text(
+        "namespace demo {\n  policy p {\n    apply firstApplicable\n"
+        "    rule { permit }\n    rule named { deny }\n    rule { deny }\n  }\n}\n",
+        encoding="utf-8",
+    )
+    doc = load_alfa(str(path))
+    ids = [e["Rule"]["Id"] for e in doc["Policy"]["CombinerInput"]]
+    assert ids == ["rule_0", "demo.named", "rule_1"]
+
+
+def test_alfa_anonymous_rule_ids_skip_an_id_a_named_rule_has():
+    from acal_core.readers.alfa import _fill_rule_ids
+
+    policy = {"PolicyId": "x", "CombinerInput": [
+        {"Rule": {"Effect": "Permit"}}, {"Rule": {"Id": "rule_0", "Effect": "Deny"}},
+    ]}
+    _fill_rule_ids(policy)
+    assert [e["Rule"]["Id"] for e in policy["CombinerInput"]] == ["rule_1", "rule_0"]
+
+
+def _write_alfa(tmp_path, name, text):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+_ROOT_ALFA = (
+    "namespace axiomatics.demo {\n"
+    "  policyset root {\n    apply firstApplicable\n    records\n    aerospace.aerospace\n  }\n"
+    "}\n"
+)
+_RECORDS_ALFA = "namespace axiomatics.demo {\n  policy records {\n    apply firstApplicable\n  }\n}\n"
+_AEROSPACE_ALFA = "namespace aerospace {\n  policy aerospace {\n    apply firstApplicable\n  }\n}\n"
+
+
+def test_alfa_reference_to_another_file_resolves_through_include(tmp_path):
+    """`records` is namespace-relative, `aerospace.aerospace` absolute; only the defining
+    files can say which, so they resolve when passed with --include."""
+    root = _write_alfa(tmp_path, "root.alfa", _ROOT_ALFA)
+    includes = (_write_alfa(tmp_path, "records.alfa", _RECORDS_ALFA),
+                _write_alfa(tmp_path, "aerospace.alfa", _AEROSPACE_ALFA))
+    doc, report = load_with_report(root, "alfa", strict=True, include=includes)
+    refs = [e["PolicyReference"]["Id"] for e in doc["Policy"]["CombinerInput"]]
+    assert refs == [DEFAULT_POLICY_ID_BASE + "axiomatics.demo.records",
+                    DEFAULT_POLICY_ID_BASE + "aerospace.aerospace"]
+    assert report.notes == []
+    # The defining file, converted on its own with the same base, has that PolicyId.
+    assert load(includes[0], "alfa")["Policy"]["PolicyId"] == refs[0]
+
+
+def test_alfa_unresolved_reference_is_a_loss_and_refused_under_strict(tmp_path):
+    root = _write_alfa(tmp_path, "root.alfa", _ROOT_ALFA)
+    _, report = load_with_report(root, "alfa")
+    assert sum("names no policy" in n.message for n in report.notes) == 2
+    with pytest.raises(ALFAUnsupportedFeatureError, match="'records' names no policy"):
+        load(root, "alfa", strict=True)
+
+
+def test_alfa_reference_resolves_to_the_innermost_namespace(tmp_path):
+    """Two included files declare `portal`; the one in the reference's own namespace wins."""
+    root = _write_alfa(tmp_path, "root.alfa",
+                       "namespace axiomatics.demo {\n  policyset root {\n"
+                       "    apply firstApplicable\n    portal\n  }\n}\n")
+    includes = (
+        _write_alfa(tmp_path, "a.alfa", "namespace aerospace {\n  policy portal {\n"
+                    "    apply firstApplicable\n  }\n}\n"),
+        _write_alfa(tmp_path, "b.alfa", "namespace axiomatics.demo {\n  policy portal {\n"
+                    "    apply firstApplicable\n  }\n}\n"),
+    )
+    doc = load(root, "alfa", strict=True, include=includes)
+    ref = doc["Policy"]["CombinerInput"][0]["PolicyReference"]["Id"]
+    assert ref == DEFAULT_POLICY_ID_BASE + "axiomatics.demo.portal"

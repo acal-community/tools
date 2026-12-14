@@ -50,6 +50,7 @@ acal-convert [OPTIONS] FILE
 | `--strict` / `--no-strict` | Whether to treat non-semantic deprecations (e.g. `IncludeInResult`) as errors. Default: `--no-strict`. |
 | `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 2.0/3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
 | `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
+| `--policy-id-base URI` | Base for policy ids the source names rather than identifies (ALFA). Each policy's dotted name becomes `<base><name>`, and every reference to it the same. Default: `https://github.com/acal-community/tools/id/policy/`. See [Policy ids](#policy-ids). |
 | `-o FILE`, `--output FILE` | Write output to `FILE` (default: stdout) |
 | `--provenance` | Stamp source language, tool version and the conversion report into a `Metadata` property, so fidelity travels with the document. See [Provenance](#provenance). |
 | `--validate` | Validate the output with the appropriate ACAL validator (requires `-o`) |
@@ -79,6 +80,22 @@ to ACAL id) is in the conversion report, and `--provenance` stamps it into the d
 ALFA and XACML each qualified id is also a fidelity note, since the author chose it, and
 `--strict` refuses to convert instead. Cedar's ids are the reader's own convention, so they are not
 reported as a loss.
+
+### Policy ids
+
+ACAL types a `PolicyId`, and the `Id` of a policy reference, as an absolute URI; short
+identifiers are not allowed there. An ALFA policy has a name, not an id: `policy root` inside
+`namespace demo` is `demo.root`. The converter qualifies it as `<base><name>`, percent-encoded
+as for attribute ids, so with the default base it becomes
+`https://github.com/acal-community/tools/id/policy/demo.root`. Every reference is rewritten the
+same way. A reference is first resolved the way ALFA resolves it, against its enclosing
+namespace and then each one outside it. Pass the file that defines a referenced policy with
+`--include`, and the reference matches the PolicyId that file gets when converted with the same
+base. A reference that resolves to no declared policy is a fidelity note, and `--strict`
+refuses it: without its file, the reader can't tell `records` inside `axiomatics.demo` (relative)
+from `aerospace.aerospace` (absolute). The rewrite itself is not reported as a loss, since the source had no policy id
+to keep, and `--strict` allows it. The mapping is in the conversion report, and
+`--provenance` stamps it into the document.
 
 ### Format auto-detection
 
