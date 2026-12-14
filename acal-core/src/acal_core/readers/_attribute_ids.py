@@ -30,20 +30,15 @@ author chose the id, and requests sent it), for Cedar it is not (there was no id
 """
 from __future__ import annotations
 
-import re
 from urllib.parse import quote
+
+# The identifier-URI rule is shared with the validators (acal-rules), so both apply one rule.
+from acal_rules.uris import is_absolute_uri, is_valid_identifier_uri  # noqa: F401
 
 DEFAULT_ATTRIBUTE_ID_BASE = "https://github.com/acal-community/tools/id/attribute/"
 
 # The short identifier name the generated set defines for the base.
 SHORT_ID_NAME = "attr"
-
-# RFC 3986: an absolute URI starts with a scheme. Anything else is not one.
-_ABSOLUTE_URI_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-
-# RFC 8141: urn:<NID>:<NSS>, NID 2-32 letters, digits and hyphens, not starting or ending with
-# a hyphen; NSS non-empty. Case-insensitive scheme.
-_URN_RE = re.compile(r"^urn:[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]:.+", re.IGNORECASE)
 
 # Objects whose AttributeId is an attribute's identifier, by the key that holds them.
 _ATTRIBUTE_ID_HOLDERS = frozenset({
@@ -53,19 +48,6 @@ _ATTRIBUTE_ID_HOLDERS = frozenset({
 # Objects that scope short identifier references (ACAL Core: the nearest containing one of
 # these must reference a set that defines the name; nothing is inherited).
 _SCOPE_KEYS = ("Policy", "SharedVariableDefinition", "Request", "Response")
-
-
-def is_absolute_uri(value: str) -> bool:
-    return bool(_ABSOLUTE_URI_RE.match(value))
-
-
-def is_valid_identifier_uri(value: str) -> bool:
-    """An absolute URI, and if its scheme is `urn`, a syntactically valid URN."""
-    if not is_absolute_uri(value):
-        return False
-    if value[:4].lower() == "urn:":
-        return bool(_URN_RE.match(value))
-    return True
 
 
 def encode_name(value: str) -> str:

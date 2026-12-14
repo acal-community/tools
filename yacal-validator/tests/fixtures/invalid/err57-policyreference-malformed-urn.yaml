@@ -1,0 +1,9 @@
+# ERROR FIXTURE: a PolicyReference Id that is a URN with a one-character namespace identifier.
+# RFC 8141 requires 2-32 (constraint uri-values-are-valid).
+Policy:
+  PolicyId: "urn:example:yacal:policy:parent"
+  Version: "1.0"
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"
+  CombinerInput:
+    - PolicyReference:
+        Id: "urn:x:child"

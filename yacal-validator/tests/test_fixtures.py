@@ -64,6 +64,7 @@ STRUCTURAL_INVALID_FIXTURES = [
 ]
 
 CONSTRAINT_INVALID_RULES = {
+    "err57-policyreference-malformed-urn.yaml": "uri-values-are-valid",
     "err55-requestattribute-string-under-integer.yaml": "value-representation-matches-datatype",
     "err56-policyissuer-boolean-under-string.yaml": "value-representation-matches-datatype",
     # NOTE: notice-Id uniqueness constraints were removed upstream. The former

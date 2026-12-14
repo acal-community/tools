@@ -223,3 +223,46 @@ def test_the_identifier_property_list_matches_the_schema(store, schema_key):
         assert _PARENT_KEY_OF_TYPE.get(type_name) in parents, (
             f"{type_name}.{prop} is IdentifierType but its parent key is not listed for {prop}"
         )
+
+
+def test_uri_properties_match_the_schema(spec_dir):
+    """acal-rules' URI_PROPERTIES lists every property the JSON schema types as URI, by the
+    key of the object that holds it, so the uri-values-are-valid check cannot drift."""
+    import json
+
+    from acal_rules.constraints import URI_PROPERTIES
+
+    defs = json.loads((spec_dir / "acal-core-json-v1.0-schema.json").read_text())["$defs"]
+    # The schema's type names, by the document key of the objects of that type.
+    type_key = {
+        "PolicyType": "Policy", "RequestType": "Request", "ResponseType": "Response",
+        "SharedVariableDefinitionType": "SharedVariableDefinition", "ShortIdSetType": "ShortIdSet",
+        "PatternMatchIdReferenceType": "PolicyReference",
+        "SharedVariableReferenceType": "SharedVariableReference",
+        "ExactMatchIdReferenceType": "ApplicablePolicyReference",
+        "IdReferenceType": None,  # a base type, reached through the reference types above
+    }
+    found: set[tuple[str, str]] = set()
+
+    def walk(node, owner, prop=None):
+        if isinstance(node, dict):
+            if node.get("$ref") == "#/$defs/URI" and owner and prop:
+                found.add((owner, prop))
+            for k, v in node.items():
+                if k == "properties":
+                    for pk, pv in v.items():
+                        walk(pv, owner, pk)
+                elif k != "$ref":
+                    walk(v, owner, prop)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, owner, prop)
+
+    for name, key in type_key.items():
+        if key:
+            walk(defs[name], key)
+    # Reference types inherit Id from IdReferenceType.
+    for ref_key in ("PolicyReference", "SharedVariableReference", "ApplicablePolicyReference"):
+        found.add((ref_key, "Id"))
+    listed = {(k, p) for k, props in URI_PROPERTIES.items() for p in props}
+    assert listed == found

@@ -1044,6 +1044,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [Every validator checks URI-typed properties against the readers' own identifier-URI rule, which lives once in acal-rules](records/decisions/uri-values-must-be-valid-identifier-uris.md)
 - [Validators check that a bare value can denote the DataType its parent declares (value-representation-matches-datatype)](records/decisions/bare-values-must-denote-their-datatype.md)
 - [Every validator requires the core schema, both profile schemas and the catalog; a missing one is a tool error, never a smaller validation](records/decisions/validators-require-every-published-schema.md)
 - [The XACML reader refuses XACML 2.0/3.0-only elements in an XACML 4.0 document, and its acceptance is tested against the published schemas](records/decisions/xacml4-input-must-conform-to-xacml4.md)

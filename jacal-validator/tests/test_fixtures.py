@@ -77,6 +77,7 @@ STRUCTURAL_INVALID_FIXTURES: dict[str, str] = {
 
 # Constraint: semantic rule from the catalog or supplementary checker
 CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
+    "err48-policyid-not-an-absolute-uri.json": "jacal:uri-values-are-valid",
     "err46-requestattribute-string-under-integer.json": "jacal:value-representation-matches-datatype",
     "err47-policyissuer-boolean-under-string.json": "jacal:value-representation-matches-datatype",
     # NOTE: notice-Id uniqueness constraints were removed upstream. The former

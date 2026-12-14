@@ -1545,8 +1545,69 @@ def _check_value_representation(
     ids.report({"Id": _VALUE_REPRESENTATION_RULE}, out)
 
 
+# --- URI-typed properties must be valid identifier URIs ------------------------------------
+
+# Properties the ACAL model types as URI (not IdentifierType: no short identifiers here), by the
+# key of the object that holds them. A test derives the list from the JSON schema.
+URI_PROPERTIES: dict[str, tuple[str, ...]] = {
+    "Policy": ("PolicyId", "ShortIdSetReference"),
+    "Request": ("ShortIdSetReference",),
+    "Response": ("ShortIdSetReference",),
+    "SharedVariableDefinition": ("Id", "ShortIdSetReference"),
+    "ShortIdSet": ("Id", "ShortIdSetReference"),
+    "PolicyReference": ("Id",),
+    "SharedVariableReference": ("Id",),
+    "ApplicablePolicyReference": ("Id",),
+}
+
+
+def _check_uri_values_are_valid(
+    document: Any, out: list[ValidationIssue], context: dict | None = None
+) -> None:
+    """Every URI-typed value must be a valid absolute identifier URI.
+
+    Catalog gap: nothing checks it. The JSON schema marks these properties "format": "uri",
+    which JSON Schema validators skip unless format checking is turned on, and accept even
+    when it is on for URNs whose namespace identifier is malformed. The XACML 4.0 schema types
+    them xs:anyURI, which admits relative references. So a PolicyId such as
+    `axiomatics.demo.root` passed every validator. The rule is the readers' own
+    (acal_rules.uris): an absolute URI, and for `urn:`, RFC 8141 syntax.
+    """
+    from .uris import is_valid_identifier_uri
+
+    def visit(node: Any, key: str | None, path: str) -> None:
+        if isinstance(node, list):
+            for i, item in enumerate(node):
+                visit(item, key, f"{path}[{i}]")
+            return
+        if not isinstance(node, dict):
+            return
+        for prop in URI_PROPERTIES.get(key or "", ()):
+            if prop not in node:
+                continue
+            values = node[prop] if isinstance(node[prop], list) else [node[prop]]
+            for i, value in enumerate(values):
+                where = f"{path}.{prop}" + (f"[{i}]" if isinstance(node[prop], list) else "")
+                if isinstance(value, str) and not is_valid_identifier_uri(value):
+                    out.append(ValidationIssue(
+                        severity=Severity.ERROR,
+                        message=f"{prop} {value!r} at {where} is not a valid absolute URI",
+                        path=where,
+                        rule_id="acal:uri-values-are-valid",
+                        hint=(
+                            "Use an absolute URI, for example https://... or urn:<nid>:..., "
+                            "with a URN namespace identifier of 2-32 letters, digits or hyphens."
+                        ),
+                    ))
+        for child_key, child in node.items():
+            visit(child, child_key, f"{path}.{child_key}" if path else child_key)
+
+    visit(document, None, "")
+
+
 _SUPPLEMENTARY_CHECKS = [
     _check_short_identifiers_resolve,
+    _check_uri_values_are_valid,
     _check_value_representation,
     _check_xpath_version_supported,
     _check_no_bag_in_single_value_function,

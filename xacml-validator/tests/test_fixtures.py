@@ -69,6 +69,7 @@ INVALID: dict[str, set[str]] = {
     # Schema-valid, caught only by the model rules (comparison after short-identifier expansion).
     "catalog-duplicate-attribute-after-expansion.xml": {"xacml:request-attribute-id-unique-within-entity"},
     "catalog-short-identifier-unresolved.xml": {"xacml:short-identifier-resolves"},
+    "catalog-policyid-not-an-absolute-uri.xml": {"xacml:uri-values-are-valid"},
 }
 
 INCOMPLETE: dict[str, tuple[str, str]] = {

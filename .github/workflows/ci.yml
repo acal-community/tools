@@ -47,11 +47,11 @@ jobs:
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
+          # acal-rules first: acal-core and every validator depend on it by name.
+          pip install -e ./acal-rules[dev]
           pip install -e ./acal-core[dev]
           pip install -e ./acal-converter[dev]
           pip install -e ./acal-explain[dev]
-          # The validators share their model rules (acal-rules) and depend on it by name.
-          pip install -e ./acal-rules[dev]
           pip install -e ./yacal-validator
           pip install -e ./jacal-validator
           pip install -e ./xacml-validator
