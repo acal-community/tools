@@ -1044,6 +1044,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [An ALFA file that declares no policy raises ALFANoPolicyError naming --include, instead of converting to {}](records/decisions/alfa-declaration-libraries-are-refused-as-policies.md)
 - [ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n>](records/decisions/alfa-policy-ids-are-qualified-with-a-base.md)
 - [Every validator checks URI-typed properties against the readers' own identifier-URI rule, which lives once in acal-rules](records/decisions/uri-values-must-be-valid-identifier-uris.md)
 - [Validators check that a bare value can denote the DataType its parent declares (value-representation-matches-datatype)](records/decisions/bare-values-must-denote-their-datatype.md)

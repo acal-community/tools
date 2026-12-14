@@ -309,7 +309,7 @@ acal-convert --from alfa --to yacal \
     my-policy.alfa
 ```
 
-The `--include` flag loads additional ALFA files (attribute registries, standard namespace declarations like `system.alfa`) for symbol resolution. These files are not converted — they only contribute to the attribute, obligation, and advice symbol table used by the main policy file.
+The `--include` flag loads additional ALFA files (attribute registries, standard namespace declarations like `system.alfa`) for symbol resolution. These files are not converted — they only contribute to the attribute, obligation, and advice symbol table used by the main policy file. They also contribute the policies they declare, so a reference to one resolves. A declaration library converted on its own, as the main file, is refused: it has no policy, so there is no ACAL document to write.
 
 See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for full coverage details: all 9 combining algorithms, complete function map, bag overloading semantics, and gap dispositions.
 

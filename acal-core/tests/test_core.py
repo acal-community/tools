@@ -1123,25 +1123,38 @@ def _ax_load(filename: str, **kwargs):
     return load_alfa(str(ALFA / filename), include=_AX_INCLUDES, **kwargs)
 
 
-def test_alfa_axiomatics_system_parses_as_include():
-    doc = load_alfa(str(ALFA / "system.alfa"))
-    assert doc == {}
+_DECLARATION_LIBRARIES = (
+    "system.alfa", "standard-attributes.alfa", "adaf_standard_attributes.alfa",
+    "demo-attributes.alfa", "acal-attributes.alfa",
+)
 
 
-def test_alfa_axiomatics_standard_attributes_parses():
+@pytest.mark.parametrize("name", _DECLARATION_LIBRARIES)
+def test_alfa_declaration_library_parses_cleanly_as_an_include(name):
+    """Valid ALFA whose declarations an --include reads with no warning."""
+    from acal_core.readers.alfa import _PARSER, _collect_symbols
+
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
-        doc = load_alfa(str(ALFA / "standard-attributes.alfa"))
-    assert doc == {}
+        _collect_symbols(_PARSER.parse((ALFA / name).read_text(encoding="utf-8")), strict=True)
     assert len(w) == 0
 
 
-def test_alfa_axiomatics_attributes_parses():
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        doc = load_alfa(str(ALFA / "demo-attributes.alfa"))
-    assert doc == {}
-    assert len(w) == 0
+@pytest.mark.parametrize("name", _DECLARATION_LIBRARIES)
+def test_alfa_declaration_library_is_refused_as_a_policy(name):
+    """No policy means no ACAL document: `{}` is neither a Policy nor a Bundle."""
+    from acal_core.readers import ALFANoPolicyError
+
+    with pytest.raises(ALFANoPolicyError, match="declaration library.*--include"):
+        load_alfa(str(ALFA / name))
+    with pytest.raises(ALFANoPolicyError):
+        load(str(ALFA / name), "alfa")
+
+
+def test_alfa_no_policy_error_is_a_value_error():
+    from acal_core.readers import ALFANoPolicyError
+
+    assert issubclass(ALFANoPolicyError, ValueError)
 
 
 def test_alfa_axiomatics_portal():

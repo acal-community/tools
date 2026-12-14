@@ -520,3 +520,10 @@ def test_cli_validate_routes_xacml_output_to_xacml_validate(runner, tmp_path, mo
     ])
     assert calls and calls[0][0] == "xacml-validate"
     assert result.exit_code == 2  # a schema-valid XACML 4.0 document is INCOMPLETE, never PASS
+
+
+def test_cli_alfa_declaration_library_is_refused(runner):
+    """A file with only declarations has no ACAL document; the error says to --include it."""
+    result = runner.invoke(main, ["--from", "alfa", "--to", "jacal", str(ALFA / "system.alfa")])
+    assert result.exit_code != 0
+    assert "declaration library" in result.output and "--include" in result.output

@@ -46,6 +46,15 @@ class ALFAUnsupportedFeatureError(ValueError):
     """Raised when a syntactically valid ALFA construct has no ACAL 1.0 equivalent."""
 
 
+class ALFANoPolicyError(ValueError):
+    """Raised when an ALFA file declares no policy: a declaration library, not a policy.
+
+    Such a file (attributes, obligations, advice, categories, functions) is valid ALFA, but
+    there is no ACAL document to convert it to: `{}` is neither a Policy nor a Bundle. It is
+    meant to be passed with --include, which reads only its declarations.
+    """
+
+
 # ---------------------------------------------------------------------------
 # Lookup tables
 # ---------------------------------------------------------------------------
@@ -1919,6 +1928,11 @@ def load_with_symbols(
         if isinstance(cause, (ALFASyntaxError, ALFAUnsupportedFeatureError)):
             raise cause from None
         raise
+    if not doc:
+        raise ALFANoPolicyError(
+            f"ALFA file {path!r} contains no policy or policyset; it is a declaration "
+            "library. Pass it with --include when converting the policy that uses it."
+        )
     doc = _synthesize_rule_ids(doc)
     # Order matters: references must be resolved to real PolicyIds before the entry point
     # can be inferred, since inference asks which top-level policy nothing references.

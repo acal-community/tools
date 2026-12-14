@@ -10,6 +10,7 @@ from ._policy_ids import DEFAULT_POLICY_ID_BASE, qualify_policy_ids
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
 from .xacml import XACML4ConformanceError as XACML4ConformanceError  # noqa: E402
 from .alfa import ALFAUnsupportedFeatureError as ALFAUnsupportedFeatureError  # noqa: E402
+from .alfa import ALFANoPolicyError as ALFANoPolicyError  # noqa: E402
 from .cedar import (  # noqa: E402
     CedarSyntaxError as CedarSyntaxError,
     CedarUnsupportedFeatureError as CedarUnsupportedFeatureError,
