@@ -1,0 +1,26 @@
+# ERROR FIXTURE: a variable whose definition is a designator holds a bag, so passing a
+# reference to it to string-equal passes a bag to a function taking single values.
+# Detected only by the supplementary check no-bag-in-single-value-function, which resolves
+# VariableReference to its definition.
+Policy:
+  PolicyId: "urn:example:policy:bag-variable"
+  Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
+  CombiningAlgId: "{deny-unless-permit}"
+  VariableDefinition:
+    - VariableId: roles
+      Expression:
+        AttributeDesignator:
+          Category: "{access-subject}"
+          AttributeId: "urn:example:yacal:attribute:role"
+  CombinerInput:
+    - Rule:
+        Id: permit-readers
+        Effect: Permit
+        Condition:
+          Apply:
+            FunctionId: "{string-equal}"
+            Argument:
+              - VariableReference:
+                  VariableId: roles
+              - Value: reader

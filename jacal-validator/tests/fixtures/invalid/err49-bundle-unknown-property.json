@@ -1,0 +1,17 @@
+{
+  "Bundle": {
+    "Policy": [
+      {
+        "PolicyId": "urn:example:policy:bundle-unknown-property",
+        "Version": "1.0",
+        "ShortIdSetReference": ["urn:oasis:names:tc:acal:1.0:core:identifiers"],
+        "CombiningAlgId": "{deny-unless-permit}",
+        "CombinerInput": [
+          {"Rule": {"Id": "permit-all", "Effect": "Permit"}}
+        ]
+      }
+    ],
+    "PolicyReference": {"Id": "urn:example:policy:bundle-unknown-property", "Version": "1.0"},
+    "Origin": "a property BundleType does not define"
+  }
+}

@@ -19,7 +19,12 @@ a single-value function there is the document's own error, for the validator to 
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
+
+from acal_rules.functions import BAG, signature
+
+# A reader's variables, as far as bridging needs them: VariableId -> (is a bag, type name).
+Variables = Mapping[str, tuple[bool, "str | None"]]
 
 ACAL_FN = "urn:oasis:names:tc:acal:1.0:function:"
 _ACAL_DATATYPE = "urn:oasis:names:tc:acal:1.0:data-type:"
@@ -33,44 +38,50 @@ IS_IN_TYPES = frozenset({
 })
 ONE_AND_ONLY_TYPES = IS_IN_TYPES | {"ipAddress", "dnsName"}
 
-# Functions whose result is a bag. `<type>-bag-size` is deliberately not matched by `-bag`.
-_BAG_RETURNING_SUFFIXES = ("-bag", "-bag-intersection", "-bag-union")
+def _is_designator_or_selector(key: str) -> bool:
+    return key.endswith("AttributeDesignator") or key.endswith("AttributeSelector")
 
 
-def is_bag_valued(node: Any) -> bool:
+def is_bag_valued(node: Any, variables: Variables | None = None) -> bool:
     """Whether an expression yields a bag rather than a single value.
 
     An attribute designator or selector always yields a bag. That is the model, not a property
     of how the source declared the attribute, so a comparison against one is bridged even when
-    the source language treats the attribute as single-valued.
+    the source language treats the attribute as single-valued. A function's result is a bag
+    when its signature says so (``acal_rules.functions``, the validators' own table); a
+    ``Select`` or ``Map`` is a bag; a variable is a bag when the reader recorded its
+    definition as one in *variables*.
     """
     if not isinstance(node, dict) or len(node) != 1:
         return False
     (key, value), = node.items()
-    if key in ("AttributeDesignator", "AttributeSelector", "XPathAttributeSelector",
-               "JSONPathAttributeSelector"):
+    if _is_designator_or_selector(key) or key in ("Select", "Map"):
         return True
     if key == "Apply" and isinstance(value, dict):
-        tail = str(value.get("FunctionId", "")).rsplit(":", 1)[-1]
-        return tail == "map" or tail.endswith(_BAG_RETURNING_SUFFIXES)
+        sig = signature(value.get("FunctionId"))
+        return sig is not None and sig.returns == BAG
+    if key == "VariableReference" and isinstance(value, dict) and variables:
+        return variables.get(value.get("VariableId"), (False, None))[0]
     return False
 
 
-def datatype_of(node: Any) -> str | None:
+def datatype_of(node: Any, variables: Variables | None = None) -> str | None:
     """The ACAL type name (`integer`, not its URN) an operand carries, where it says so."""
     if not isinstance(node, dict) or len(node) != 1:
         return None
     (key, value), = node.items()
-    if key in ("AttributeDesignator", "AttributeSelector", "XPathAttributeSelector",
-               "JSONPathAttributeSelector") and isinstance(value, dict):
+    if _is_designator_or_selector(key) and isinstance(value, dict):
         dt = value.get("DataType") or _ACAL_DATATYPE + "string"
         return dt[len(_ACAL_DATATYPE):] if dt.startswith(_ACAL_DATATYPE) else None
+    if key == "VariableReference" and isinstance(value, dict) and variables:
+        return variables.get(value.get("VariableId"), (False, None))[1]
     return None
 
 
-def lift(function_id: str, datatype: str | None, lhs: Any, rhs: Any, *, equality: bool) -> dict:
+def lift(function_id: str, datatype: str | None, lhs: Any, rhs: Any, *, equality: bool,
+         variables: Variables | None = None) -> dict:
     """Apply a Boolean two-argument function to operands that may be bags."""
-    lhs_bag, rhs_bag = is_bag_valued(lhs), is_bag_valued(rhs)
+    lhs_bag, rhs_bag = is_bag_valued(lhs, variables), is_bag_valued(rhs, variables)
     if not lhs_bag and not rhs_bag:
         return {"Apply": {"FunctionId": function_id, "Argument": [lhs, rhs]}}
     if equality and lhs_bag != rhs_bag and datatype in IS_IN_TYPES:
@@ -82,15 +93,15 @@ def lift(function_id: str, datatype: str | None, lhs: Any, rhs: Any, *, equality
     }}
 
 
-def reduce(node: Any, datatype: str | None) -> Any:
+def reduce(node: Any, datatype: str | None, variables: Variables | None = None) -> Any:
     """A bag reduced to its single value with ``<type>-one-and-only``; anything else as is.
 
     A bag whose type has no ``one-and-only`` function is returned unchanged: the validator then
     reports it, rather than the reader guessing at a function that does not exist.
     """
-    if not is_bag_valued(node):
+    if not is_bag_valued(node, variables):
         return node
-    datatype = datatype or datatype_of(node)
+    datatype = datatype or datatype_of(node, variables)
     if datatype not in ONE_AND_ONLY_TYPES:
         return node
     return {"Apply": {"FunctionId": f"{ACAL_FN}{datatype}-one-and-only", "Argument": [node]}}

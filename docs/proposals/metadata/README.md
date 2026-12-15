@@ -264,12 +264,11 @@ stale the first time the published one moved.
 Beyond these, adoption would need the `MetadataType` definition and the MUST-ignore
 sentence in the normative core specification, plus updated examples.
 
-One incidental finding while building the fragments, offered as an observation rather than
-part of the proposal: in the published schemas `PolicyType` is closed
-(`additionalProperties: false`) in both the YACAL and JACAL structure schemas, but
-`BundleType` is closed only in YACAL. A JACAL bundle therefore already accepts unknown
-properties today, `Metadata` among them. Whichever way the TC resolves that, the two
-serializations should presumably agree.
+An incidental finding from building the fragments has since been resolved: `BundleType`
+used to be closed only in the YACAL structure schema, so a JACAL bundle accepted unknown
+properties, `Metadata` among them. Since CSD-02 it is closed in both, like `PolicyType`, so
+this proposal is needed for a bundle in either serialization. Regression fixtures: YACAL
+err58, JACAL err49.
 
 ## Trying it
 

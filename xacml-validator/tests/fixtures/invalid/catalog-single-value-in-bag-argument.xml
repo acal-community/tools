@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Schema-valid, caught only by the model rules: string-is-in takes a single value and then a
+     bag, and is given two single values. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:policy:single-in-bag-argument"
+        Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit">
+  <Rule Id="permit-editors" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-is-in">
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">editor</Value>
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">editor</Value>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

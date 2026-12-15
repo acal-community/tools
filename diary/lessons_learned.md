@@ -650,6 +650,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [A hand-kept list of what a check covers drifts silently; derive it from the spec, or test it against the spec in both directions](records/lessons/hand-kept-coverage-lists-drift-test-them-against-the-spec.md)
 - [Validating the same policy in every serialization and comparing the verdicts finds conversion losses no single suite sees](records/lessons/a-differential-test-across-serializations-finds-what-each-misses.md)
 - [Round-tripping every fixture through a writer and back finds the reader's silent drops that its own tests cannot](records/lessons/a-writer-is-the-strongest-test-of-a-reader.md)
 - [A fixture written to exercise a reader can itself be an invalid source policy; check fixtures against the model rules, not only the schemas](records/lessons/hand-written-fixtures-can-encode-the-bug-under-test.md)

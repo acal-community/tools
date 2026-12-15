@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Schema-valid, and every catalog rule passes; caught only by the model rules. A designator
+     yields a bag, and string-starts-with takes two single values. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:policy:bag-in-starts-with"
+        Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit">
+  <Rule Id="permit-admins" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:string-starts-with">
+        <AttributeDesignator Category="urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
+            AttributeId="urn:example:attribute:role" DataType="urn:oasis:names:tc:acal:1.0:data-type:string"
+            MustBePresent="false"/>
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">adm</Value>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

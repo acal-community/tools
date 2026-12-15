@@ -83,6 +83,8 @@ jobs:
 
       - name: acal-rules
         if: ${{ !cancelled() }}
+        env:
+          ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
         run: pytest -q acal-rules
 
       - name: yacal-validator

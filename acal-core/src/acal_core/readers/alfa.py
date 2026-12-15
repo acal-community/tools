@@ -31,6 +31,8 @@ from typing import Any
 from lark import Lark, Token, Transformer, Tree, UnexpectedInput, v_args
 from lark.exceptions import VisitError
 
+from acal_rules.functions import SINGLE, signature
+
 from . import _bags
 
 # ---------------------------------------------------------------------------
@@ -112,18 +114,6 @@ _EQUALITY_TYPES: frozenset[str] = frozenset({
 _ORDERED_TYPES: frozenset[str] = frozenset({
     "string", "integer", "double", "date", "dateTime", "time",
 })
-
-# Function families that take single values in every argument position — the comparisons,
-# arithmetic, and the logical connectives. Used to decide whether a bag argument to an
-# explicitly named function call has to be reduced. Suffix matching is safe against the
-# bag-consuming families: "-set-equals" does not end with "-equal", and "-one-and-only",
-# "-bag-size", "-is-in", "-subset" and "-at-least-one-member-of" match nothing here.
-_SINGLE_VALUE_FUNCTION_SUFFIXES = (
-    "-equal", "-greater-than", "-less-than",
-    "-greater-than-or-equal", "-less-than-or-equal",
-    "-add", "-subtract", "-multiply", "-divide", "-mod", "-abs",
-)
-_SINGLE_VALUE_FUNCTION_NAMES = frozenset({"and", "or", "not", "n-of"})
 
 _ORDERING_SUFFIX: dict[str, str] = {
     ">":  "greater-than",
@@ -443,9 +433,6 @@ def _apply_return_type(fn_id: str) -> str | None:
 
 
 
-def _is_bag_valued(node: Any) -> bool:
-    """Whether an operand yields a bag (shared with the other readers, in _bags)."""
-    return _bags.is_bag_valued(node)
 
 def _operand_datatype(node: Any) -> tuple[str | None, bool]:
     """(datatype, is_declared) for a comparison operand.
@@ -882,6 +869,8 @@ class AlfaTransformer(Transformer):
         self._strict = strict
         self._fail_closed = fail_closed
         self._current_vars: dict[str, str] = {}
+        # VariableId -> (is a bag, type name), for bridging references to the variable.
+        self._var_kinds: dict[str, tuple[bool, str | None]] = {}
         self._ns_parts: list[str] = list(symbols.namespace_parts)
 
     def _decl_ns_parts(self, meta) -> list[str]:
@@ -1071,6 +1060,7 @@ class AlfaTransformer(Transformer):
         combining = None
         body_items: list = []
         self._current_vars = {}
+        self._var_kinds = {}
         for item in items[1:]:
             if isinstance(item, str):
                 combining = item
@@ -1266,6 +1256,12 @@ class AlfaTransformer(Transformer):
         expr = items[1] if len(items) > 1 else None
         var_id = ".".join(self._ns_parts + [name])
         self._current_vars[name] = var_id
+        if expr is not None:
+            # What bridging needs to know about a reference to this variable later.
+            self._var_kinds[var_id] = (
+                _bags.is_bag_valued(expr, self._var_kinds),
+                _bags.datatype_of(expr, self._var_kinds) or _operand_datatype(expr)[0],
+            )
         vd: dict = {"VariableId": var_id}
         if expr is not None:
             vd["Expression"] = expr
@@ -1380,7 +1376,8 @@ class AlfaTransformer(Transformer):
           applies it across their cross product. Operand order is preserved, so an
           ordering comparison keeps its orientation.
         """
-        return _bags.lift(fn_id, dtype, lhs, rhs, equality=is_equality)
+        return _bags.lift(fn_id, dtype, lhs, rhs, equality=is_equality,
+                          variables=self._var_kinds)
 
     def _comparison_datatype(self, op: str, lhs: Any, rhs: Any) -> str:
         """The datatype an infix comparison operates on.
@@ -1433,11 +1430,12 @@ class AlfaTransformer(Transformer):
             )
         apply: dict = {"FunctionId": fn_id}
         if args:
-            apply["Argument"] = [self._reduce_bag_argument(a, fn_id) for a in args]
+            apply["Argument"] = [
+                self._reduce_bag_argument(a, fn_id, i) for i, a in enumerate(args)]
         return {"Apply": apply}
 
-    def _reduce_bag_argument(self, argument: Any, fn_id: str) -> Any:
-        """Reduce a bag passed to an explicitly named single-value function.
+    def _reduce_bag_argument(self, argument: Any, fn_id: str, index: int) -> Any:
+        """Reduce a bag passed to an explicitly named function where it takes a single value.
 
         Bridged by reduction (`<type>-one-and-only`) rather than by the existential lift
         used for infix comparisons, and the difference is deliberate. An infix `==` is ALFA
@@ -1446,16 +1444,16 @@ class AlfaTransformer(Transformer):
         values, so the faithful reading is that the author means the single value. Reduction
         also works for functions that do not return a boolean — `any-of-any` cannot lift
         those, since it requires a Boolean function.
+
+        Whether position *index* takes a single value comes from the function's signature,
+        the validators' own table; a custom function has none, and is left alone.
         """
-        if not fn_id.startswith(_ACAL_FN):
-            return argument  # custom function: signature unknown, nothing to conclude
-        name = fn_id[len(_ACAL_FN):]
-        if not (name in _SINGLE_VALUE_FUNCTION_NAMES
-                or name.endswith(_SINGLE_VALUE_FUNCTION_SUFFIXES)):
+        sig = signature(fn_id)
+        if sig is None or sig.kind_at(index) != SINGLE:
             return argument
-        if not _is_bag_valued(argument):
+        if not _bags.is_bag_valued(argument, self._var_kinds):
             return argument
-        dtype, _ = _operand_datatype(argument)
+        dtype = _bags.datatype_of(argument, self._var_kinds) or _operand_datatype(argument)[0]
         if dtype not in _EQUALITY_TYPES:
             return argument  # no <type>-one-and-only to reduce with
         return {"Apply": {

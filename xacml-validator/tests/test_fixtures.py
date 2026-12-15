@@ -70,6 +70,8 @@ INVALID: dict[str, set[str]] = {
     "catalog-duplicate-attribute-after-expansion.xml": {"xacml:request-attribute-id-unique-within-entity"},
     "catalog-short-identifier-unresolved.xml": {"xacml:short-identifier-resolves"},
     "catalog-policyid-not-an-absolute-uri.xml": {"xacml:uri-values-are-valid"},
+    "catalog-bag-in-single-value-function.xml": {"xacml:no-bag-in-single-value-function"},
+    "catalog-single-value-in-bag-argument.xml": {"xacml:bag-argument-is-bag"},
 }
 
 INCOMPLETE: dict[str, tuple[str, str]] = {

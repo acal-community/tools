@@ -146,15 +146,19 @@ Policy:
             Expression:
               Value: "urn:oasis:names:tc:acal:1.0:attribute-category:resource"
         Condition:
-          XPathEntityAttributeSelector:
-            Path: "/med:record/@ward"
-            DataType: "urn:oasis:names:tc:acal:1.0:data-type:string"
-            ContextSelectorId: "urn:example:yacal:selector:resource-content"
-            Namespaces:
-              med: "urn:example:yacal:medical"
-            Expression:
-              VariableReference:
-                VariableId: current_entity
+          Apply:
+            FunctionId: "urn:oasis:names:tc:acal:1.0:function:string-is-in"
+            Argument:
+              - Value: cardiology
+              - XPathEntityAttributeSelector:
+                  Path: "/med:record/@ward"
+                  DataType: "urn:oasis:names:tc:acal:1.0:data-type:string"
+                  ContextSelectorId: "urn:example:yacal:selector:resource-content"
+                  Namespaces:
+                    med: "urn:example:yacal:medical"
+                  Expression:
+                    VariableReference:
+                      VariableId: current_entity
 """)
     result = validate(
         xml_file,
@@ -365,6 +369,7 @@ def test_bridged_bag_forms_do_not_fire(label, yaml_schemas, tmp_path):
 Policy:
   PolicyId: "urn:example:policy:bridged-{label}"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{{deny-unless-permit}}"
   CombinerInput:
     - Rule:
@@ -382,6 +387,7 @@ def test_unbridged_bag_is_reported_with_a_path(yaml_schemas, tmp_path):
 Policy:
   PolicyId: "urn:example:policy:unbridged"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:
@@ -406,6 +412,7 @@ def test_custom_function_is_not_second_guessed(yaml_schemas, tmp_path):
 Policy:
   PolicyId: "urn:example:policy:custom-fn"
   Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
   CombiningAlgId: "{deny-unless-permit}"
   CombinerInput:
     - Rule:

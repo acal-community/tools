@@ -61,6 +61,8 @@ STRUCTURAL_INVALID_FIXTURES = [
     # Since CSD-02 the YAML structure schema, like the JSON one, gives RequestEntityReference
     # "uniqueItems": true, so a repeated id is rejected before the constraint layer runs.
     "err13-requestreference-duplicate-entity-ids.yaml",
+    # BundleType is closed in both serializations; paired with JACAL err49.
+    "err58-bundle-unknown-property.yaml",
 ]
 
 CONSTRAINT_INVALID_RULES = {
@@ -103,6 +105,8 @@ CONSTRAINT_INVALID_RULES = {
     "err47-graph-indirect-repeat.yaml": "shortidset-reference-no-repeat",
     "err48-sharedvar-nested-variable-reference.yaml": "shared-variable-definition-no-variable-reference",
     "err50-bag-in-single-value-function.yaml": "no-bag-in-single-value-function",
+    "err59-bag-variable-in-single-value-function.yaml": "no-bag-in-single-value-function",
+    "err60-single-value-in-bag-argument.yaml": "bag-argument-is-bag",
     "err51-bundle-duplicate-shortid-names.yaml": "bundle-shortidset-shortid-name-unique",
     "err52-missingattributedetail-datatype-mismatch.yaml": "missingattributedetail-valuetype-datatype-agreement",
     "err53-quantified-iterant-not-boolean.yaml": "quantified-iterant-valuetype-datatype-boolean",

@@ -16,19 +16,28 @@
           "Id": "permit-by-entity",
           "Effect": "Permit",
           "Condition": {
-            "XPathEntityAttributeSelector": {
-              "Path": "/entity/@category",
-              "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
-              "MustBePresent": false,
-              "ContextSelectorId": "urn:example:jacal:selector:entity-node",
-              "Expression": {
-                "AttributeDesignator": {
-                  "Category": "urn:oasis:names:tc:acal:1.0:subject-category:access-subject",
-                  "AttributeId": "urn:example:jacal:subject:entity-ref",
-                  "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
-                  "MustBePresent": false
+            "Apply": {
+              "FunctionId": "urn:oasis:names:tc:acal:1.0:function:string-is-in",
+              "Argument": [
+                {"Value": "clinical"},
+                {
+                    "XPathEntityAttributeSelector": {
+                      "Path": "/entity/@category",
+                      "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
+                      "MustBePresent": false,
+                      "ContextSelectorId": "urn:example:jacal:selector:entity-node",
+                      "Expression": {
+                        "AttributeDesignator": {
+                          "Category": "urn:oasis:names:tc:acal:1.0:subject-category:access-subject",
+                          "AttributeId": "urn:example:jacal:subject:entity-ref",
+                          "DataType": "urn:oasis:names:tc:acal:1.0:data-type:string",
+                          "MustBePresent": false
+                        }
+                      }
+                    }
+          
                 }
-              }
+              ]
             }
           }
         }

@@ -51,14 +51,7 @@
                     {
                       "NamedArgument": {
                         "Name": "target-role",
-                        "Expression": {
-                          "AttributeDesignator": {
-                            "Category": "{access-subject}",
-                            "AttributeId": "urn:example:jacal:attribute:role",
-                            "DataType": "{string}",
-                            "MustBePresent": false
-                          }
-                        }
+                        "Expression": {"Value": "physician"}
                       }
                     }
                   ]

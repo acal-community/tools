@@ -1,4 +1,5 @@
 import json
+import os
 import warnings
 from pathlib import Path
 
@@ -662,9 +663,44 @@ def test_alfa_variable_declaration_and_reference():
     vd = var_defs[0]
     assert vd["VariableId"] == "com.example.myRole"
     rule = policy["CombinerInput"][0]["Rule"]
-    args = rule["Condition"]["Apply"]["Argument"]
-    assert "VariableReference" in args[0]
-    assert args[0]["VariableReference"]["VariableId"] == "com.example.myRole"
+    # The variable holds a designator, so a bag: `variable(myRole) == "admin"` is membership,
+    # bridged exactly as the designator itself would be.
+    cond = rule["Condition"]["Apply"]
+    assert cond["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-is-in"
+    single, bag = cond["Argument"]
+    assert single == {"Value": "admin"}
+    assert bag == {"VariableReference": {"VariableId": "com.example.myRole"}}
+
+
+def _alfa_text(tmp_path, body):
+    path = tmp_path / "p.alfa"
+    path.write_text("namespace com.example {\n  policy P apply denyOverrides {\n"
+                    + body + "\n  }\n}\n", encoding="utf-8")
+    return load_alfa(str(path))
+
+
+def test_alfa_named_call_reduces_a_bag_by_the_function_signature(tmp_path):
+    """Every function taking single values reduces a bag argument, not only the comparisons
+    a hand-kept list once named: string-starts-with was passed a bag before."""
+    doc = _alfa_text(tmp_path, """    rule R {
+      permit
+      condition stringStartsWith(Attributes.subject.role, "adm")
+    }""")
+    first, second = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"]
+    assert first["Apply"]["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-one-and-only"
+    assert "AttributeDesignator" in first["Apply"]["Argument"][0]
+    assert second == {"Value": "adm"}
+
+
+def test_alfa_named_call_reduces_a_bag_held_in_a_variable(tmp_path):
+    doc = _alfa_text(tmp_path, """    var r = Attributes.subject.role;
+    rule R {
+      permit
+      condition stringStartsWith(variable(r), "adm")
+    }""")
+    first, _ = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"]
+    assert first["Apply"]["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-one-and-only"
+    assert first["Apply"]["Argument"] == [{"VariableReference": {"VariableId": "com.example.r"}}]
 
 
 _SINGLE_VALUE_COMPARISONS = tuple(
@@ -2826,22 +2862,73 @@ def test_xacml3_response_is_refused_clearly(tmp_path):
         load_xacml(str(path))
 
 
+_SPEC_DIR_FOR_SHORT_IDS = Path(
+    os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "xacml-spec")
+)
+
+
+@pytest.fixture(scope="module")
+def predefined_short_ids():
+    """A factory for ShortIdSets holding the spec's predefined sets (core and XPath).
+
+    Short function names resolve only through a set, so without these the bag check would
+    see nothing in reader output that uses them. Skipped without a spec checkout.
+    """
+    shortids = pytest.importorskip("acal_rules.shortids")
+    from ruamel.yaml import YAML
+
+    files = [_SPEC_DIR_FOR_SHORT_IDS / f for f in (
+        "acal-core-yaml-v1.0-identifiers.yaml", "acal-xpath-yaml-v1.0-identifiers.yaml")]
+    if not all(f.is_file() for f in files):
+        pytest.skip(f"spec identifier files not found under {_SPEC_DIR_FOR_SHORT_IDS}")
+
+    def load(path):
+        return YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+
+    def make():
+        sets = shortids.ShortIdSets()
+        for f in files:
+            sets.add_predefined(f, load)
+        assert not sets.unreadable_files, sets.unreadable_files
+        return sets
+    return make
+
+
 # ---------------------------------------------------------------------------
 # No reader passes a bag to a single-value function (→ bag-to-single-value-bridging-is-the-
 # readers-job). Checked with the validators' own rule, from acal-rules.
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize(
-    "path,fmt",
-    [pytest.param(p, f, id=f"{f}/{p.name}") for p, f in _all_loadable_fixtures()],
-)
-def test_no_reader_passes_a_bag_to_a_single_value_function(path, fmt):
-    rules = pytest.importorskip("acal_rules.constraints")
+# Fixtures whose *source* passes a bag to a single-value function, so that a faithful
+# conversion does too. Each is kept for what else it tests; strict, so a reader change that
+# makes one pass is noticed.
+_SOURCE_PASSES_A_BAG = {
+    # XACML 3.0 Condition handing designators straight to xpath-node-match. ACAL has no
+    # xpathExpression-one-and-only, so only any-of could bridge it (the ACAL XPath profile's
+    # worked examples do exactly that), and a 2.0/3.0 Condition is converted as written
+    # (readers-of-foreign-languages-bridge-bags). Kept to test the argument swap.
+    "xacml/xpath-node-match.xml",
+}
+
+
+def _bag_sweep_params():
+    for p, f in _all_loadable_fixtures():
+        key = f"{f}/{p.name}"
+        marks = [pytest.mark.xfail(strict=True, reason="the source itself passes a bag")] \
+            if key in _SOURCE_PASSES_A_BAG else []
+        yield pytest.param(p, f, id=key, marks=marks)
+
+
+@pytest.mark.parametrize("path,fmt", list(_bag_sweep_params()))
+def test_no_reader_passes_a_bag_to_a_single_value_function(path, fmt, predefined_short_ids):
+    cardinality = pytest.importorskip("acal_rules.cardinality")
     doc = _load_fixture_or_skip(path, fmt)
     if doc is None:
         return
+    sets = predefined_short_ids()
+    sets.add_document(doc)
     found: list = []
-    rules._check_no_bag_in_single_value_function(doc, found, {})
+    cardinality.check_cardinality(doc, found, {"shortids": sets})
     assert found == [], [f"{i.path}: {i.message}" for i in found]
 
 

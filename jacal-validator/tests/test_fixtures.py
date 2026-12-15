@@ -73,6 +73,9 @@ STRUCTURAL_INVALID_FIXTURES: dict[str, str] = {
     # list with "uniqueItems": true, so duplicates are rejected structurally, before the
     # constraint layer runs. Since CSD-02 the YAML schema does the same (see YACAL err13).
     "err10-duplicate-requestentityreference-ids.json": "uniqueItems: RequestEntityReference must not repeat ids",
+    # BundleType is closed (since CSD-02; it was open in the JSON schema before). Paired
+    # with YACAL err58.
+    "err49-bundle-unknown-property.json": "additionalProperties: BundleType is closed",
 }
 
 # Constraint: semantic rule from the catalog or supplementary checker
@@ -87,6 +90,8 @@ CONSTRAINT_INVALID_FIXTURES: dict[str, str] = {
     "err07-duplicate-shortid-names.json": "jacal:bundle-shortidset-shortid-name-unique",
     "err08-request-duplicate-entity-ids.json": "jacal:request-entity-id-unique",
     "err38-bag-in-single-value-function.json": "jacal:no-bag-in-single-value-function",
+    "err50-bag-in-string-starts-with.json": "jacal:no-bag-in-single-value-function",
+    "err51-function-arity.json": "jacal:function-arity",
     "err09-request-duplicate-attribute-ids.json": "jacal:request-attribute-id-unique-within-entity",
     # err10 moved to STRUCTURAL_INVALID_FIXTURES — see the note there.
     "err11-requestentityreference-unresolved.json": "jacal:requestreference-requestentityreference-resolves",

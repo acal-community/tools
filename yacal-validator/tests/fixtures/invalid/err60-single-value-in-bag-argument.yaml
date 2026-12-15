@@ -1,0 +1,20 @@
+# ERROR FIXTURE: string-one-and-only takes a bag and is given a single value.
+# The reverse of err50; detected only by the supplementary check bag-argument-is-bag.
+Policy:
+  PolicyId: "urn:example:policy:single-value-in-bag-argument"
+  Version: "1.0"
+  ShortIdSetReference: ["urn:oasis:names:tc:acal:1.0:core:identifiers"]
+  CombiningAlgId: "{deny-unless-permit}"
+  CombinerInput:
+    - Rule:
+        Id: permit-readers
+        Effect: Permit
+        Condition:
+          Apply:
+            FunctionId: "{string-equal}"
+            Argument:
+              - Apply:
+                  FunctionId: "{string-one-and-only}"
+                  Argument:
+                    - Value: reader
+              - Value: reader
