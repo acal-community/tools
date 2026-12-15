@@ -17,7 +17,7 @@ This tool operates on the **ACAL 1.0** neutral data model. ACAL 1.0 is aligned w
 - Data type URNs: `urn:oasis:names:tc:acal:1.0:data-type:*`
 - Function URNs: `urn:oasis:names:tc:acal:1.0:function:*`
 
-XACML 2.0 and 3.0 inputs are remapped to ACAL 1.0 identifiers on load. XACML 4.0 inputs use ACAL 1.0 URNs natively.
+XACML 2.0 and 3.0 identifiers are converted to ACAL 1.0 ones on load, as acal-converter's README describes. XACML 4.0 inputs use ACAL 1.0 URNs natively.
 
 For ALFA policies: ALFA (Abbreviated Language for Authorization) was submitted to OASIS as a contribution to the XACML TC but was never published as a formally versioned standard. The ALFA reader is validated against the Axiomatics PDP 7.x ALFA dialect, which is the de-facto reference implementation. It includes extensions beyond the original OASIS submission — notably the `target clause` two-word keyword form, `apply` declared inside policy/policyset bodies, `and`/`or` as keyword operators, and `system.alfa`-style runtime declarations (`ruleCombinator`, `type`, `category`, `function`, `infix`). See [ALFA input](#alfa-input).
 
@@ -219,7 +219,7 @@ Output:
 acal-explain --from xacml legacy-policy.xml
 ```
 
-XACML 2.0, 3.0, and 4.0 are all accepted. Identifiers are remapped to ACAL 1.0 URNs before analysis.
+XACML 2.0, 3.0, and 4.0 are all accepted. XACML 2.0/3.0 identifiers are converted to ACAL 1.0 ones before analysis.
 
 ---
 

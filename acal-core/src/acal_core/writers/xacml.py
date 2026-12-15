@@ -31,6 +31,8 @@ import sys
 import xml.etree.ElementTree as ET
 from typing import Any, TextIO
 
+from .._signatures import SCOPES, argument_types
+
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
 JSONPATH_NS = "urn:oasis:names:tc:xacml:4.0:jsonpath:schema"
@@ -240,6 +242,8 @@ def _scalar(value: Any, where: str) -> str:
 
 class _Writer:
     def __init__(self, document: dict) -> None:
+        # ShortIdSetReferences of the enclosing scope objects, innermost last.
+        self._scopes: list[list[str]] = []
         bindings = _bindings(document)
         self.prefixes = {
             XACML4_NS: "",
@@ -250,6 +254,38 @@ class _Writer:
     # elements
 
     def element(self, name: str, obj: Any, where: str) -> _Node:
+        if name in SCOPES and isinstance(obj, dict):
+            refs = obj.get("ShortIdSetReference")
+            self._scopes.append(list(refs) if isinstance(refs, list) else [])
+            try:
+                return self._element(name, obj, where)
+            finally:
+                self._scopes.pop()
+        return self._element(name, obj, where)
+
+    def _arguments(self, apply_: dict, arguments: list, where: str) -> list[_Node]:
+        """An Apply's arguments; a bare string where the argument takes Integer, Double or
+        Boolean gets DataType String written.
+
+        In the document model a bare string cannot denote an Integer, Double or Boolean, so
+        there it is a String literal. In XML an untyped <Value> takes its argument's type
+        (ACAL §7.15), so without the DataType it would be read back as the number or Boolean.
+        """
+        first = arguments[0] if arguments else None
+        applied = (first.get("Function") or {}).get("Id") \
+            if isinstance(first, dict) and isinstance(first.get("Function"), dict) else None
+        types = argument_types(apply_.get("FunctionId"), applied, len(arguments),
+                               self._scopes[-1] if self._scopes else None)
+        nodes = []
+        for i, item in enumerate(arguments):
+            node = self.one_key(item, f"{where}[{i}]")
+            if (isinstance(item, dict) and set(item) == {"Value"} and isinstance(item["Value"], str)
+                    and types[i] in (_DT_INTEGER, _DT_DOUBLE, _DT_BOOLEAN)):
+                node.attrs.insert(0, ("DataType", _DT + "string"))
+            nodes.append(node)
+        return nodes
+
+    def _element(self, name: str, obj: Any, where: str) -> _Node:
         if name not in ELEMENTS:
             raise XACMLWriterError(f"{where}: <{name}> is not an XACML 4.0 element this writer knows")
         if not isinstance(obj, dict):
@@ -291,6 +327,9 @@ class _Writer:
                         raise XACMLWriterError(f"{where}.{key}: must be {shape}")
                 elif kind in ("items", "values") and not isinstance(value, list):
                     raise XACMLWriterError(f"{where}.{key}: must be an array")
+                if name == "Apply" and key == "Argument":
+                    node.children.extend(self._arguments(obj, value, f"{where}.{key}"))
+                    continue
                 node.children.extend(self.children(key, kind, value, f"{where}.{key}"))
         return node
 

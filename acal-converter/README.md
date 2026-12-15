@@ -8,7 +8,7 @@ Converts policy documents between ACAL serialization formats, and reads legacy X
 |---|---|---|---|
 | YACAL (`.yaml`) | JACAL (`.json`) | ↔ bidirectional | Lossless round-trip |
 | JACAL (`.json`) | YACAL (`.yaml`) | ↔ bidirectional | Lossless round-trip |
-| XACML 2.0–4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum); V2.0/V3.0 require identifier remapping |
+| XACML 2.0–4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum); 2.0/3.0 identifiers convert as [XACML identifiers](#xacml-identifiers) describes |
 | Axiomatics PDP 7.x ALFA dialect (`.alfa`) | YACAL or JACAL | → input only | See [ALFA input](#alfa-input) |
 
 YACAL and JACAL represent the same ACAL data model — one in YAML, one in JSON. Conversion between them is always lossless.
@@ -96,6 +96,30 @@ refuses it: without its file, the reader can't tell `records` inside `axiomatics
 from `aerospace.aerospace` (absolute). The rewrite itself is not reported as a loss, since the source had no policy id
 to keep, and `--strict` allows it. The mapping is in the conversion report, and
 `--provenance` stamps it into the document.
+
+XACML 2.0 and 3.0 typed PolicyId as `xs:anyURI`, which allows a relative id such as `root`.
+Those are qualified the same way, `<base>root`, with every `PolicyIdReference` and
+`PolicySetIdReference` to them. References match exactly, so a referenced policy converted
+separately with the same `--policy-id-base` gets the same id. The author chose the id, so each
+rewrite is a conversion note, and `--strict` refuses it.
+
+### XACML identifiers
+
+An XACML 1.0, 2.0 or 3.0 identifier converts by what the ACAL specifications say about it, never
+by pattern:
+
+| The XACML identifier is… | It converts to |
+|---|---|
+| listed as the deprecated identifier of an ACAL item in ACAL's conformance tables, or one of the attribute categories ACAL Annex D.2 names for translation | that ACAL identifier |
+| an XACML 1.0/2.0 identifier XACML 3.0 replaced (§10.2.9), such as the XQuery duration types | the ACAL identifier for its XACML 3.0 replacement |
+| an item ACAL kept the name of but redefined (the combining algorithms, `or`, `and`, `n-of`, the `x500Name` equality functions, `access-permitted`) | its ACAL namesake, with a conversion note saying what changed |
+| one of the 14 functions whose arguments ACAL swapped (`string-starts-with`, `*-regexp-match`, …) or `xpath-node-match` | its ACAL namesake, with the arguments reordered, exactly |
+| a legacy XACML 1.0/1.1 combining algorithm (`deny-overrides`, `permit-overrides`, `ordered-*`), which ACAL removed | its ACAL namesake, with a note that Indeterminate children combine differently; refused under `--strict` |
+| any other standard function or combining algorithm, such as `only-one-applicable` | refused: ACAL has nothing to convert it to |
+| anything else, such as an attribute id of your own in the XACML namespace | kept exactly as written |
+
+`uri-string-concatenate` (XACML 2.0) has no ACAL function and is written out exactly as
+`anyURI-from-string(string-concatenate(string-from-anyURI(uri), …))`.
 
 ### Format auto-detection
 

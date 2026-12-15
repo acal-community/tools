@@ -650,6 +650,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [Before encoding what a function or algorithm means, read its definition in the source spec; a recalled definition can be wrong, and an oracle case may not tell](records/lessons/check-recalled-semantics-against-the-source-text.md)
 - [A hand-kept list of what a check covers drifts silently; derive it from the spec, or test it against the spec in both directions](records/lessons/hand-kept-coverage-lists-drift-test-them-against-the-spec.md)
 - [A hand-written fixture can encode the bug it should catch, an invalid source policy or the reader's own mistake; check fixtures against the model rules and real documents, not only the schemas](records/lessons/hand-written-fixtures-can-encode-the-bug-under-test-2.md)
 - [A conversion that validates and round-trips identically across the hub can still decide differently from its source; only a type clash or a decision oracle shows it](records/lessons/valid-and-lossless-is-not-the-same-decision.md)

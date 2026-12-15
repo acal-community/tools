@@ -24,7 +24,7 @@ from typing import Any
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
 from ._names import is_xml_name
-from ._xacml_identifiers import optional_datatype, remap_identifier
+from ._xacml_identifiers import classify, optional_datatype, remap_identifier
 
 
 class XACMLVersion(Enum):
@@ -78,6 +78,8 @@ _SYMMETRIC_HIGHER_ORDER = frozenset(
     f"urn:oasis:names:tc:acal:1.0:function:{name}"
     for name in ("any-of", "all-of", "any-of-any", "all-of-all", "map")
 )
+_ACAL_FN = "urn:oasis:names:tc:acal:1.0:function:"
+_XACML2_URI_STRING_CONCATENATE = "urn:oasis:names:tc:xacml:2.0:function:uri-string-concatenate"
 _ACAL_ALL_OF_ANY = "urn:oasis:names:tc:acal:1.0:function:all-of-any"
 _ACAL_ANY_OF_ALL = "urn:oasis:names:tc:acal:1.0:function:any-of-all"
 
@@ -287,7 +289,9 @@ def load(path: str, strict: bool = False) -> dict[str, Any]:
         # (→ xacml4-reader-is-the-writer-inverse).
         from .xacml4 import Reader
         return Reader(in_scope, strict=strict).document(root)
-    doc = _Converter(ns, version, strict=strict, in_scope=in_scope).convert_root(root)
+    converter = _Converter(ns, version, strict=strict, in_scope=in_scope)
+    doc = converter.convert_root(root)
+    converter.report_identifier_notes()
     return _strip_nulls(doc)
 
 
@@ -376,15 +380,39 @@ class _Converter:
         self._in_scope = in_scope or {}
         # rewritten local identifier -> the source identifier it came from
         self._local_ids: dict[str, str] = {}
-        self._quantified_count = 0  # variables of quantified expressions the reader writes
         self._version = version
         self._strict = strict
+        # XACML identifier -> what ACAL changed about it; reported once per document.
+        self._identifier_notes: dict[str, str] = {}
 
     def _t(self, name: str) -> str:
         return f"{{{self._ns}}}{name}"
 
+    def _map(self, value: str | None) -> str | None:
+        """An XACML identifier as its ACAL one (readers/_xacml_identifiers.py)."""
+        if not value:
+            return value
+        mapping = classify(value)
+        if mapping.kind == "unsupported":
+            raise XACMLUnsupportedFeatureError(
+                f"{value} has no ACAL equivalent: ACAL does not define this XACML "
+                f"{'combining algorithm' if 'combining-algorithm' in value else 'function'}, "
+                "so there is nothing to convert it to."
+            )
+        if mapping.kind == "legacy" and self._strict:
+            raise XACMLUnsupportedFeatureError(mapping.note)
+        if mapping.note:
+            self._identifier_notes.setdefault(value, mapping.note)
+        return mapping.value
+
+    def report_identifier_notes(self) -> None:
+        """One conversion note per XACML identifier ACAL redefined or removed."""
+        for value, note in self._identifier_notes.items():
+            warnings.warn(f"{value} was converted to its ACAL namesake. {note}",
+                          UserWarning, stacklevel=3)
+
     def _ident(self, value: str | None) -> str | None:
-        mapped = remap_identifier(value)
+        mapped = self._map(value)
         self._require_uri(mapped, value)
         return mapped
 
@@ -397,10 +425,10 @@ class _Converter:
     def _attribute_id(self, value: str | None) -> str | None:
         """An AttributeId: remapped, but not checked here. A relative one (XACML 2.0/3.0
         allowed `role`) is qualified with a base after reading, like ALFA's, and reported."""
-        return remap_identifier(value)
+        return self._map(value)
 
     def _dt(self, value: str | None) -> str | None:
-        self._require_uri(remap_identifier(value), value)
+        self._require_uri(self._map(value), value)
         return optional_datatype(value)
 
     def _require_uri(self, mapped: str | None, raw: str | None) -> None:
@@ -940,6 +968,8 @@ class _Converter:
         """An <Apply> as an ACAL expression (usually an Apply; see the swaps below)."""
         raw_fn = elem.get("FunctionId")
         self._reject_xpath_function(raw_fn)
+        if raw_fn == _XACML2_URI_STRING_CONCATENATE:
+            return self._uri_string_concatenate(elem)
         apply: dict = {"FunctionId": self._ident(raw_fn)}
         _set_if(apply, "Description", self._text(elem, "Description"))
         args: list = []
@@ -963,15 +993,37 @@ class _Converter:
         _set_if(apply, "Argument", args or None)
         return {"Apply": apply}
 
+    def _uri_string_concatenate(self, elem: ET.Element) -> dict:
+        """XACML 2.0's uri-string-concatenate, which ACAL does not have, written exactly.
+
+        It appended one or more strings to an anyURI and returned an anyURI (XACML 3.0 lists
+        it for future deprecation). ACAL has the three pieces: the URI as a string, the
+        strings concatenated, the result as an anyURI again.
+        """
+        args = [expr for child in elem if _local(child) != "Description"
+                for expr in [self._expr_elem(child)] if expr is not None]
+        if len(args) < 2:
+            raise XACMLUnsupportedFeatureError(
+                "uri-string-concatenate takes an anyURI and one or more strings.")
+        uri, *strings = args
+        return {"Apply": {"FunctionId": f"{_ACAL_FN}anyURI-from-string", "Argument": [
+            {"Apply": {"FunctionId": f"{_ACAL_FN}string-concatenate", "Argument": [
+                {"Apply": {"FunctionId": f"{_ACAL_FN}string-from-anyURI", "Argument": [uri]}},
+                *strings,
+            ]}},
+        ]}}
+
     def _swap_applied_function(self, fn_id: str, args: list, raw_applied: str) -> dict | None:
         """Reorder a higher-order function's values for a function ACAL swapped.
 
         any-of(f, x, B) calls f(x, b); with f's arguments swapped in ACAL, any-of(f, B, x)
         calls f(b, x), the same test. That holds for every higher-order function that treats
-        its two value arguments alike. all-of-any and any-of-all do not: the quantifiers
-        follow the positions. Those are written out with quantified expressions, which name
-        each value explicitly. Returns the whole expression, or None after reordering *args*
-        in place.
+        its two value arguments alike. all-of-any and any-of-all do not, but each is the other
+        with the bags exchanged: XACML all-of-any(f, A, B) holds when every a in A has some b
+        in B with f(a, b), the ACAL f(b, a); that is ACAL any-of-all(f, B, A), which holds when
+        every a in A has some b in B with f(b, a). any-of-all likewise becomes all-of-any.
+        Returns the whole expression when it changes the function, or None after reordering
+        *args* in place.
         """
         name = raw_applied.rsplit(":", 1)[-1]
         if len(args) != 3:
@@ -988,32 +1040,8 @@ class _Converter:
                 "know how to reorder its arguments."
             )
         function, first, second = args
-        self._quantified_count += 1
-        outer_var = f"acal-convert.q{self._quantified_count}a"
-        inner_var = f"acal-convert.q{self._quantified_count}b"
-        # XACML: all-of-any(f, A, B) holds if for every a in A some b in B has f(a, b), where
-        # the XACML f(a, b) is the ACAL f(b, a). any-of-all is the same with the quantifiers
-        # exchanged.
-        outer, inner = ("ForAll", "ForAny") if fn_id == _ACAL_ALL_OF_ANY else ("ForAny", "ForAll")
-        warnings.warn(
-            f"{fn_id.rsplit(':', 1)[-1]} applies {name}, whose arguments ACAL swapped, and "
-            "cannot simply reorder its own; it is written out as nested quantified expressions "
-            f"({outer} and {inner}), which test the same thing.",
-            UserWarning, stacklevel=2,
-        )
-        return {outer: {
-            "VariableId": outer_var,
-            "Domain": first,
-            "Iterant": {inner: {
-                "VariableId": inner_var,
-                "Domain": second,
-                "Iterant": {"Apply": {
-                    "FunctionId": function["Function"]["Id"],
-                    "Argument": [{"VariableReference": {"VariableId": inner_var}},
-                                 {"VariableReference": {"VariableId": outer_var}}],
-                }},
-            }},
-        }}
+        other = _ACAL_ANY_OF_ALL if fn_id == _ACAL_ALL_OF_ANY else _ACAL_ALL_OF_ANY
+        return {"Apply": {"FunctionId": other, "Argument": [function, second, first]}}
 
     def _lift_xpath_function(self, fn_id: str, args: list) -> dict:
         """Bridge a bag passed straight to an XACML 3.0 XPath function; returns the Apply body.
@@ -1072,7 +1100,7 @@ class _Converter:
         """A value's DataType as an ACAL identifier."""
         if not raw:
             return None
-        mapped = remap_identifier(raw)
+        mapped = self._map(raw)
         self._require_uri(mapped, raw)
         return mapped
 

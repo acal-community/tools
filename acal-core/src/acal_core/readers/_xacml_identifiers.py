@@ -1,54 +1,185 @@
+"""Identifiers: XACML 1.0, 2.0 and 3.0 → ACAL 1.0, by what the specifications say is equivalent.
+
+An XACML identifier is never moved into ACAL's namespace by pattern. It is classified:
+
+``equivalent``
+    ACAL's conformance tables list it as the deprecated identifier of an ACAL item
+    (``_xacml_equivalents``, generated from the tables), or Annex D.2 names the ACAL category
+    a translation must use. XACML 3.0 itself replaced some XACML
+    1.0/2.0 identifiers with newer ones (XACML 3.0 §10.2.9); those are followed to their
+    XACML 3.0 identifier first.
+``redefined``
+    ACAL keeps an item of the same name but does not list the XACML identifier, because it
+    redefined the item. Mapped to the ACAL item; *note* says what changed, and is reported
+    once per document. The 14 functions whose arguments ACAL swapped (and xpath-node-match)
+    are exact once the reader reorders their arguments, so they carry no note.
+``legacy``
+    An XACML 1.0/1.1 combining algorithm that XACML 3.0 kept only for compatibility and ACAL
+    removed. Mapped to its ACAL namesake, which combines Indeterminate children differently:
+    a loss, reported, and refused under --strict.
+``unsupported``
+    A standard XACML function or combining algorithm with no ACAL item at all (for example
+    only-one-applicable). Refused: there is nothing to convert it to.
+``kept``
+    Any other identifier, including XACML-namespace ones ACAL does not define (an attribute
+    id from a test suite, say). It is already a URI, so it stays exactly as written; moving it
+    into ACAL's reserved namespace would invent an identifier the spec does not define.
+``acal``
+    Already an ACAL identifier.
 """
-Identifier remapping: XACML 3.0 URNs → ACAL 1.0 URNs.
+from __future__ import annotations
 
-XACML 4.0 policies already use ACAL 1.0 identifiers internally, so this
-module is only applied when converting from XACML 3.0.  Calling it on an
-already-ACAL identifier is safe — nothing matches, so the value passes through
-unchanged.
-"""
+from dataclasses import dataclass
 
-import re
+from ._xacml_equivalents import EQUIVALENTS
 
-_XACML_VER = r"\d+\.\d+"
+_ACAL = "urn:oasis:names:tc:acal:1.0:"
+_XACML = "urn:oasis:names:tc:xacml:"
+_X1, _X2, _X3 = _XACML + "1.0:", _XACML + "2.0:", _XACML + "3.0:"
+_ACAL_STRING_DT = _ACAL + "data-type:string"
+_XQUERY = "http://www.w3.org/TR/2002/WD-xquery-operators-20020816#"
+_XSD = "http://www.w3.org/2001/XMLSchema#"
 
-# urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides
-# urn:oasis:names:tc:xacml:1.0:policy-combining-algorithm:deny-overrides
-_COMBINING_RE = re.compile(
-    r"^urn:oasis:names:tc:xacml:"
-    + _XACML_VER
-    + r":(?:rule|policy)-combining-algorithm:(.+)$"
+# XACML 3.0 §10.2.9, "Identifiers planned for future deprecation": XACML 1.0/2.0 identifiers
+# with newer XACML 3.0 alternatives. The XPath 1.0 functions have no ACAL form and are refused
+# by the reader; uri-string-concatenate is rewritten by the reader (see xacml.py); the legacy
+# combining algorithms are below.
+_DURATION_FUNCTIONS = (
+    "dayTimeDuration-equal", "yearMonthDuration-equal",
+    "dateTime-add-dayTimeDuration", "dateTime-add-yearMonthDuration",
+    "dateTime-subtract-dayTimeDuration", "dateTime-subtract-yearMonthDuration",
+    "date-add-yearMonthDuration", "date-subtract-yearMonthDuration",
+    *(f"{t}-{op}" for t in ("dayTimeDuration", "yearMonthDuration") for op in (
+        "intersection", "at-least-one-member-of", "union", "subset", "set-equals",
+        "one-and-only", "bag-size", "is-in", "bag")),
+)
+XACML3_REPLACEMENTS: dict[str, str] = {
+    _XQUERY + "dayTimeDuration": _XSD + "dayTimeDuration",
+    _XQUERY + "yearMonthDuration": _XSD + "yearMonthDuration",
+    **{f"{_X1}function:{name}": f"{_X3}function:{name}" for name in _DURATION_FUNCTIONS},
+    **{f"{_X1}function:{name}": f"{_X3}function:{name}"
+       for name in ("any-of", "all-of", "any-of-any", "map")},
+}
+
+# ACAL Annex D.2: "The following attribute category identifiers MUST be used when an XACML 3.0
+# or earlier policy or request is translated into ACAL 1.0", for the attributes XACML placed in
+# its Resource, Action and Environment sections. The conformance tables list the subject
+# categories with their XACML identifiers, but not these three.
+ANNEX_D2_CATEGORIES: dict[str, str] = {
+    f"{_X3}attribute-category:{name}": f"{_ACAL}attribute-category:{name}"
+    for name in ("resource", "action", "environment")
+}
+
+_ALGORITHM_NOTE = (
+    "ACAL defines one combining algorithm where XACML had separate rule- and policy-combining "
+    "ones (ACAL Annex E), and does not list the XACML identifier as equivalent; the decision "
+    "can differ where a child evaluates to Indeterminate."
+)
+_LOGICAL_NOTE = (
+    "ACAL's {name} may evaluate its arguments in any order (ACAL Annex C.3.5), where XACML "
+    "evaluated them first to last; the result can differ where an argument is Indeterminate."
+)
+_X500_NOTE = (
+    "ACAL's x500Name equality compares Relative Distinguished Names by RFC 5280 Section 7.1 "
+    "after parsing by RFC 4514 Section 3 (ACAL Annex C.3.1), so {name} can give a different "
+    "result for the same names."
+)
+_ACCESS_PERMITTED_NOTE = (
+    "ACAL's access-permitted defines its result for a nested Deny, NotApplicable or "
+    "Indeterminate decision (ACAL Annex C.3.16); XACML defined only Permit."
+)
+_LEGACY_NOTE = (
+    "{name} is a legacy XACML 1.0/1.1 algorithm, which ACAL removed. It was converted to ACAL's "
+    "{acal}, which combines Indeterminate children differently (XACML 3.0 Annex C.10 to C.13; "
+    "ACAL Annex E): the decision can differ where a child evaluates to Indeterminate."
 )
 
-# http://www.w3.org/2001/XMLSchema#string  →  acal:data-type:string
-_XSD_TYPE_RE = re.compile(r"^http://www\.w3\.org/2001/XMLSchema#(.+)$")
+# XACML identifier -> (ACAL identifier, note or None). Every ACAL identifier here is one the
+# spec lists with no XACML identifier (a test checks), and every XACML identifier one that
+# XACML 3.0 defines.
+REDEFINED: dict[str, tuple[str, str | None]] = {}
+for _name in ("deny-overrides", "permit-overrides", "ordered-deny-overrides",
+              "ordered-permit-overrides", "deny-unless-permit", "permit-unless-deny"):
+    for _kind in ("rule", "policy"):
+        REDEFINED[f"{_X3}{_kind}-combining-algorithm:{_name}"] = (
+            f"{_ACAL}combining-algorithm:{_name}", _ALGORITHM_NOTE)
+for _kind in ("rule", "policy"):
+    REDEFINED[f"{_X1}{_kind}-combining-algorithm:first-applicable"] = (
+        f"{_ACAL}combining-algorithm:first-applicable", _ALGORITHM_NOTE)
+for _name in ("or", "and", "n-of"):
+    REDEFINED[f"{_X1}function:{_name}"] = (f"{_ACAL}function:{_name}", _LOGICAL_NOTE.format(name=_name))
+for _name in ("x500Name-equal", "x500Name-is-in", "x500Name-intersection",
+              "x500Name-at-least-one-member-of", "x500Name-union", "x500Name-subset",
+              "x500Name-set-equals", "x500Name-match"):
+    REDEFINED[f"{_X1}function:{_name}"] = (f"{_ACAL}function:{_name}", _X500_NOTE.format(name=_name))
+REDEFINED[f"{_X3}function:access-permitted"] = (f"{_ACAL}function:access-permitted", _ACCESS_PERMITTED_NOTE)
+# Swapped arguments: exact once the reader reorders them, so no note.
+for _xacml_id in (
+    f"{_X3}function:string-starts-with", f"{_X3}function:anyURI-starts-with",
+    f"{_X3}function:string-ends-with", f"{_X3}function:anyURI-ends-with",
+    f"{_X3}function:string-contains", f"{_X3}function:anyURI-contains",
+    f"{_X1}function:rfc822Name-match", f"{_X1}function:string-regexp-match",
+    f"{_X2}function:anyURI-regexp-match", f"{_X2}function:ipAddress-regexp-match",
+    f"{_X2}function:dnsName-regexp-match", f"{_X2}function:rfc822Name-regexp-match",
+    f"{_X2}function:x500Name-regexp-match", f"{_X3}function:xpath-node-match",
+):
+    REDEFINED[_xacml_id] = (_ACAL + "function:" + _xacml_id.rsplit(":", 1)[-1], None)
 
-# All other urn:...xacml:<ver>:<remainder>  →  urn:...acal:1.0:<remainder>
-_XACML_URN_RE = re.compile(
-    r"^urn:oasis:names:tc:xacml:" + _XACML_VER + r":(.+)$"
-)
+LEGACY: dict[str, str] = {
+    f"{_X1}rule-combining-algorithm:deny-overrides": f"{_ACAL}combining-algorithm:deny-overrides",
+    f"{_X1}policy-combining-algorithm:deny-overrides": f"{_ACAL}combining-algorithm:deny-overrides",
+    f"{_X1}rule-combining-algorithm:permit-overrides": f"{_ACAL}combining-algorithm:permit-overrides",
+    f"{_X1}policy-combining-algorithm:permit-overrides": f"{_ACAL}combining-algorithm:permit-overrides",
+    f"{_XACML}1.1:rule-combining-algorithm:ordered-deny-overrides":
+        f"{_ACAL}combining-algorithm:ordered-deny-overrides",
+    f"{_XACML}1.1:policy-combining-algorithm:ordered-deny-overrides":
+        f"{_ACAL}combining-algorithm:ordered-deny-overrides",
+    f"{_XACML}1.1:rule-combining-algorithm:ordered-permit-overrides":
+        f"{_ACAL}combining-algorithm:ordered-permit-overrides",
+    f"{_XACML}1.1:policy-combining-algorithm:ordered-permit-overrides":
+        f"{_ACAL}combining-algorithm:ordered-permit-overrides",
+}
 
-_ACAL_BASE = "urn:oasis:names:tc:acal:1.0"
-_ACAL_STRING_DT = f"{_ACAL_BASE}:data-type:string"
+
+@dataclass(frozen=True)
+class Mapping:
+    kind: str  # equivalent, redefined, legacy, unsupported, kept, acal
+    value: str
+    note: str | None = None
+
+
+def _is_standard_operation(identifier: str) -> bool:
+    """A standard XACML function or combining algorithm (one ACAL must define to convert)."""
+    return identifier.startswith(_XACML) and (
+        ":function:" in identifier or "combining-algorithm:" in identifier)
+
+
+def classify(value: str) -> Mapping:
+    """How an XACML identifier converts to ACAL."""
+    if value.startswith(_ACAL):
+        return Mapping("acal", value)
+    current = XACML3_REPLACEMENTS.get(value, value)
+    if current in EQUIVALENTS:
+        return Mapping("equivalent", EQUIVALENTS[current])
+    if current in ANNEX_D2_CATEGORIES:
+        return Mapping("equivalent", ANNEX_D2_CATEGORIES[current])
+    if current in REDEFINED:
+        acal, note = REDEFINED[current]
+        return Mapping("redefined", acal, note)
+    if value in LEGACY:
+        acal = LEGACY[value]
+        return Mapping("legacy", acal, _LEGACY_NOTE.format(
+            name=value.rsplit(":", 1)[-1], acal=acal.rsplit(":", 1)[-1]))
+    if _is_standard_operation(value):
+        return Mapping("unsupported", value)
+    return Mapping("kept", value)
 
 
 def remap_identifier(value: str | None) -> str | None:
-    """Return the ACAL 1.0 equivalent of an XACML identifier, or the value unchanged."""
+    """The ACAL identifier for an XACML one, by ``classify``; unsupported ones unchanged."""
     if not value:
         return value
-
-    m = _COMBINING_RE.match(value)
-    if m:
-        return f"{_ACAL_BASE}:combining-algorithm:{m.group(1)}"
-
-    m = _XSD_TYPE_RE.match(value)
-    if m:
-        return f"{_ACAL_BASE}:data-type:{m.group(1)}"
-
-    m = _XACML_URN_RE.match(value)
-    if m:
-        return f"{_ACAL_BASE}:{m.group(1)}"
-
-    return value
+    return classify(value).value
 
 
 def optional_datatype(raw_dt: str | None) -> str | None:

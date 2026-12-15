@@ -1068,7 +1068,9 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 # Index of the other entries in force
 
 - [ALFA policy names and relative XACML 2.0/3.0 PolicyIds become <policy-id-base><name> URIs, references alike; the XACML rewrite is reported; anonymous ALFA rules are rule_<n>](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
-- [The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route a function is applied by](records/decisions/xacml-reader-reorders-functions-acal-swapped.md)
+- [XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes with a note, legacy algorithms with a loss note, other standard operations refused, everything else kept](records/decisions/xacml-identifiers-convert-by-the-spec-tables.md)
+- [The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route; all-of-any and any-of-all exchange with their bags](records/decisions/xacml-reader-reorders-functions-acal-swapped-2.md)
+- [An untyped XACML 4.0 <Value> in a function argument is read as that argument's type; the writer states DataType String where a string sits under an Integer, Double or Boolean argument](records/decisions/xacml4-untyped-values-take-their-argument-type.md)
 - [The YACAL writer never wraps long strings: ruamel.yaml's wrapping could change a string's content](records/decisions/yacal-writer-never-wraps-lines.md)
 - [An ALFA file that declares no policy raises ALFANoPolicyError naming --include, instead of converting to {}](records/decisions/alfa-declaration-libraries-are-refused-as-policies.md)
 - [Every validator checks URI-typed properties against the readers' own identifier-URI rule, which lives once in acal-rules](records/decisions/uri-values-must-be-valid-identifier-uris.md)
@@ -1089,6 +1091,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 Superseded or retired: history and what did not work, never current rules.
 
 - Supplementary checks enforce typing and resolve short identifiers strictly; bag versus single value is decided from one function-signature table that the readers' bridging also uses — superseded by [expression-checks-come-from-one-function-signature-table](records/decisions/expression-checks-come-from-one-function-signature-table.md)
+- The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route a function is applied by — superseded by [xacml-reader-reorders-functions-acal-swapped-2](records/decisions/xacml-reader-reorders-functions-acal-swapped-2.md)
 - ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n> — superseded by [spoke-policy-ids-are-qualified-with-a-base](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
 - Readers of foreign languages bridge bags to single-value functions through one shared module; the XACML 4.0 hub reader never does — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions.md)
 - Supplementary checks may enforce typing and resolve short identifiers strictly; written once, shared by every validator — superseded by [bag-checks-come-from-one-function-signature-table](records/decisions/bag-checks-come-from-one-function-signature-table.md)

@@ -226,6 +226,8 @@ def test_xacml_unused_xpath_1_0_declaration_is_dropped():
     version it cannot support, and nothing that affects evaluation is lost."""
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        # ACAL redefined the XACML combining algorithms: that note is expected here.
+        warnings.filterwarnings("ignore", message=r".* was converted to its ACAL namesake")
         policy = load_xacml(str(XACML3 / "xpath-version.xml"))["Policy"]
     assert "PolicyDefaults" not in policy
 
@@ -341,6 +343,8 @@ def test_xacml3_foreign_default_namespace_on_a_selector_warns(tmp_path):
 def test_xacml_document_default_namespace_on_a_selector_is_silent():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        # ACAL redefined the XACML combining algorithms: that note is expected here.
+        warnings.filterwarnings("ignore", message=r".* was converted to its ACAL namesake")
         load_xacml(str(XACML3 / "xpath-selector.xml"))
 
 
@@ -436,6 +440,8 @@ def test_xacml3_rewritten_ids_that_collide_raise(tmp_path):
 def test_xacml3_valid_rule_ids_are_untouched():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        # ACAL redefined the XACML combining algorithms: that note is expected here.
+        warnings.filterwarnings("ignore", message=r".* was converted to its ACAL namesake")
         load_xacml(str(XACML3 / "xpath-selector.xml"))
 
 
@@ -3311,25 +3317,22 @@ def test_xacml_symmetric_higher_order_function_swaps_its_values(tmp_path):
     assert "AttributeDesignator" in first and second == {"Value": "^a.*"}
 
 
-@pytest.mark.parametrize("outer, quantifiers", [
-    ("all-of-any", ("ForAll", "ForAny")), ("any-of-all", ("ForAny", "ForAll"))])
-def test_xacml_asymmetric_higher_order_function_becomes_quantified(outer, quantifiers, tmp_path):
+@pytest.mark.parametrize("outer, becomes", [("all-of-any", "any-of-all"), ("any-of-all", "all-of-any")])
+def test_xacml_asymmetric_higher_order_function_exchanges_with_its_bags(outer, becomes, tmp_path):
+    """XACML all-of-any(f, A, B) with f's arguments swapped in ACAL is ACAL any-of-all(f, B, A)
+    (every a has some b with f(b, a)); any-of-all likewise becomes all-of-any. Both XACML 3.0
+    and ACAL define any-of-all as: every value of the second bag has some value of the first."""
     patterns = (f'<Apply FunctionId="{_X1}string-bag">'
                 f'<AttributeValue {_STR}>^a</AttributeValue></Apply>')
     path = _condition_policy(tmp_path, (
         f'<Apply FunctionId="{_X1}{outer}"><Function FunctionId="{_X1}string-regexp-match"/>'
         f'{patterns}{_SUBJECT_DESIGNATOR}</Apply>'))
-    with pytest.warns(UserWarning, match="quantified"):
-        cond = _condition(load_xacml(str(path)))
-    q1 = cond[quantifiers[0]]
-    q2 = q1["Iterant"][quantifiers[1]]
-    assert "Apply" in q1["Domain"]  # the patterns
-    assert "AttributeDesignator" in q2["Domain"]  # the values
-    call = q2["Iterant"]["Apply"]
-    assert call["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-regexp-match"
-    # value (inner variable) first, pattern (outer variable) second
-    assert call["Argument"] == [{"VariableReference": {"VariableId": q2["VariableId"]}},
-                                {"VariableReference": {"VariableId": q1["VariableId"]}}]
+    cond = _condition(load_xacml(str(path)))["Apply"]
+    assert cond["FunctionId"] == f"urn:oasis:names:tc:acal:1.0:function:{becomes}"
+    function, first, second = cond["Argument"]
+    assert function == {"Function": {"Id": "urn:oasis:names:tc:acal:1.0:function:string-regexp-match"}}
+    assert "AttributeDesignator" in first  # the values (second in XACML) now first
+    assert "Apply" in second  # the patterns
 
 
 def test_xacml2_condition_with_a_swapped_function_is_reordered(tmp_path):

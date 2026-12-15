@@ -320,3 +320,32 @@ def test_profile_prefix_avoids_a_prefix_the_document_binds_elsewhere(schema_chec
     assert 'xmlns:xp1="urn:oasis:names:tc:xacml:4.0:xpath:schema"' in xml
     assert '<xp1:XPathAttributeSelector' in xml
     assert schema_check(xml, tmp_path) == [], xml
+
+
+# --- an untyped <Value> takes its argument's type, so the writer says when it differs ---------
+
+def _apply_policy(function, *values) -> dict:
+    return {"Policy": {
+        "PolicyId": "urn:example:p", "Version": "1.0",
+        "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides",
+        "CombinerInput": [{"Rule": {"Id": "r", "Effect": "Permit", "Condition": {"Apply": {
+            "FunctionId": "urn:oasis:names:tc:acal:1.0:function:" + function,
+            "Argument": [{"Value": v} for v in values],
+        }}}}],
+    }}
+
+
+def test_a_string_where_an_integer_is_expected_keeps_its_string_type(tmp_path):
+    document = _apply_policy("integer-equal", "5", 7)
+    xml = to_string(document)
+    assert f'<Value DataType="{DT}string">5</Value>' in xml
+    back = _read_xml(xml, tmp_path)["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert back["Argument"][0] == {"Value": "5"}
+
+
+def test_a_string_that_its_argument_types_stays_untyped(tmp_path):
+    document = _apply_policy("date-equal", "2026-01-01", "2026-01-02")
+    xml = to_string(document)
+    assert "<Value>2026-01-01</Value>" in xml
+    back = _read_xml(xml, tmp_path)["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert back["Argument"][0] == {"Value": "2026-01-01"}
