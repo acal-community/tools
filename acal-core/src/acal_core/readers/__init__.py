@@ -105,9 +105,13 @@ def load(
 # False means the reader made the id up, so it is not.
 _QUALIFIED_SPOKES = {"cedar": False, "alfa": True, "xacml-2.0": True, "xacml-3.0": True}
 
-# Spokes whose policies have names, not URIs, so the reader makes the PolicyId up. XACML
-# 2.0/3.0 is not here: its author chose the PolicyId, and a relative one is refused.
+# Spokes whose policies have names, not URIs, so the reader makes the PolicyId up: qualifying
+# it is not a loss.
 _POLICY_NAMED_SPOKES = frozenset({"alfa"})
+# Spokes whose author chose the PolicyId, possibly a relative one (XACML typed it xs:anyURI):
+# qualifying it is reported, and refused under --strict. No request carries a policy id, so it
+# changes no decision; what changes is how other documents and responses name the policy.
+_POLICY_ID_SPOKES = frozenset({"xacml-2.0", "xacml-3.0"})
 
 
 def _qualify(
@@ -118,7 +122,8 @@ def _qualify(
 
     Returns the document, the attribute id mapping and the policy id mapping. Policy ids are
     qualified for spokes whose policies have names, not ids (see _policy_ids); that is never a
-    loss, since the reader made the id up.
+    loss, since the reader made the id up. A relative XACML 2.0/3.0 policy id is qualified the
+    same way and reported, since its author chose it.
 
     Where the source author chose the id (ALFA, XACML 2.0/3.0), requests sent it, so each
     rewrite is reported as a loss and refused under --strict. Cedar has no attribute ids to
@@ -134,8 +139,19 @@ def _qualify(
     if key not in _QUALIFIED_SPOKES:
         return doc, {}, {}
     policy_mapping: dict[str, str] = {}
-    if key in _POLICY_NAMED_SPOKES:
+    if key in _POLICY_NAMED_SPOKES or key in _POLICY_ID_SPOKES:
         doc, policy_mapping = qualify_policy_ids(doc, base=policy_id_base)
+    if key in _POLICY_ID_SPOKES:
+        for source, uri in policy_mapping.items():
+            msg = (
+                f"XACML policy id {source!r} is not a valid absolute URI; it was qualified as "
+                f"{uri!r}, and every reference to it with it. A policy converted separately "
+                "with the same --policy-id-base gets the same id, so references between files "
+                "still resolve."
+            )
+            if strict:
+                raise XACMLUnsupportedFeatureError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=3)
     doc, mapping = qualify_attribute_ids(doc, base=id_base, full_uris=full_uris)
     if _QUALIFIED_SPOKES[key]:
         error = XACMLUnsupportedFeatureError if fmt == "xacml" else ALFAUnsupportedFeatureError

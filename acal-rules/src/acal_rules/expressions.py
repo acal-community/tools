@@ -29,6 +29,8 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from .functions import BAG, EITHER, FUNCTION, SINGLE, Signature, local_name, signature
+from .values import DATATYPE_PREFIX, bare_value_contradiction
+_STRING = "string"
 from .issues import Severity, ValidationIssue
 from .shortids import SCOPE_KEYS, ShortIdSets, Unresolvable
 
@@ -36,6 +38,9 @@ _SPEC_FUNCTIONS = "ACAL Annex C.3 (function signatures)"
 _SPEC_QUANTIFIED = "ACAL §7.27 (QuantifiedExpressionType)"
 _SPEC_CONDITION = "ACAL §7.7, §8.7, §8.9 (a Boolean expression evaluating to true or false)"
 _SPEC_PARAMETER = "ACAL §7.6 / §7.26 (Parameter IsBag)"
+_SPEC_VARIABLES = "ACAL §7.25, §8.8 (VariableReference)"
+_SPEC_POLICY_REFERENCES = "ACAL §8.13 (PolicyReference evaluation)"
+_SPEC_TYPES = "ACAL §7.15 (expected data types), Annex C.3 (function signatures)"
 
 # Every property the structure schemas type BooleanExpressionType: Rule.Condition,
 # NoticeExpression.Condition and Policy.Target.
@@ -59,16 +64,21 @@ def _is_designator_or_selector(key: str) -> bool:
 class _Env:
     """Variables in scope: name → a fixed kind, or a definition to resolve on demand."""
 
-    def __init__(self, parent: "_Env | None" = None) -> None:
+    def __init__(self, parent: "_Env | None" = None, shared: bool = False) -> None:
         self.parent = parent
         self.fixed: dict[str, Kind] = {}
+        self.types: dict[str, str | None] = {}  # data types of the fixed entries
         self.defined: dict[str, tuple[Any, "_Env", Any]] = {}
+        # Inside a SharedVariableDefinition, where only parameters may be referenced; a
+        # reference to anything else is the catalog's shared-variable-definition-no-variable-
+        # reference, not reported twice here.
+        self.shared = shared or (parent.shared if parent else False)
 
     def lookup(self, name: str):
         env: _Env | None = self
         while env is not None:
             if name in env.fixed:
-                return ("fixed", env.fixed[name])
+                return ("fixed", env.fixed[name], env.types.get(name))
             if name in env.defined:
                 return ("defined", env.defined[name])
             env = env.parent
@@ -86,6 +96,9 @@ class _Checker:
             self._index(doc)
         self._resolving: set[int] = set()
         self._memo: dict[int, Kind] = {}
+        self._type_memo: dict[int, str | None] = {}
+        self._type_resolving: set[int] = set()
+        self._enclosing: list[Any] = []  # PolicyIds of the policies around the current node
 
     # -- indexes ------------------------------------------------------------------------
 
@@ -138,7 +151,7 @@ class _Checker:
             found = env.lookup(body.get("VariableId"))
             if found is None:
                 return None
-            how, what = found
+            how, what = found[0], found[1]
             if how == "fixed":
                 return what
             def_expr, def_env, def_refs = what
@@ -164,22 +177,176 @@ class _Checker:
 
     def _shared_kind(self, definition: dict, refs: Any) -> Kind:
         expr = definition.get("Expression")
-        env = self._parameter_env(definition, None)
+        env = self._parameter_env(definition, None, refs=refs)
         return self._memoised(expr, lambda: self.kind(expr, env, refs))
 
-    @staticmethod
-    def _parameter_env(owner: dict, parent: _Env | None) -> _Env:
-        env = _Env(parent)
+    def _parameter_env(self, owner: dict, parent: _Env | None, shared: bool = False,
+                       refs: Any = None) -> _Env:
+        env = _Env(parent, shared=shared)
         for param in owner.get("Parameter") or []:
             if isinstance(param, dict) and isinstance(param.get("Name"), str):
                 env.fixed[param["Name"]] = BAG if param.get("IsBag") is True else SINGLE
+                env.types[param["Name"]] = self._parameter_type(param, refs)
         return env
 
-    @staticmethod
-    def _add_definitions(owner: dict, env: _Env, refs: Any) -> None:
-        for definition in owner.get("VariableDefinition") or []:
+    def _parameter_type(self, param: dict, refs: Any) -> str | None:
+        """A parameter's data type: its DataType, which defaults to string (§7.6)."""
+        if "DataType" not in param:
+            return _STRING
+        return self._type_name(param.get("DataType"), refs)
+
+    def _type_name(self, identifier: Any, refs: Any) -> str | None:
+        """A DataType identifier as a type name: ``integer`` for ACAL's, the URI otherwise."""
+        full = self._resolve(identifier, refs)
+        if full is None:
+            return None
+        return full[len(DATATYPE_PREFIX):] if full.startswith(DATATYPE_PREFIX) else full
+
+    def dtype(self, expr: Any, env: _Env, refs: Any) -> str | None:
+        """The data type of an expression where the document states it, else None.
+
+        Only stated types count: an omitted DataType takes the expected type from its
+        context (§7.15 rule 2), so it can never disagree with it.
+        """
+        if not isinstance(expr, dict) or len(expr) != 1:
+            return None
+        (key, body), = expr.items()
+        if key == "Value" or _is_designator_or_selector(key):
+            if isinstance(body, dict) and "DataType" in body:
+                return self._type_name(body["DataType"], refs)
+            return None
+        if key == "NamedArgument" and isinstance(body, dict):
+            return self.dtype(body.get("Expression"), env, refs)
+        if key in ("ForAny", "ForAll"):
+            return "boolean"
+        if key == "Select" and isinstance(body, dict):
+            return self.dtype(body.get("Domain"), env, refs)
+        if key == "Map" and isinstance(body, dict):
+            return self.dtype(body.get("Iterant"), self._quantified_env(body, env, refs), refs)
+        if key == "Apply" and isinstance(body, dict):
+            full, sig = self._signature(body, refs)
+            if sig is None:
+                return None
+            if sig.return_type is None and local_name(full) == "map":
+                inner = self._applied_signature(body, refs)
+                return inner.return_type if inner else None
+            return sig.return_type
+        if key == "VariableReference" and isinstance(body, dict):
+            found = env.lookup(body.get("VariableId"))
+            if found is None:
+                return None
+            if found[0] == "fixed":
+                return found[2]
+            def_expr, def_env, def_refs = found[1]
+            return self._type_memoised(def_expr, lambda: self.dtype(def_expr, def_env, def_refs))
+        if key == "SharedVariableReference" and isinstance(body, dict):
+            types = set()
+            for definition, def_refs in self.shared.get(body.get("Id"), []):
+                d_env = self._parameter_env(definition, None, refs=def_refs)
+                d_expr = definition.get("Expression")
+                types.add(self._type_memoised(
+                    d_expr, lambda: self.dtype(d_expr, d_env, def_refs)))
+            return types.pop() if len(types) == 1 else None
+        return None
+
+    def _type_memoised(self, expr: Any, compute: Callable[[], str | None]) -> str | None:
+        key = id(expr)
+        if key in self._type_memo:
+            return self._type_memo[key]
+        if key in self._type_resolving:
+            return None
+        self._type_resolving.add(key)
+        try:
+            result = compute()
+        finally:
+            self._type_resolving.discard(key)
+        self._type_memo[key] = result
+        return result
+
+    def _applied_signature(self, apply_: dict, refs: Any) -> Signature | None:
+        """The signature of the function a higher-order Apply names in its first argument."""
+        arguments = apply_.get("Argument") or []
+        if not arguments or not isinstance(arguments[0], dict) or "Function" not in arguments[0]:
+            return None
+        return signature(self._resolve((arguments[0]["Function"] or {}).get("Id"), refs))
+
+    def _quantified_env(self, body: dict, env: _Env, refs: Any) -> _Env:
+        """The scope of a quantified expression's Iterant: the variable is one Domain value."""
+        inner = _Env(env)
+        if isinstance(body.get("VariableId"), str):
+            inner.fixed[body["VariableId"]] = SINGLE
+            inner.types[body["VariableId"]] = self.dtype(body.get("Domain"), env, refs)
+        return inner
+
+    def expect_representation(self, expr: Any, expected: str | None, path: str,
+                              what: str) -> None:
+        """A bare value must be writable as the type it takes from its context.
+
+        A function argument, a quantified Iterant and a parameter's argument each inherit an
+        expected type, and a bare value takes that type; the serializations forbid a bare
+        string for Integer, Double or Boolean, and a native number or Boolean for anything
+        else. (Where the catalog names the parent DataType, the same rule runs over the
+        catalog's locations instead.)
+        """
+        if expected is None or not isinstance(expr, dict) or set(expr) != {"Value"}:
+            return
+        value = expr["Value"]
+        if isinstance(value, (dict, list)):
+            return  # the typed form, or structured content
+        full = expected if ":" in expected else DATATYPE_PREFIX + expected
+        found = bare_value_contradiction(value, full)
+        if found:
+            self.out.append(ValidationIssue(
+                severity=Severity.ERROR,
+                message=f"{what} is {found} ({value!r}), which cannot denote a value of data "
+                        f"type {expected}, the type it takes here.",
+                path=path, rule_id="acal:value-representation-matches-datatype",
+                spec_ref=_SPEC_TYPES,
+                hint="Write the value in the form its type takes: a native boolean or number "
+                     "for Boolean, Integer and Double, or the typed {DataType, Value} form.",
+            ))
+
+    def expect_type(self, actual: str | None, expected: str | None, path: str, what: str,
+                    rule: str = "function-argument-datatype") -> None:
+        """Report a stated type that contradicts the expected one; silent when either is open."""
+        if actual is None or expected is None or actual == expected:
+            return
+        self.report(path, rule, f"{what} has data type {actual}, but {expected} is required.",
+                    _SPEC_TYPES)
+
+    def _add_definitions(self, owner: dict, env: _Env, refs: Any, path: str) -> None:
+        added = []
+        for i, definition in enumerate(owner.get("VariableDefinition") or []):
             if isinstance(definition, dict) and isinstance(definition.get("VariableId"), str):
                 env.defined[definition["VariableId"]] = (definition.get("Expression"), env, refs)
+                added.append((definition["VariableId"], f"{path}.VariableDefinition[{i}]"))
+        for name, def_path in added:
+            if self._on_a_cycle(name, env):
+                self.report(def_path, "variable-reference-acyclic",
+                            f"VariableDefinition {name!r} refers to itself, directly or through "
+                            f"other variables; circular references are invalid.", _SPEC_VARIABLES)
+
+    def _on_a_cycle(self, name: str, env: _Env) -> bool:
+        """Whether following *name*'s references, through definitions in scope, returns to it."""
+        start = env.lookup(name)
+        if start is None or start[0] != "defined":
+            return False
+        target = id(start[1][0])
+        seen: set[int] = set()
+        stack = [start[1]]
+        while stack:
+            expr, def_env, _ = stack.pop()
+            for ref in _variable_references(expr):
+                found = def_env.lookup(ref)
+                if found is None or found[0] != "defined":
+                    continue
+                key = id(found[1][0])
+                if key == target:
+                    return True
+                if key not in seen:
+                    seen.add(key)
+                    stack.append(found[1])
+        return False
 
     # -- reporting ----------------------------------------------------------------------
 
@@ -227,15 +394,15 @@ class _Checker:
         if parent_key in SCOPE_KEYS:
             refs = node.get("ShortIdSetReference") or []
         if parent_key == "Policy":
-            env = self._parameter_env(node, env)
-            self._add_definitions(node, env, refs)
+            env = self._parameter_env(node, env, refs=refs)
+            self._add_definitions(node, env, refs, path)
             self._check_parameter_defaults(node, path, env, refs)
         elif parent_key == "SharedVariableDefinition":
-            env = self._parameter_env(node, None)
+            env = self._parameter_env(node, None, shared=True, refs=refs)
             self._check_parameter_defaults(node, path, env, refs)
         elif parent_key == "Rule":
             env = _Env(env)
-            self._add_definitions(node, env, refs)
+            self._add_definitions(node, env, refs, path)
 
         for key, value in node.items():
             child = f"{path}.{key}" if path else key
@@ -249,9 +416,88 @@ class _Checker:
             elif key in _BOOLEAN_SLOTS:
                 self.expect(self.kind(value, env, refs), SINGLE, child,
                             f"The {key}", _SPEC_CONDITION)
+                self.expect_type(self.dtype(value, env, refs), "boolean", child,
+                                 f"The {key}", rule="boolean-expression-datatype")
             elif key in ("SharedVariableReference", "PolicyReference") and isinstance(value, dict):
                 self._check_reference_arguments(key, value, child, env, refs)
+                if key == "PolicyReference":
+                    self._check_policy_reference_cycle(value, child)
+            elif key == "VariableReference" and isinstance(value, dict):
+                name = value.get("VariableId")
+                if isinstance(name, str) and env.lookup(name) is None and not env.shared:
+                    self.report(child, "variable-reference-resolves",
+                                f"VariableReference {name!r} names no VariableDefinition of an "
+                                f"enclosing Rule or Policy, no parameter, and no quantified "
+                                f"variable whose Iterant contains it.", _SPEC_VARIABLES)
+            if key == "Policy" and isinstance(value, dict):
+                self._enclosing.append(value.get("PolicyId"))
+                try:
+                    self.walk(value, child, env, refs, key)
+                finally:
+                    self._enclosing.pop()
+                continue
+            if key == "Policy" and isinstance(value, list):
+                for i, item in enumerate(value):
+                    self._enclosing.append(item.get("PolicyId") if isinstance(item, dict) else None)
+                    try:
+                        self.walk(item, f"{child}[{i}]", env, refs, key)
+                    finally:
+                        self._enclosing.pop()
+                continue
             self.walk(value, child, env, refs, key)
+
+    def _check_policy_reference_cycle(self, ref: dict, path: str) -> None:
+        """A reference that leads into a cycle of references, wherever the cycle lies.
+
+        Evaluating the reference follows it into the cycle and never returns (§8.13), whether
+        the cycle passes back through the policy holding the reference or lies wholly among
+        the policies it references. Followed through the document and its includes; a policy
+        id with several versions is not followed, since which one is meant is not known here.
+        """
+        target = ref.get("Id")
+        if not isinstance(target, str):
+            return
+        enclosing = [p for p in self._enclosing if isinstance(p, str)]
+        cycle = self._reference_cycle(target, enclosing)
+        if cycle:
+            self.report(path, "policy-reference-acyclic",
+                        f"PolicyReference {target!r} leads into a cycle of policy references "
+                        f"({' -> '.join(cycle)}); circular policy references are invalid.",
+                        _SPEC_POLICY_REFERENCES)
+
+    def _reference_cycle(self, start: str, enclosing: list[str]) -> list[str] | None:
+        """The first cycle reachable from *start*, as the ids around it, or None.
+
+        The policies enclosing the reference count as already on the path, so a reference back
+        to one of them is a cycle too.
+        """
+        path: list[str] = list(enclosing)
+        on_path = set(path)
+        done: set[str] = set()
+
+        def visit(node: str) -> list[str] | None:
+            if node in on_path:
+                return path[path.index(node):] + [node]
+            if node in done:
+                return None
+            definitions = self.policies.get(node, [])
+            if len(definitions) != 1:
+                done.add(node)
+                return None
+            path.append(node)
+            on_path.add(node)
+            try:
+                for nxt in _policy_references(definitions[0]):
+                    found = visit(nxt)
+                    if found:
+                        return found
+            finally:
+                path.pop()
+                on_path.discard(node)
+            done.add(node)
+            return None
+
+        return visit(start)
 
     def _check_apply(self, apply_: dict, path: str, env: _Env, refs: Any) -> None:
         full, sig = self._signature(apply_, refs)
@@ -276,6 +522,22 @@ class _Checker:
             if expected == FUNCTION and actual == FUNCTION:
                 self._check_named_function(name, sig, argument, count - 1,
                                            f"{path}.Argument[{index}]", refs)
+        applied = self._applied_signature(apply_, refs) if sig.kind_at(0) == FUNCTION else None
+        for index, argument in enumerate(arguments):
+            expected_type = sig.type_at(index)
+            if sig.kind_at(0) == FUNCTION and index > 0 and applied is not None:
+                # A higher-order function hands each value after the function to the applied
+                # function, in order: any-of(f, a, b) calls f(a, b) for each bag value.
+                expected_type = applied.type_at(index - 1)
+            self.expect_type(self.dtype(argument, env, refs), expected_type,
+                             f"{path}.Argument[{index}]", f"Argument {index} of '{name}'")
+            self.expect_representation(argument, expected_type, f"{path}.Argument[{index}]",
+                                       f"Argument {index} of '{name}'")
+        if applied is not None and local_name(full) != "map" and applied.return_type \
+                and applied.return_type != "boolean":
+            self.report(f"{path}.Argument[0]", "function-argument-datatype",
+                        f"'{name}' needs a Boolean function, but the function it applies "
+                        f"returns {applied.return_type}.", _SPEC_TYPES)
         if sig.one_bag and count >= 2:
             rest = kinds[1:]
             bags = rest.count(BAG)
@@ -317,11 +579,18 @@ class _Checker:
         self.expect(self.kind(body.get("Domain"), env, refs), BAG, f"{path}.Domain",
                     f"The Domain of {key}", _SPEC_QUANTIFIED)
         self.walk(body.get("Domain"), f"{path}.Domain", env, refs, "Domain")
-        inner = _Env(env)
-        if isinstance(body.get("VariableId"), str):
-            inner.fixed[body["VariableId"]] = SINGLE
+        inner = self._quantified_env(body, env, refs)
         self.expect(self.kind(body.get("Iterant"), inner, refs), SINGLE, f"{path}.Iterant",
                     f"The Iterant of {key}", _SPEC_QUANTIFIED)
+        iterant = body.get("Iterant")
+        # A Value Iterant's DataType is the catalog's quantified-iterant-valuetype-datatype-
+        # boolean; any other expression is checked here.
+        if key != "Map" and not (isinstance(iterant, dict) and "Value" in iterant):
+            self.expect_type(self.dtype(iterant, inner, refs), "boolean", f"{path}.Iterant",
+                             f"The Iterant of {key}", rule="boolean-expression-datatype")
+        if key != "Map":
+            self.expect_representation(iterant, "boolean", f"{path}.Iterant",
+                                       f"The Iterant of {key}")
         self.walk(body.get("Iterant"), f"{path}.Iterant", inner, refs, "Iterant")
 
     def _check_parameter_defaults(self, owner: dict, path: str, env: _Env, refs: Any) -> None:
@@ -332,6 +601,12 @@ class _Checker:
             self._expect_parameter(self.kind(param["Expression"], _Env(), refs), expected,
                                    f"{path}.Parameter[{i}].Expression",
                                    f"The default of parameter {param.get('Name')!r}")
+            if "Value" not in param["Expression"]:
+                self.expect_type(self.dtype(param["Expression"], _Env(), refs),
+                                 self._parameter_type(param, refs),
+                                 f"{path}.Parameter[{i}].Expression",
+                                 f"The default of parameter {param.get('Name')!r}",
+                                 rule="parameter-datatype-agreement")
 
     def _check_reference_arguments(self, key: str, ref: dict, path: str, env: _Env,
                                    refs: Any) -> None:
@@ -359,6 +634,17 @@ class _Checker:
             self._expect_parameter(self.kind(argument, env, refs), expected,
                                    f"{path}.Argument[{i}]",
                                    f"The argument for parameter {param.get('Name')!r}")
+            expression = argument.get("NamedArgument", {}).get("Expression") \
+                if isinstance(argument, dict) and "NamedArgument" in argument else argument
+            self.expect_representation(expression, self._parameter_type(param, refs),
+                                       f"{path}.Argument[{i}]",
+                                       f"The argument for parameter {param.get('Name')!r}")
+            # A Value argument's DataType is the catalog's argument-datatype-agreement rules.
+            if not (isinstance(expression, dict) and "Value" in expression):
+                self.expect_type(self.dtype(argument, env, refs),
+                                 self._parameter_type(param, refs), f"{path}.Argument[{i}]",
+                                 f"The argument for parameter {param.get('Name')!r}",
+                                 rule="parameter-datatype-agreement")
 
     def _expect_parameter(self, actual: Kind, expected: str, path: str, what: str) -> None:
         if actual is None or actual == expected:
@@ -373,7 +659,43 @@ class _Checker:
                     f"{declared}.", _SPEC_PARAMETER)
 
 
-def check_cardinality(document: Any, out: list[ValidationIssue],
+def _variable_references(expr: Any) -> list[str]:
+    """Every VariableId referenced inside an expression (values are data, not searched)."""
+    found: list[str] = []
+    def visit(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _OPAQUE:
+                    continue
+                if key == "VariableReference" and isinstance(value, dict) \
+                        and isinstance(value.get("VariableId"), str):
+                    found.append(value["VariableId"])
+                visit(value)
+        elif isinstance(node, list):
+            for item in node:
+                visit(item)
+    visit(expr)
+    return found
+
+
+def _policy_references(policy: dict) -> list[str]:
+    """The Ids of every PolicyReference inside a policy, nested policies included."""
+    found: list[str] = []
+    def visit(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "PolicyReference" and isinstance(value, dict) \
+                        and isinstance(value.get("Id"), str):
+                    found.append(value["Id"])
+                visit(value)
+        elif isinstance(node, list):
+            for item in node:
+                visit(item)
+    visit(policy)
+    return found
+
+
+def check_expressions(document: Any, out: list[ValidationIssue],
                       context: dict | None = None) -> None:
     """Supplementary check: bag versus single value, everywhere it is decidable.
 

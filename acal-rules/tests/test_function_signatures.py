@@ -51,6 +51,8 @@ def test_no_signature_for_a_function_the_spec_does_not_define():
     ("string-bag", 0, None),
     ("string-union", 2, None),
     ("integer-maximum", 1, 2),
+    ("integer-sum", 1, 1),
+    ("double-sum", 1, 1),
     ("any-of", 2, None),
     ("all-of-all", 3, 3),
     ("string-substring", 3, 3),
@@ -65,7 +67,7 @@ def test_arity(name, low, high):
     ("string-is-in", (SINGLE, BAG), SINGLE),
     ("string-bag", (SINGLE, SINGLE), BAG),
     ("string-intersection", (BAG, BAG), BAG),
-    ("double-sum", (BAG, SINGLE), SINGLE),
+    ("double-average", (BAG, SINGLE), SINGLE),
     ("all-of-any", (FUNCTION, BAG, BAG), SINGLE),
     ("xpath-node-match", (SINGLE, SINGLE), SINGLE),
 ])
@@ -73,3 +75,39 @@ def test_argument_kinds(name, kinds, returns):
     sig: Signature = SIGNATURES[f"urn:oasis:names:tc:acal:1.0:function:{name}"]
     assert tuple(sig.kind_at(i) for i in range(len(kinds))) == kinds
     assert sig.returns == returns
+
+
+FN = "urn:oasis:names:tc:acal:1.0:function:"
+
+# Families whose value types the spec leaves open: the higher-order functions take their
+# types from the applied function, and is-empty takes a bag of any type.
+_OPEN = {"any-of", "all-of", "any-of-any", "all-of-any", "any-of-all", "all-of-all", "map",
+         "is-empty", "is-not-empty"}
+
+
+def test_every_value_position_has_a_type_unless_the_spec_leaves_it_open():
+    for fid, sig in SIGNATURES.items():
+        name = fid[len(FN):]
+        if name in _OPEN:
+            continue
+        positions = len(sig.required) + len(sig.optional) + (1 if sig.rest else 0)
+        assert all(sig.type_at(i) for i in range(positions)), name
+        assert sig.return_type, name
+
+
+@pytest.mark.parametrize("name, types, returns", [
+    ("integer-add", ("integer", "integer", "integer"), "integer"),
+    ("anyURI-starts-with", ("anyURI", "string"), "boolean"),
+    ("string-regexp-match", ("string", "string"), "boolean"),
+    ("ipAddress-regexp-match", ("ipAddress", "string"), "boolean"),
+    ("dateTime-add-dayTimeDuration", ("dateTime", "dayTimeDuration"), "dateTime"),
+    ("integer-average", ("integer", "double"), "double"),
+    ("n-of", ("integer", "boolean", "boolean"), "boolean"),
+    ("string-bag-size", ("string",), "integer"),
+    ("access-permitted", ("anyURI", "entity"), "boolean"),
+    ("xpath-node-count", ("xpathExpression",), "integer"),
+])
+def test_data_types(name, types, returns):
+    sig = SIGNATURES[FN + name]
+    assert tuple(sig.type_at(i) for i in range(len(types))) == types
+    assert sig.return_type == returns

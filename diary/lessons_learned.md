@@ -651,9 +651,10 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 # Index of the other entries in force
 
 - [A hand-kept list of what a check covers drifts silently; derive it from the spec, or test it against the spec in both directions](records/lessons/hand-kept-coverage-lists-drift-test-them-against-the-spec.md)
+- [A hand-written fixture can encode the bug it should catch, an invalid source policy or the reader's own mistake; check fixtures against the model rules and real documents, not only the schemas](records/lessons/hand-written-fixtures-can-encode-the-bug-under-test-2.md)
+- [A conversion that validates and round-trips identically across the hub can still decide differently from its source; only a type clash or a decision oracle shows it](records/lessons/valid-and-lossless-is-not-the-same-decision.md)
 - [Validating the same policy in every serialization and comparing the verdicts finds conversion losses no single suite sees](records/lessons/a-differential-test-across-serializations-finds-what-each-misses.md)
 - [Round-tripping every fixture through a writer and back finds the reader's silent drops that its own tests cannot](records/lessons/a-writer-is-the-strongest-test-of-a-reader.md)
-- [A fixture written to exercise a reader can itself be an invalid source policy; check fixtures against the model rules, not only the schemas](records/lessons/hand-written-fixtures-can-encode-the-bug-under-test.md)
 - [Fixtures that only use strings hide every value-typing bug; test each DataType's representation explicitly](records/lessons/a-suite-without-typed-values-cannot-see-type-loss.md)
 - [A hand-written hub fixture is a claim about the spec; check it against the published schemas or it teaches the code the wrong rule](records/lessons/hub-fixtures-must-pass-the-published-schemas.md)
 - [Every reader UserWarning becomes a lossy report note and may raise under --strict; a fact that is not a loss needs its own report field.](records/lessons/a-report-fact-that-is-not-a-loss-needs-its-own-field.md)
@@ -669,6 +670,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 Superseded or retired: history and what did not work, never current rules.
 
+- A fixture written to exercise a reader can itself be an invalid source policy; check fixtures against the model rules, not only the schemas — superseded by [hand-written-fixtures-can-encode-the-bug-under-test-2](records/lessons/hand-written-fixtures-can-encode-the-bug-under-test-2.md)
 - a-content-blind-cache-makes-a-test-suite-lie — superseded by [a-local-spec-checkout-is-read-in-place-not-cached](records/lessons/a-local-spec-checkout-is-read-in-place-not-cached.md)
 - acal-spec-has-no-rule-level-target — superseded by [a-rule-level-target-is-folded-only-from-spokes](records/lessons/a-rule-level-target-is-folded-only-from-spokes.md)
 - simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)

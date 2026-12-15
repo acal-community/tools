@@ -1,10 +1,13 @@
-"""Policy identifiers for spokes whose policies have names, not URIs.
+"""Policy identifiers that are not absolute URIs, from spokes.
 
 ACAL types a `PolicyId`, and the `Id` of a policy reference, as an absolute URI. Short
 identifiers are not allowed there, so a policy id is always written out in full. ALFA names a
 policy with a dotted identifier (`namespace demo { policy root … }` is `demo.root`), which is
-never one. Its reader runs the output through `qualify_policy_ids`, which turns every such id
-into `<base><name>`.
+never one; XACML 2.0/3.0 typed PolicyId as xs:anyURI, which admits a relative `root`. Both
+readers' output goes through `qualify_policy_ids`, which turns every such id into
+`<base><name>`. XACML references match ids exactly, so no resolution is needed there: the
+definition and every reference are rewritten by the same function. The XACML rewrite is
+reported (its author chose the id); the ALFA one is not.
 
 The rule is the attribute ids' (→ spoke-identifiers-stay-if-valid-and-are-qualified-otherwise):
 an id that is already a valid identifier URI stays as it is, and the name is percent-encoded

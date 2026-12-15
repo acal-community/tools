@@ -20,6 +20,8 @@ import warnings
 import xml.etree.ElementTree as ET
 from typing import Any
 
+from acal_rules.functions import FUNCTION, SIGNATURES, Signature
+
 from ..writers.xacml import (
     DOCUMENT_ROOTS,
     ELEMENTS,
@@ -39,6 +41,11 @@ from .xacml import (
 
 _DT_STRING = "urn:oasis:names:tc:acal:1.0:data-type:string"
 _DT_BOOLEAN = "urn:oasis:names:tc:acal:1.0:data-type:boolean"
+_DT_PREFIX = "urn:oasis:names:tc:acal:1.0:data-type:"
+_ACAL_FN = "urn:oasis:names:tc:acal:1.0:function:"
+_CORE_SET = "urn:oasis:names:tc:acal:1.0:core:identifiers"
+# Objects whose ShortIdSetReference scopes the short identifiers inside them.
+_SCOPES = ("Policy", "SharedVariableDefinition", "Request", "Response")
 _DT_XPATH_EXPRESSION = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
 # The XPath profile's structured value: an xpathExpression given by attributes of <Value>.
 _XPATH_VALUE_ATTRIBUTES = frozenset({"XPathCategory", "XPath", "XPathVersion"})
@@ -83,6 +90,8 @@ class Reader:
     def __init__(self, in_scope: dict[ET.Element, dict[str, str]], strict: bool = False) -> None:
         self.in_scope = in_scope
         self.strict = strict
+        # ShortIdSetReferences of the enclosing scope objects, innermost last.
+        self._scopes: list[list[str]] = []
 
     # documents and elements
 
@@ -96,6 +105,53 @@ class Reader:
         return {name: self.element(root, name)}
 
     def element(self, elem: ET.Element, name: str) -> dict:
+        if name in _SCOPES:
+            self._scopes.append([(c.text or "").strip() for c in elem
+                                 if isinstance(c.tag, str)
+                                 and _split(c.tag)[1] == "ShortIdSetReference"])
+            try:
+                return self._element(elem, name)
+            finally:
+                self._scopes.pop()
+        return self._element(elem, name)
+
+    def _signature(self, function_id: str | None) -> Signature | None:
+        """The signature of a function named by full URI, or by a core short identifier where
+        the nearest scope references the core set (whose names are the functions' own)."""
+        if not function_id:
+            return None
+        if function_id in SIGNATURES:
+            return SIGNATURES[function_id]
+        if (function_id.startswith("{") and function_id.endswith("}")
+                and self._scopes and _CORE_SET in self._scopes[-1]):
+            return SIGNATURES.get(_ACAL_FN + function_id[1:-1])
+        return None
+
+    def _argument_types(self, elem: ET.Element) -> list[str | None]:
+        """The data type each argument of an <Apply> takes, as full URIs (None if open).
+
+        An untyped <Value> takes the expected type from its context (ACAL §7.15): for a
+        function argument, the parameter's type. For a higher-order function the values take
+        the types of the function it applies.
+        """
+        sig = self._signature(elem.get("FunctionId"))
+        children = [c for c in elem if isinstance(c.tag, str)
+                    and _split(c.tag)[1] != "Description"]
+        if sig is None:
+            return [None] * len(children)
+        applied = None
+        if sig.kind_at(0) == FUNCTION and children and _split(children[0].tag)[1] == "Function":
+            applied = self._signature(children[0].get("Id"))
+        types: list[str | None] = []
+        for i in range(len(children)):
+            if sig.kind_at(0) == FUNCTION:
+                t = applied.type_at(i - 1) if applied is not None and i > 0 else None
+            else:
+                t = sig.type_at(i)
+            types.append(None if t is None else (t if ":" in t else _DT_PREFIX + t))
+        return types
+
+    def _element(self, elem: ET.Element, name: str) -> dict:
         self._check_namespace(elem, name)
         attrs, slots = ELEMENTS[name]
         out: dict[str, Any] = {}
@@ -128,6 +184,8 @@ class Reader:
             if taken:
                 if kind == "values":
                     out[key] = self._values(elem, name, taken)
+                elif name == "Apply" and key == "Argument":
+                    out[key] = self._arguments(elem, taken)
                 else:
                     out[key] = self._slot(name, key, kind, taken)
         if position < len(children):
@@ -180,6 +238,20 @@ class Reader:
         else:
             raise AssertionError(kind)
         return values if (parent, key) in REPEATED else values[0]
+
+    def _arguments(self, apply_elem: ET.Element, taken: list[ET.Element]) -> list:
+        """An <Apply>'s arguments, each untyped <Value> read as the type its position takes."""
+        types = self._argument_types(apply_elem)
+        out = []
+        for i, child in enumerate(taken):
+            local = _split(child.tag)[1]
+            if local == "Value":
+                out.append({"Value": self.value(child, inherited=types[i] if i < len(types) else None)})
+            elif local in EXPRESSIONS:
+                out.append(self.expression(child))
+            else:
+                out.append({local: self.element(child, local)})
+        return out
 
     def expression(self, elem: ET.Element) -> dict:
         name = _split(elem.tag)[1]

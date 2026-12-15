@@ -4,7 +4,7 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
-## bag-checks-come-from-one-function-signature-table (December 15, 2026)
+## expression-checks-come-from-one-function-signature-table (December 15, 2026)
 
 Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
 and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
@@ -28,38 +28,84 @@ The identifier-typed properties are listed in `shortids.py`, and a test derives 
 and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
 excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
 
-**Bag versus single value comes from a table of function signatures**
-(`acal_rules.functions`). It records every function the core spec and the XPath profile define:
-whether each argument position takes a single value, a bag or a function, the arity, and whether
-the result is a bag. A test compares the table with the spec's identifier files in both
-directions, so coverage is complete by construction. `acal_rules.cardinality` works out each
-expression's kind from the spec: designators and selectors are bags, `Select` and `Map` are bags,
-`Apply` returns what its signature says, and a `VariableReference` takes the kind of its
-definition, of its parameter's `IsBag`, or of a quantified variable (a single value). A
-`SharedVariableReference` takes the kind of its definition when that is in the document or an
-`--include`. Function identifiers resolve through the short identifier sets strictly, and an
+**Expressions are checked from a table of function signatures** (`acal_rules.functions`). For
+every function the core spec and the XPath profile define, it records each argument position's
+kind (single value, bag or function) and data type, the arity, and the result's kind and type;
+the higher-order functions and `is-empty` leave value types open, as the spec does. A test
+compares the table with the spec's identifier files in both directions, and another requires a
+type for every position the spec types.
+
+`acal_rules.expressions` works out each expression's kind and, where the document states it, its
+data type: designators and selectors are bags; `Select` and `Map` are bags; `Apply` returns what
+its signature says; a `VariableReference` takes the kind and type of its definition, of its
+parameter (`IsBag`; `DataType`, default string), or of a quantified variable (one value of the
+Domain's type); a `SharedVariableReference` takes its definition's, when that is in the document
+or an `--include`. An omitted `DataType` takes the expected type from its context (§7.15), so it
+never disagrees. Function identifiers resolve strictly through the short identifier sets, and an
 unresolved name concludes nothing. Every property the schemas type `BooleanExpressionType`
-(`Condition` and `Policy.Target`) must be a single value.
+(`Condition`, `Policy.Target`) must be a single Boolean.
 
 Rules: `no-bag-in-single-value-function`, `bag-argument-is-bag`, `function-arity`,
-`function-argument-kind`, `higher-order-function-one-bag`, `parameter-bag-agreement`. Each
-reports only a definite contradiction; a custom function, or a kind that depends on something
-outside the document, is left alone.
+`function-argument-kind`, `higher-order-function-one-bag`, `function-argument-datatype`,
+`boolean-expression-datatype`, `parameter-bag-agreement`, `parameter-datatype-agreement`,
+`variable-reference-resolves`, `variable-reference-acyclic` and `policy-reference-acyclic` (any
+reference that leads into a cycle, wherever the cycle lies). `value-representation-matches-
+datatype` also covers a bare value in a function argument, a quantified Iterant and a parameter's
+argument: its expected type comes from the table there. Each reports only a definite
+contradiction.
 
-The readers' bridging uses the same table: acal-core's `_bags` decides that an expression is a
-bag from it, and the ALFA reader reduces a named call's argument where the signature takes a
-single value. The ALFA reader also records each variable's kind, so a reference to a bag-valued
-variable is bridged like the designator it holds.
+The readers use the same table. acal-core's `_bags` decides from it that an expression is a bag;
+the ALFA reader reduces a named call's argument where the signature takes a single value; the
+XACML 4.0 reader reads an untyped `<Value>` in a function argument as the type that argument takes.
 
 **Why:** The upstream catalog does not type-check function arguments, so a document that passes
-every catalog rule can still be unevaluatable; that is why typing checks exist. Short identifiers
-used to be left unresolved because nothing needed them. CSD-02 then made comparisons depend on
-expanded identifiers, and the owner chose strict conformance: the core set is optional, so it is
-never implied. The bag check began as an allow-list of the comparison, arithmetic and logical
-families, chosen when short identifiers could not be resolved. Once they could, the list only
-hid errors: the string, conversion, date-arithmetic, regexp and match functions, the reverse
-case, and bags held in variables all went unchecked. A second copy of the allow-list inside the
-ALFA reader had the same holes, so readers and validators now share one table.
+every catalog rule can still be unevaluatable. Short identifiers used to be left unresolved
+because nothing needed them; CSD-02 made comparisons depend on expanded identifiers, and strict
+conformance means the core set is never implied. The XACML 3.0 conformance tests, run through the
+converter, showed what checking only bags left open: a Condition that was an integer, a string
+passed to `integer-add`, circular and undefined references, all passing every validator. They
+also showed why types must come from the table rather than from the value's form alone: XACML 4.0
+writes every value as text, so an untyped `<Value>5</Value>` under `integer-add` is the integer 5,
+and reading it as a string made valid XACML 4.0 fail and its JACAL conversion invalid.
+
+## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions (December 15, 2026)
+
+An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
+of a foreign language (ALFA, Cedar, XACML 2.0 and 3.0) that emits such a function over a bag
+bridges the two explicitly, through one shared module (`acal_core/readers/_bags.py`):
+
+| Case | Encoding |
+|---|---|
+| Neither operand a bag | the function, directly |
+| Equality, exactly one bag | `<type>-is-in(single, bag)` |
+| Two bags, or a non-equality Boolean function against a bag | `any-of-any(function, a, b)`, argument order kept |
+| A bag passed to a function that is not lifted | `<type>-one-and-only(bag)` |
+
+Lifting is for infix sugar whose bag behaviour is existential: ALFA's and Cedar's `==` and
+orderings, Cedar's `like`, and an XACML 2.0/3.0 `<Match>`. Reduction is for everything that names
+a function taking single values (ALFA named calls, Cedar method calls, arithmetic, the logical
+operators on a bare Boolean attribute). Whether an expression is a bag, and whether a position
+takes a single value, come from the validators' function-signature table.
+
+**XACML 3.0 XPath functions are lifted where a bag reaches them.** XACML 3.0 policies commonly
+hand an xpathExpression designator straight to `xpath-node-match`, `xpath-node-equal` or
+`xpath-node-count`, and ACAL has no `xpathExpression-one-and-only`. The comparisons become
+`any-of-any(function, a, b)`, as the ACAL XPath profile's own examples write them, keeping
+`xpath-node-match`'s swapped argument order. `xpath-node-count` is not Boolean, so it becomes
+`integer-one-and-only(map(xpath-node-count, bag))`: Indeterminate unless the bag holds one
+expression, as `one-and-only` would be. Each lift is a conversion note. Any other XACML 2.0/3.0
+Condition is converted as the source wrote it.
+
+The XACML 4.0 reader never bridges. XACML 4.0 is the hub, read faithfully; a bag passed to a
+single-value function there is the document's own error, which the validators report. A sweep
+test checks that no reader's output for any fixture passes a bag to a single-value function.
+
+**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, yet it is
+structurally well-formed. The bridge is mandatory, so it is the reader's job. Infix operators are
+lifted because their bag behaviour is existential; a written-out function names a signature that
+takes single values, so it is reduced. Converting the XPath call as written left those XACML 3.0
+policies with output that fails validation and no form the author could reach for; lifting with
+`any-of-any` is what the profile itself shows. One module keeps every reader's bridging identical.
 
 ## constraint-coverage-is-always-reported (December 12, 2026)
 
@@ -77,50 +123,6 @@ semantic validation, which is unacceptable for tools meant to be the gold standa
 each invocation to one document means each produces a complete, accurate verdict. The tool's
 job is to report truthfully; orchestration is the caller's
 (→ validators-check-schema-then-catalog-with-three-exit-codes).
-
-## readers-of-foreign-languages-bridge-bags (December 12, 2026)
-
-An attribute designator or selector yields a *bag*; the comparison, arithmetic and logical
-functions take *single* values. A reader of a foreign language (ALFA, Cedar, XACML 2.0 and
-3.0) that emits such a function over a designator bridges the two explicitly, through one
-shared module (`acal_core/readers/_bags.py`):
-
-| Case | Encoding |
-|---|---|
-| Neither operand a bag | the function, directly |
-| Equality, exactly one bag | `<type>-is-in(single, bag)` |
-| Two bags, or a non-equality Boolean function against a bag | `any-of-any(function, a, b)`, argument order kept |
-| A bag passed to a function that is not lifted | `<type>-one-and-only(bag)` |
-
-Lifting is for infix sugar whose bag behaviour is existential: ALFA's and Cedar's `==` and
-orderings, Cedar's `like`, and an XACML 2.0/3.0 `<Match>`. A Match applies its function to
-the AttributeValue and each value of the bag, so it becomes `<type>-is-in(value, bag)` for a
-plain equality and the lifted function otherwise. Reduction is for everything that names a
-function taking single values, or returns no Boolean to lift:
-
-- ALFA named calls and Cedar method calls;
-- arithmetic operators;
-- the logical operators applied to a bare Boolean attribute.
-
-A Cedar `in` whose target is itself an attribute compares bag with bag:
-`at-least-one-member-of`.
-
-The XACML 4.0 reader never bridges. XACML 4.0 is the hub, read faithfully. A bag passed to a
-single-value function there is the document's own error, which the validators report
-(`no-bag-in-single-value-function`). The same holds for a 2.0 or 3.0 Condition the source
-wrote without `one-and-only`: the reader converts what the source says. A sweep test checks
-that no reader's output for any fixture passes a bag to a single-value function.
-
-**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, yet it
-is structurally well-formed, so nothing noticed until output was read against an independent
-implementation. The bridge is mandatory, so it is the reader's job, not the document author's.
-Infix operators are lifted because their bag behaviour is existential. A written-out function
-names a signature that takes single values, so it is reduced; reduction also serves functions
-that return no Boolean, which `any-of-any` cannot lift. `<type>-is-in` is preferred for
-one-bag equality because it takes two arguments and no nested `Function`. The hub's flattened
-`Target` has no implicit bag rule, so what `<Match>` once handled must be written out. One
-module keeps every reader's bridging identical; the Cedar reader and XACML `<Match>` had never
-been brought in line with ALFA's (GitHub issue #28).
 
 ## xacml-4-writer-is-table-driven-and-lossless (December 12, 2026)
 
@@ -1065,8 +1067,10 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [ALFA policy names and relative XACML 2.0/3.0 PolicyIds become <policy-id-base><name> URIs, references alike; the XACML rewrite is reported; anonymous ALFA rules are rule_<n>](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
+- [The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route a function is applied by](records/decisions/xacml-reader-reorders-functions-acal-swapped.md)
+- [The YACAL writer never wraps long strings: ruamel.yaml's wrapping could change a string's content](records/decisions/yacal-writer-never-wraps-lines.md)
 - [An ALFA file that declares no policy raises ALFANoPolicyError naming --include, instead of converting to {}](records/decisions/alfa-declaration-libraries-are-refused-as-policies.md)
-- [ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n>](records/decisions/alfa-policy-ids-are-qualified-with-a-base.md)
 - [Every validator checks URI-typed properties against the readers' own identifier-URI rule, which lives once in acal-rules](records/decisions/uri-values-must-be-valid-identifier-uris.md)
 - [Validators check that a bare value can denote the DataType its parent declares (value-representation-matches-datatype)](records/decisions/bare-values-must-denote-their-datatype.md)
 - [Every validator requires the core schema, both profile schemas and the catalog; a missing one is a tool error, never a smaller validation](records/decisions/validators-require-every-published-schema.md)
@@ -1084,6 +1088,9 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 Superseded or retired: history and what did not work, never current rules.
 
+- Supplementary checks enforce typing and resolve short identifiers strictly; bag versus single value is decided from one function-signature table that the readers' bridging also uses — superseded by [expression-checks-come-from-one-function-signature-table](records/decisions/expression-checks-come-from-one-function-signature-table.md)
+- ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n> — superseded by [spoke-policy-ids-are-qualified-with-a-base](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
+- Readers of foreign languages bridge bags to single-value functions through one shared module; the XACML 4.0 hub reader never does — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions.md)
 - Supplementary checks may enforce typing and resolve short identifiers strictly; written once, shared by every validator — superseded by [bag-checks-come-from-one-function-signature-table](records/decisions/bag-checks-come-from-one-function-signature-table.md)
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
 - Validators run schema then catalog; exit 2 means a constraint was not evaluated — superseded by [validators-check-schema-then-catalog-with-three-exit-codes](records/decisions/validators-check-schema-then-catalog-with-three-exit-codes.md)

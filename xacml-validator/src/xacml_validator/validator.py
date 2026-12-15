@@ -358,7 +358,7 @@ def _run_model_rules(
     include_paths: list[Path],
 ) -> None:
     """Layer 2: the ACAL model rules over the document read into the document model."""
-    from acal_core.readers.xacml import load as read_xacml
+    from acal_core.readers.xacml import XACMLInvalidValueError, load as read_xacml
     from acal_rules.constraints import evaluate
     from acal_rules.shortids import ShortIdSets
 
@@ -367,6 +367,19 @@ def _run_model_rules(
         warnings.simplefilter("always")
         try:
             document = read_xacml(str(xml_path))
+        except XACMLInvalidValueError as exc:
+            # A value outside the lexical space of its type, explicit or taken from context:
+            # a defect in the document, not a form the reader lacks.
+            result.constraints_total = rules
+            result.constraints_skipped = max(rules, 1)
+            result.add_issue(ValidationIssue(
+                severity=Severity.ERROR,
+                message=f"A value cannot denote its data type: {exc} The other model rules "
+                        "were not run.",
+                rule_id="xacml:value-representation-matches-datatype",
+                spec_ref="ACAL §7.15, Annex C.2 (lexical forms)",
+            ))
+            return
         except ValueError as exc:
             # The schemas accept this document but the reader cannot read it (an XACML 4.0
             # form acal-core does not implement yet). The rules were not run: say so.

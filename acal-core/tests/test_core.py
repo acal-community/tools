@@ -298,16 +298,8 @@ def test_xacml3_policyset_xpath_defaults_are_read():
     assert policy["PolicyDefaults"] == [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
 
 
-def test_xacml3_xpath_node_match_arguments_are_swapped():
-    """ACAL's xpath-node-match takes the candidate first; XACML 3.0's took the ancestor first."""
-    apply = load_xacml(str(XACML3 / "xpath-node-match.xml"))["Policy"][
-        "CombinerInput"][0]["Rule"]["Condition"]["Apply"]
-    assert apply["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:xpath-node-match"
-    ids = [a["AttributeDesignator"]["AttributeId"] for a in apply["Argument"]]
-    assert ids == ["urn:example:attribute:candidate", "urn:example:attribute:ancestor"]
-
-
-def test_xacml3_xpath_node_match_as_a_function_argument_raises(tmp_path):
+def test_xacml3_xpath_node_match_as_a_function_argument_is_reordered(tmp_path):
+    """Passed to a higher-order function, the swap moves to that function's arguments."""
     src = (XACML3 / "xpath-node-match.xml").read_text()
     src = src.replace(
         '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-match">',
@@ -316,8 +308,10 @@ def test_xacml3_xpath_node_match_as_a_function_argument_raises(tmp_path):
     )
     f = tmp_path / "p.xml"
     f.write_text(src)
-    with pytest.raises(XACMLUnsupportedFeatureError, match="opposite order"):
-        load_xacml(str(f))
+    cond = load_xacml(str(f))["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    _, first, second = cond["Argument"]
+    assert first["AttributeDesignator"]["AttributeId"] == "urn:example:attribute:candidate"
+    assert second["AttributeDesignator"]["AttributeId"] == "urn:example:attribute:ancestor"
 
 
 def test_xacml3_xpath_expression_value_raises():
@@ -2800,13 +2794,34 @@ def test_xacml3_relative_attribute_id_is_qualified_and_reported(tmp_path):
         load(str(f), "xacml", strict=True)
 
 
-@pytest.mark.parametrize("attr", ["PolicyId", "FunctionId"])
-def test_xacml3_other_relative_identifiers_raise(tmp_path, attr):
+def test_xacml3_other_relative_identifiers_raise(tmp_path):
     src = (XACML3 / "rule-target-and-condition.xml").read_text()
-    first = src.split(f'{attr}="', 1)[1].split('"', 1)[0]
-    f = _xacml3_with(tmp_path, **{f'{attr}="{first}"': f'{attr}="mine"'})
+    first = src.split('FunctionId="', 1)[1].split('"', 1)[0]
+    f = _xacml3_with(tmp_path, **{f'FunctionId="{first}"': 'FunctionId="mine"'})
     with pytest.raises(XACMLUnsupportedFeatureError, match="'mine' is not a valid absolute URI"):
         load(str(f), "xacml")
+
+
+def test_xacml3_relative_policy_id_is_qualified_with_its_references(tmp_path):
+    """XACML typed PolicyId as xs:anyURI, so PolicyId="root" is valid there; ACAL needs an
+    absolute URI. The id and every reference to it get the policy id base, reported."""
+    f = tmp_path / "ps.xml"
+    f.write_text(
+        '<PolicySet xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicySetId="root" '
+        'Version="1.0" PolicyCombiningAlgId="urn:oasis:names:tc:xacml:1.0:policy-combining-'
+        'algorithm:first-applicable"><Target/>'
+        '<PolicyIdReference>child</PolicyIdReference>'
+        '<PolicyIdReference>urn:example:absolute</PolicyIdReference></PolicySet>',
+        encoding="utf-8")
+    doc, report = load_with_report(str(f), "xacml")
+    base = "https://github.com/acal-community/tools/id/policy/"
+    assert doc["Policy"]["PolicyId"] == base + "root"
+    refs = [c["PolicyReference"]["Id"] for c in doc["Policy"]["CombinerInput"]]
+    assert refs == [base + "child", "urn:example:absolute"]
+    assert report.policy_ids == {"root": base + "root", "child": base + "child"}
+    assert any("XACML policy id 'root'" in n.message for n in report.notes)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="policy id 'root'"):
+        load(str(f), "xacml", strict=True)
 
 
 def test_xacml4_attribute_ids_are_never_rewritten(tmp_path):
@@ -2899,16 +2914,10 @@ def predefined_short_ids():
 # readers-job). Checked with the validators' own rule, from acal-rules.
 # ---------------------------------------------------------------------------
 
-# Fixtures whose *source* passes a bag to a single-value function, so that a faithful
-# conversion does too. Each is kept for what else it tests; strict, so a reader change that
-# makes one pass is noticed.
-_SOURCE_PASSES_A_BAG = {
-    # XACML 3.0 Condition handing designators straight to xpath-node-match. ACAL has no
-    # xpathExpression-one-and-only, so only any-of could bridge it (the ACAL XPath profile's
-    # worked examples do exactly that), and a 2.0/3.0 Condition is converted as written
-    # (readers-of-foreign-languages-bridge-bags). Kept to test the argument swap.
-    "xacml/xpath-node-match.xml",
-}
+# Fixtures whose *source* passes a bag to a single-value function in a way no reader bridges,
+# so that a faithful conversion does too. Strict, so a reader change that makes one pass is
+# noticed. Empty since the XACML 3.0 reader lifts bags passed to its XPath functions.
+_SOURCE_PASSES_A_BAG: set[str] = set()
 
 
 def _bag_sweep_params():
@@ -2921,14 +2930,14 @@ def _bag_sweep_params():
 
 @pytest.mark.parametrize("path,fmt", list(_bag_sweep_params()))
 def test_no_reader_passes_a_bag_to_a_single_value_function(path, fmt, predefined_short_ids):
-    cardinality = pytest.importorskip("acal_rules.cardinality")
+    expressions = pytest.importorskip("acal_rules.expressions")
     doc = _load_fixture_or_skip(path, fmt)
     if doc is None:
         return
     sets = predefined_short_ids()
     sets.add_document(doc)
     found: list = []
-    cardinality.check_cardinality(doc, found, {"shortids": sets})
+    expressions.check_expressions(doc, found, {"shortids": sets})
     assert found == [], [f"{i.path}: {i.message}" for i in found]
 
 
@@ -3125,3 +3134,285 @@ def test_alfa_reference_resolves_to_the_innermost_namespace(tmp_path):
     doc = load(root, "alfa", strict=True, include=includes)
     ref = doc["Policy"]["CombinerInput"][0]["PolicyReference"]["Id"]
     assert ref == DEFAULT_POLICY_ID_BASE + "axiomatics.demo.portal"
+
+
+# ---------------------------------------------------------------------------
+# YACAL writing keeps every string exactly (a wrapped double-quoted scalar once gained a space)
+# ---------------------------------------------------------------------------
+
+_AWKWARD_STRINGS = [
+    "PolicySet for Conformance Test IIB300.\n        Purpose - Target Matching: Enhanced Target "
+    "(succeed)\n\t    Any Subject can perform anVersion 3.0 enhanced Target mixing categories in "
+    "same logical operation:\n\t        \t(Doctor AND medical record) AND (read OR write)\n\t "
+    "   Request for this test matches",
+    ("word\t" * 60).strip(),
+    " leading and trailing spaces " * 12,
+    "\t".join(["x" * n for n in range(1, 40)]),
+]
+
+
+@pytest.mark.parametrize("depth", range(0, 12))
+@pytest.mark.parametrize("text", _AWKWARD_STRINGS, ids=range(len(_AWKWARD_STRINGS)))
+def test_yacal_writer_keeps_long_strings_exactly(text, depth):
+    """Every indentation depth: whether the old wrapping corrupted a string depended on it."""
+    from acal_core.writers import write_to_string
+
+    node = {"Description": text}
+    for _ in range(depth):
+        node = {"k": node}
+    back = ruamel.yaml.YAML(typ="safe").load(write_to_string(node, "yacal"))
+    for _ in range(depth):
+        back = back["k"]
+    assert back["Description"] == text
+
+
+# ---------------------------------------------------------------------------
+# Issuer: any string in XACML 2.0/3.0, an XML Name in ACAL. A non-Name issuer is refused,
+# not passed through to output the validators reject.
+# ---------------------------------------------------------------------------
+
+_ISSUER_RULE = (
+    '<Rule RuleId="r" Effect="Permit"><Condition>'
+    '<Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">'
+    '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">a</AttributeValue>'
+    '<AttributeDesignator AttributeId="urn:example:a" Issuer="{issuer}" '
+    'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+    'DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="false"/>'
+    '</Apply></Condition></Rule>'
+)
+
+
+@pytest.mark.parametrize("issuer", ["http://www.medico.com/certification-authority",
+                                    "CN=Medico, O=Example", "1st-issuer"])
+def test_xacml3_issuer_that_is_not_an_xml_name_is_refused(issuer, tmp_path):
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=_ISSUER_RULE.format(issuer=issuer)), encoding="utf-8")
+    with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer"):
+        load_xacml(str(path))
+
+
+@pytest.mark.parametrize("issuer", ["medico", "urn:medico:ca", "ca.medico-1"])
+def test_xacml3_issuer_that_is_an_xml_name_is_kept(issuer, tmp_path):
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=_ISSUER_RULE.format(issuer=issuer)), encoding="utf-8")
+    doc = load_xacml(str(path))
+    designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
+    assert designator["AttributeDesignator"]["Issuer"] == issuer
+
+
+# ---------------------------------------------------------------------------
+# XACML 3.0 XPath functions handed a designator bag are lifted, not passed through
+# ---------------------------------------------------------------------------
+
+def test_xacml3_xpath_node_match_on_bags_is_lifted_with_any_of_any():
+    with pytest.warns(UserWarning, match="any-of-any"):
+        doc = load_xacml(str(Path(__file__).parent / "fixtures" / "xacml3" / "xpath-node-match.xml"))
+    cond = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert cond["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:any-of-any"
+    fn, first, second = cond["Argument"]
+    assert fn == {"Function": {"Id": "urn:oasis:names:tc:acal:1.0:function:xpath-node-match"}}
+    # still swapped: ACAL takes the candidate first
+    assert first["AttributeDesignator"]["AttributeId"] == "urn:example:attribute:candidate"
+    assert second["AttributeDesignator"]["AttributeId"] == "urn:example:attribute:ancestor"
+
+
+def test_xacml3_xpath_node_count_on_a_bag_maps_and_takes_the_single_count(tmp_path):
+    inner = (
+        '<Rule RuleId="r" Effect="Permit"><Condition>'
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:integer-equal">'
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-count">'
+        '<AttributeDesignator AttributeId="urn:example:a" '
+        'Category="urn:oasis:names:tc:xacml:3.0:attribute-category:resource" '
+        'DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression" MustBePresent="true"/>'
+        '</Apply>'
+        '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#integer">1</AttributeValue>'
+        '</Apply></Condition></Rule>'
+    )
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
+    with pytest.warns(UserWarning, match="mapped over the bag"):
+        doc = load_xacml(str(path))
+    count = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]["Apply"]
+    assert count["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:integer-one-and-only"
+    mapped = count["Argument"][0]["Apply"]
+    assert mapped["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:map"
+    assert mapped["Argument"][0] == {
+        "Function": {"Id": "urn:oasis:names:tc:acal:1.0:function:xpath-node-count"}}
+
+
+# ---------------------------------------------------------------------------
+# ACAL swapped the arguments of 14 functions relative to XACML (candidate first, pattern
+# second). The reader swaps them back on every route a function is applied by.
+# ---------------------------------------------------------------------------
+
+_X1 = "urn:oasis:names:tc:xacml:1.0:function:"
+_X3 = "urn:oasis:names:tc:xacml:3.0:function:"
+_STR = 'DataType="http://www.w3.org/2001/XMLSchema#string"'
+_SUBJECT_DESIGNATOR = (
+    '<AttributeDesignator AttributeId="urn:example:a" '
+    'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+    f'{_STR} MustBePresent="false"/>'
+)
+
+
+def _condition_policy(tmp_path, condition_xml):
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(
+        inner=f'<Rule RuleId="r" Effect="Permit"><Condition>{condition_xml}</Condition></Rule>'),
+        encoding="utf-8")
+    return path
+
+
+def _condition(doc):
+    return doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]
+
+
+@pytest.mark.parametrize("fn", [
+    _X3 + "string-starts-with", _X3 + "string-ends-with", _X3 + "string-contains",
+    _X1 + "string-regexp-match",
+])
+def test_xacml_swapped_function_applied_directly_is_reordered(fn, tmp_path):
+    path = _condition_policy(tmp_path, (
+        f'<Apply FunctionId="{fn}"><AttributeValue {_STR}>pattern</AttributeValue>'
+        f'<Apply FunctionId="{_X1}string-one-and-only">{_SUBJECT_DESIGNATOR}</Apply></Apply>'))
+    first, second = _condition(load_xacml(str(path)))["Apply"]["Argument"]
+    assert "Apply" in first  # the candidate (the attribute) first
+    assert second == {"Value": "pattern"}
+
+
+def test_xacml_unswapped_function_keeps_its_order(tmp_path):
+    path = _condition_policy(tmp_path, (
+        f'<Apply FunctionId="{_X1}string-equal"><AttributeValue {_STR}>x</AttributeValue>'
+        f'<Apply FunctionId="{_X1}string-one-and-only">{_SUBJECT_DESIGNATOR}</Apply></Apply>'))
+    first, _ = _condition(load_xacml(str(path)))["Apply"]["Argument"]
+    assert first == {"Value": "x"}
+
+
+def test_xacml_match_with_a_swapped_function_passes_the_attribute_first(tmp_path):
+    path = tmp_path / "p.xml"
+    path.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+        'Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:'
+        'deny-overrides"><Target><AnyOf><AllOf>'
+        f'<Match MatchId="{_X1}string-regexp-match">'
+        f'<AttributeValue {_STR}>^a.*</AttributeValue>{_SUBJECT_DESIGNATOR}</Match>'
+        '</AllOf></AnyOf></Target><Rule RuleId="r" Effect="Permit"/></Policy>', encoding="utf-8")
+    target = load_xacml(str(path))["Policy"]["Target"]["Apply"]
+    assert target["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:any-of-any"
+    function, bag, pattern = target["Argument"]
+    assert "AttributeDesignator" in bag and pattern == {"Value": "^a.*"}
+
+
+def test_xacml_symmetric_higher_order_function_swaps_its_values(tmp_path):
+    path = _condition_policy(tmp_path, (
+        f'<Apply FunctionId="{_X3}any-of"><Function FunctionId="{_X1}string-regexp-match"/>'
+        f'<AttributeValue {_STR}>^a.*</AttributeValue>{_SUBJECT_DESIGNATOR}</Apply>'))
+    function, first, second = _condition(load_xacml(str(path)))["Apply"]["Argument"]
+    assert "AttributeDesignator" in first and second == {"Value": "^a.*"}
+
+
+@pytest.mark.parametrize("outer, quantifiers", [
+    ("all-of-any", ("ForAll", "ForAny")), ("any-of-all", ("ForAny", "ForAll"))])
+def test_xacml_asymmetric_higher_order_function_becomes_quantified(outer, quantifiers, tmp_path):
+    patterns = (f'<Apply FunctionId="{_X1}string-bag">'
+                f'<AttributeValue {_STR}>^a</AttributeValue></Apply>')
+    path = _condition_policy(tmp_path, (
+        f'<Apply FunctionId="{_X1}{outer}"><Function FunctionId="{_X1}string-regexp-match"/>'
+        f'{patterns}{_SUBJECT_DESIGNATOR}</Apply>'))
+    with pytest.warns(UserWarning, match="quantified"):
+        cond = _condition(load_xacml(str(path)))
+    q1 = cond[quantifiers[0]]
+    q2 = q1["Iterant"][quantifiers[1]]
+    assert "Apply" in q1["Domain"]  # the patterns
+    assert "AttributeDesignator" in q2["Domain"]  # the values
+    call = q2["Iterant"]["Apply"]
+    assert call["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-regexp-match"
+    # value (inner variable) first, pattern (outer variable) second
+    assert call["Argument"] == [{"VariableReference": {"VariableId": q2["VariableId"]}},
+                                {"VariableReference": {"VariableId": q1["VariableId"]}}]
+
+
+def test_xacml2_condition_with_a_swapped_function_is_reordered(tmp_path):
+    path = tmp_path / "p.xml"
+    path.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:2.0:policy:schema:os" PolicyId="urn:example:p" '
+        'RuleCombiningAlgId="urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:deny-overrides">'
+        '<Target/><Rule RuleId="r" Effect="Permit">'
+        f'<Condition FunctionId="{_X1}string-regexp-match">'
+        f'<AttributeValue {_STR}>^a</AttributeValue>'
+        f'<Apply FunctionId="{_X1}string-one-and-only"><SubjectAttributeDesignator '
+        f'AttributeId="urn:example:a" {_STR}/></Apply></Condition></Rule></Policy>',
+        encoding="utf-8")
+    first, second = _condition(load_xacml(str(path)))["Apply"]["Argument"]
+    assert "Apply" in first and second == {"Value": "^a"}
+
+
+# ---------------------------------------------------------------------------
+# XACML 4.0: an untyped <Value> takes the type its function argument expects (ACAL 7.15)
+# ---------------------------------------------------------------------------
+
+_X4_POLICY = (
+    '<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:p" '
+    'Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"'
+    '{refs}><Rule Id="r" Effect="Permit"><Condition>{condition}</Condition></Rule></Policy>'
+)
+
+
+def _x4_condition(tmp_path, condition, refs=""):
+    path = tmp_path / "p.xml"
+    path.write_text(_X4_POLICY.format(condition=condition, refs=refs), encoding="utf-8")
+    return load_xacml(str(path))["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+
+
+def test_xacml4_untyped_values_take_their_argument_type(tmp_path):
+    cond = _x4_condition(tmp_path, (
+        '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">'
+        '<Value>5</Value><Value>7</Value></Apply>'))
+    assert cond["Argument"] == [{"Value": 5}, {"Value": 7}]
+
+
+def test_xacml4_core_short_identifier_types_its_arguments(tmp_path):
+    path = tmp_path / "p.xml"
+    path.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:p" '
+        'Version="1.0" CombiningAlgId="{deny-overrides}">'
+        '<ShortIdSetReference>urn:oasis:names:tc:acal:1.0:core:identifiers</ShortIdSetReference>'
+        '<Rule Id="r" Effect="Permit"><Condition><Apply FunctionId="{boolean-equal}">'
+        '<Value>1</Value><Value>true</Value></Apply></Condition></Rule></Policy>', encoding="utf-8")
+    cond = load_xacml(str(path))["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert cond["Argument"] == [{"Value": True}, {"Value": True}]
+
+
+def test_xacml4_explicit_datatype_is_kept_for_the_validator_to_judge(tmp_path):
+    cond = _x4_condition(tmp_path, (
+        '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">'
+        '<Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">5</Value>'
+        '<Value>7</Value></Apply>'))
+    assert cond["Argument"][0] == {"Value": "5"}  # a string: the model rules report it
+    assert cond["Argument"][1] == {"Value": 7}
+
+
+def test_xacml4_untyped_value_outside_its_argument_type_is_refused(tmp_path):
+    from acal_core.readers.xacml import XACMLInvalidValueError
+    with pytest.raises(XACMLInvalidValueError, match="not a valid integer"):
+        _x4_condition(tmp_path, (
+            '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">'
+            '<Value>abc</Value><Value>7</Value></Apply>'))
+
+
+def test_swapped_function_list_matches_the_spec():
+    """The reader's hand-kept list of functions whose arguments ACAL swapped is compared
+    with the spec's own list (ACAL Core, changes from XACML 3.0), both ways."""
+    import re
+    from acal_core.readers.xacml import _SWAPPED_FUNCTIONS
+
+    core = _SPEC_DIR_FOR_SHORT_IDS / "acal-core-v1.0-csd02.md"
+    if not core.is_file():
+        pytest.skip(f"spec not found under {_SPEC_DIR_FOR_SHORT_IDS}")
+    text = core.read_text(encoding="utf-8")
+    sentence = re.search(r"The arguments to each of the following functions have been swapped:"
+                         r"(.*?)\.\s*$", text, re.M)
+    assert sentence, "the spec's list of swapped functions was not found"
+    named = set(re.findall(r"`([\w-]+)`", sentence.group(1)))
+    ours = {f.rsplit(":", 1)[-1] for f in _SWAPPED_FUNCTIONS}
+    assert ours == named

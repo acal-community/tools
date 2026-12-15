@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- XACML 3.0's xpath-node-match takes the ancestor node first; ACAL's takes the candidate
      first. The reader must swap the arguments. The designators are passed straight in, which
-     passes bags to a function taking single values (the ACAL XPath profile's examples lift
-     with any-of instead). The bag sweep lists this fixture as source-invalid; it tests only
-     the argument order. -->
+     passes bags to a function taking single values; the reader lifts the call with any-of-any,
+     as the ACAL XPath profile's examples do, keeping the swapped order. -->
 <Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
         PolicyId="urn:example:acal-convert:xacml3:xpath-node-match"
         Version="1.0"

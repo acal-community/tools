@@ -31,6 +31,7 @@ VALID: dict[str, str] = {
     "shortidset.xml": "ShortIdSet document",
     "policy-jsonpath-selector.xml": "Policy with a JSONPath profile selector",
     "shared-variable-definition.xml": "SharedVariableDefinition document",
+    "untyped-values-take-their-argument-type.xml": "untyped Values typed by their function argument",
 }
 
 # One fixture per xs:assert in the core schema, then identity constraints, structure, and
@@ -72,6 +73,7 @@ INVALID: dict[str, set[str]] = {
     "catalog-policyid-not-an-absolute-uri.xml": {"xacml:uri-values-are-valid"},
     "catalog-bag-in-single-value-function.xml": {"xacml:no-bag-in-single-value-function"},
     "catalog-single-value-in-bag-argument.xml": {"xacml:bag-argument-is-bag"},
+    "catalog-untyped-value-not-its-argument-type.xml": {"xacml:value-representation-matches-datatype"},
 }
 
 INCOMPLETE: dict[str, tuple[str, str]] = {

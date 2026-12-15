@@ -26,7 +26,8 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
-from .cardinality import check_cardinality
+from .expressions import check_expressions
+from .values import bare_value_contradiction
 from .issues import Severity, ValidationIssue
 from .shortids import IDENTIFIER_PROPERTIES, SCOPE_KEYS, ShortIdSets, Unresolvable, identifier_values
 
@@ -1341,36 +1342,7 @@ def _check_xpath_version_supported(
 
 # --- Bare values must denote the DataType they sit under -----------------------------------
 
-_DT = "urn:oasis:names:tc:acal:1.0:data-type:"
-_DT_STRING, _DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE = (
-    _DT + "string", _DT + "boolean", _DT + "integer", _DT + "double",
-)
-_STANDARD_DATATYPES = frozenset(_DT + t for t in (
-    "string", "boolean", "integer", "double", "time", "date", "dateTime", "anyURI",
-    "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration", "x500Name",
-    "rfc822Name", "ipAddress", "dnsName", "xpathExpression",
-))
 _VALUE_REPRESENTATION_RULE = "value-representation-matches-datatype"
-
-
-def _bare_value_contradiction(value: Any, data_type: str) -> str | None:
-    """Why a bare *value* cannot denote a value of *data_type*, or None if it can.
-
-    Only clear contradictions are reported. A bare boolean is always a Boolean; a bare number
-    is an Integer or a Double (or a value of an extension numeric type); a bare string can be
-    the lexical form of any type except the three that have their own native form.
-    """
-    if isinstance(value, bool):
-        return None if data_type == _DT_BOOLEAN else "a boolean"
-    if isinstance(value, (int, float)):
-        if data_type in (_DT_INTEGER, _DT_DOUBLE) or data_type not in _STANDARD_DATATYPES:
-            return None
-        return "a number"
-    if isinstance(value, str):
-        if data_type in (_DT_BOOLEAN, _DT_INTEGER, _DT_DOUBLE):
-            return "a string"
-        return None
-    return None
 
 
 def _check_value_representation(
@@ -1423,7 +1395,7 @@ def _check_value_representation(
                 for child_path, child in items:
                     if isinstance(child, dict):
                         continue  # the typed form; its explicit DataType is the catalog's to check
-                    found = _bare_value_contradiction(child, data_type)
+                    found = bare_value_contradiction(child, data_type)
                     if found:
                         out.append(ValidationIssue(
                             severity=Severity.ERROR,
@@ -1507,7 +1479,7 @@ _SUPPLEMENTARY_CHECKS = [
     _check_uri_values_are_valid,
     _check_value_representation,
     _check_xpath_version_supported,
-    check_cardinality,
+    check_expressions,
     _check_rule_id_unique_within_policy,
     _check_policy_variable_scope,
     _check_rule_variable_scope,

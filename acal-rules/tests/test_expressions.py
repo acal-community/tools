@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from acal_rules.cardinality import check_cardinality
+from acal_rules.expressions import check_expressions
 from acal_rules.shortids import ShortIdSets
 
 FN = "urn:oasis:names:tc:acal:1.0:function:"
@@ -51,7 +51,7 @@ def findings(doc, sets=None, extra_docs=None):
     context = {"extra_docs": extra_docs or []}
     if sets is not None:
         context["shortids"] = sets
-    check_cardinality(doc, out, context)
+    check_expressions(doc, out, context)
     return [(i.rule_id.split(":", 1)[1], i.path) for i in out]
 
 
@@ -69,7 +69,9 @@ def test_bag_into_single_value_position(name):
     from acal_rules.functions import SIGNATURES
     args = [value()] * SIGNATURES[FN + name].min_args
     args[0] = DESIGNATOR
-    assert findings(policy(apply(name, *args))) == [
+    bag_findings = [f for f in findings(policy(apply(name, *args)))
+                    if f[0] == "no-bag-in-single-value-function"]
+    assert bag_findings == [
         ("no-bag-in-single-value-function", "Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0]")]
 
 
@@ -205,7 +207,67 @@ def test_variable_chains_and_cycles():
     assert rules(doc) == ["no-bag-in-single-value-function"]
     cyclic = policy(apply("string-equal", var("a"), value()),
                     variables={"a": var("b"), "b": var("a")})
-    assert rules(cyclic) == []  # a cycle is another rule's finding, not a crash
+    # the kind is unknowable (nothing about bags is concluded), and the cycle is reported
+    assert findings(cyclic) == [
+        ("variable-reference-acyclic", "Policy.VariableDefinition[0]"),
+        ("variable-reference-acyclic", "Policy.VariableDefinition[1]"),
+    ]
+
+
+def test_self_reference_is_a_cycle_and_a_chain_is_not():
+    assert rules(policy(value(True), variables={"a": apply("not", var("a"))})) == [
+        "variable-reference-acyclic"]
+    assert rules(policy(apply("not", var("a")),
+                        variables={"a": var("b"), "b": value(True)})) == []
+
+
+def test_rule_variable_cycle_through_a_policy_variable():
+    doc = policy(apply("not", var("r")), variables={"p": var("r")},
+                 rule_variables={"r": var("p")})
+    # The policy's p cannot see the rule's r: a policy variable is resolved in the policy's
+    # scope, so p's reference is unresolved there, and there is no cycle.
+    assert "variable-reference-resolves" in rules(doc)
+
+
+def test_variable_reference_must_resolve():
+    assert findings(policy(apply("not", var("nowhere")))) == [
+        ("variable-reference-resolves",
+         "Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].VariableReference")]
+
+
+def test_quantified_variable_is_not_visible_in_its_own_domain():
+    q = {"ForAny": {"VariableId": "v", "Domain": var("v"), "Iterant": value(True)}}
+    assert "variable-reference-resolves" in rules(policy(q))
+
+
+def test_shared_variable_references_to_non_parameters_are_left_to_the_catalog():
+    doc = {"SharedVariableDefinition": {"Id": "urn:example:sv", "Version": "1.0",
+                                        "Expression": var("elsewhere")}}
+    assert rules(doc) == []
+
+
+def _policy_with_reference(policy_id, target):
+    return {"PolicyId": policy_id, "Version": "1.0", "CombiningAlgId": "urn:example:alg",
+            "CombinerInput": [{"PolicyReference": {"Id": target}}]}
+
+
+def test_policy_reference_cycle_across_documents():
+    a = {"Policy": _policy_with_reference("urn:example:a", "urn:example:b")}
+    b = {"Policy": _policy_with_reference("urn:example:b", "urn:example:a")}
+    assert findings(a, extra_docs=[b]) == [
+        ("policy-reference-acyclic", "Policy.CombinerInput[0].PolicyReference")]
+    assert rules(a) == []  # without b, nothing is known
+    c = {"Policy": _policy_with_reference("urn:example:b", "urn:example:c")}
+    assert rules(a, extra_docs=[c]) == []
+
+
+def test_policy_reference_cycle_inside_a_bundle():
+    doc = {"Bundle": {"Policy": [
+        _policy_with_reference("urn:example:a", "urn:example:b"),
+        _policy_with_reference("urn:example:b", "urn:example:a"),
+    ], "PolicyReference": {"Id": "urn:example:a"}}}
+    # both policies' references, and the bundle's entry point, which leads into the cycle
+    assert sorted(rules(doc)) == ["policy-reference-acyclic"] * 3
 
 
 def test_parameter_kind_comes_from_is_bag():
@@ -278,3 +340,173 @@ def test_short_names_resolve_through_the_sets_and_only_through_them():
     assert rules(doc, sets=sets) == ["no-bag-in-single-value-function"]
     # without the set the name means nothing here: short-identifier-resolves reports it
     assert rules(doc) == []
+
+
+# -- data types --------------------------------------------------------------------------
+
+DT = "urn:oasis:names:tc:acal:1.0:data-type:"
+
+
+def typed(v, t):
+    return {"Value": {"DataType": DT + t, "Value": v}}
+
+
+def typed_designator(t):
+    return {"AttributeDesignator": {**DESIGNATOR["AttributeDesignator"], "DataType": DT + t}}
+
+
+def test_condition_that_is_not_boolean():
+    """XACML 3.0 conformance IIC012's shape: an integer-subtract as the whole Condition."""
+    doc = policy(apply("integer-subtract", typed("5", "integer"), typed("3", "integer")))
+    assert findings(doc) == [("boolean-expression-datatype", "Policy.CombinerInput[0].Rule.Condition")]
+
+
+def test_value_of_the_wrong_type_into_a_function():
+    """IIC014's shape: a string-typed value passed to integer-add."""
+    doc = policy(apply("integer-equal", typed("1", "integer"),
+                       apply("integer-add", typed("2", "integer"), typed("5", "string"))))
+    assert findings(doc) == [("function-argument-datatype",
+                              "Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1]")]
+
+
+def test_untyped_values_and_designators_take_the_expected_type():
+    doc = policy(apply("integer-is-in", value(5), DESIGNATOR))
+    assert rules(doc) == []
+
+
+def test_designator_of_the_wrong_type():
+    doc = policy(apply("integer-is-in", typed("5", "integer"), typed_designator("string")))
+    assert rules(doc) == ["function-argument-datatype"]
+
+
+def test_function_results_carry_their_return_type():
+    # string-from-integer returns a string, not an integer
+    inner = apply("string-from-integer", typed("5", "integer"))
+    assert rules(policy(apply("integer-equal", inner, typed("5", "integer")))) == [
+        "function-argument-datatype"]
+    # integer-average returns a double
+    avg = apply("integer-average", typed_designator("integer"))
+    assert rules(policy(apply("double-equal", avg, typed("1.5", "double")))) == []
+
+
+def test_variable_and_parameter_types():
+    doc = policy(apply("integer-equal", var("x"), typed("1", "integer")),
+                 variables={"x": typed("a", "string")})
+    assert rules(doc) == ["function-argument-datatype"]
+    # a parameter without a DataType is a string
+    doc = policy(apply("integer-equal", var("p"), typed("1", "integer")),
+                 parameters=[{"Name": "p"}])
+    assert rules(doc) == ["function-argument-datatype"]
+    doc = policy(apply("integer-equal", var("p"), typed("1", "integer")),
+                 parameters=[{"Name": "p", "DataType": DT + "integer"}])
+    assert rules(doc) == []
+
+
+def test_quantified_variable_takes_the_domain_type():
+    q = {"ForAny": {"VariableId": "v", "Domain": typed_designator("string"),
+                    "Iterant": apply("integer-greater-than", var("v"), typed("1", "integer"))}}
+    assert rules(policy(q)) == ["function-argument-datatype"]
+
+
+def test_quantified_iterant_must_be_boolean():
+    q = {"ForAll": {"VariableId": "v", "Domain": typed_designator("integer"),
+                    "Iterant": apply("integer-add", var("v"), typed("1", "integer"))}}
+    assert rules(policy(q)) == ["boolean-expression-datatype"]
+
+
+def test_higher_order_values_follow_the_applied_function():
+    ok = apply("any-of", function("integer-greater-than"), typed("5", "integer"),
+               typed_designator("integer"))
+    assert rules(policy(ok)) == []
+    wrong = apply("any-of", function("integer-greater-than"), typed("5", "integer"),
+                  typed_designator("string"))
+    assert rules(policy(wrong)) == ["function-argument-datatype"]
+    not_boolean = apply("any-of", function("integer-add"), typed("5", "integer"),
+                        typed_designator("integer"))
+    assert rules(policy(not_boolean)) == ["function-argument-datatype"]
+
+
+def test_map_returns_the_applied_function_type():
+    mapped = apply("map", function("string-from-integer"), typed_designator("integer"))
+    assert rules(policy(apply("string-is-in", typed("1", "string"), mapped))) == []
+    assert rules(policy(apply("integer-is-in", typed("1", "integer"), mapped))) == [
+        "function-argument-datatype"]
+
+
+def test_parameter_argument_expression_types():
+    def bundle(argument):
+        return {"Bundle": {
+            "SharedVariableDefinition": [{
+                "Id": "urn:example:sv", "Version": "1.0",
+                "Parameter": [{"Name": "n", "DataType": DT + "integer"}],
+                "Expression": apply("integer-greater-than", var("n"), typed("1", "integer")),
+            }],
+            "Policy": [policy({"SharedVariableReference": {
+                "Id": "urn:example:sv", "Argument": [argument]}})["Policy"]],
+        }}
+    assert rules(bundle(apply("integer-one-and-only", typed_designator("integer")))) == []
+    assert rules(bundle(apply("string-one-and-only", typed_designator("string")))) == [
+        "parameter-datatype-agreement"]
+    # a Value argument's DataType is the catalog's rule, not reported here
+    assert rules(bundle(typed("a", "string"))) == []
+
+
+def test_short_identifier_data_types_resolve():
+    sets = ShortIdSets()
+    sets.add_document({"ShortIdSet": {"Id": "urn:example:set", "ShortId": [
+        {"Name": "integer-add", "Value": FN + "integer-add"},
+        {"Name": "integer-equal", "Value": FN + "integer-equal"},
+        {"Name": "string", "Value": DT + "string"},
+        {"Name": "integer", "Value": DT + "integer"}]}})
+    doc = policy({"Apply": {"FunctionId": "{integer-equal}", "Argument": [
+        {"Value": {"DataType": "{integer}", "Value": "1"}},
+        {"Value": {"DataType": "{string}", "Value": "1"}}]}},
+        ShortIdSetReference=["urn:example:set"])
+    assert rules(doc, sets=sets) == ["function-argument-datatype"]
+
+
+# -- bare values take the type of their context -------------------------------------------
+
+def test_bare_string_cannot_be_an_integer_argument():
+    """IIC014 as converted: XACML's string "5" stays a string, which integer-add refuses."""
+    doc = policy(apply("integer-equal", typed("1", "integer"),
+                       apply("integer-add", apply("integer-one-and-only", typed_designator("integer")),
+                             value("5"))))
+    assert findings(doc) == [("value-representation-matches-datatype",
+                              "Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1]")]
+
+
+@pytest.mark.parametrize("bare, fn, ok", [
+    (5, "integer-is-in", True), (5.5, "double-equal", True), ("5", "string-equal", True),
+    ("2026-01-01", "date-equal", True), (True, "boolean-equal", True),
+    ("true", "boolean-equal", False), (5, "string-equal", False), (True, "integer-equal", False),
+])
+def test_bare_value_forms(bare, fn, ok):
+    from acal_rules.functions import SIGNATURES
+    sig = SIGNATURES[FN + fn]
+    other = DESIGNATOR if sig.kind_at(1) == "bag" else {"Value": bare}
+    found = "value-representation-matches-datatype" in rules(policy(apply(fn, {"Value": bare}, other)))
+    assert found is not ok
+
+
+def test_bare_value_into_a_higher_order_function_takes_the_applied_type():
+    doc = policy(apply("any-of", function("integer-greater-than"), value("5"),
+                       typed_designator("integer")))
+    assert rules(doc) == ["value-representation-matches-datatype"]
+
+
+def test_policy_reference_into_a_cycle_among_referenced_policies():
+    """The cycle need not pass back through the referencing policy (AuthzForce's
+    PolicyReference.Circular): root -> b, and b <-> c."""
+    root = {"Policy": _policy_with_reference("urn:example:root", "urn:example:b")}
+    b = {"Policy": _policy_with_reference("urn:example:b", "urn:example:c")}
+    c = {"Policy": _policy_with_reference("urn:example:c", "urn:example:b")}
+    found = check_findings_messages(root, extra_docs=[b, c])
+    assert [r for r, _ in found] == ["policy-reference-acyclic"]
+    assert "urn:example:b -> urn:example:c -> urn:example:b" in found[0][1]
+
+
+def check_findings_messages(doc, extra_docs):
+    out = []
+    check_expressions(doc, out, {"extra_docs": extra_docs})
+    return [(i.rule_id.split(":", 1)[1], i.message) for i in out]

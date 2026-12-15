@@ -23,6 +23,7 @@ from typing import Any
 
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
+from ._names import is_xml_name
 from ._xacml_identifiers import optional_datatype, remap_identifier
 
 
@@ -38,7 +39,10 @@ class XACMLVersion(Enum):
     V4_0 = "4.0"
 
 
-XACML2_NS = "urn:oasis:names:tc:xacml:2.0:core:schema:os"
+# XACML 2.0 split its schema: policies in one namespace, the request context (Request,
+# Response) in another. Both are XACML 2.0.
+XACML2_NS = "urn:oasis:names:tc:xacml:2.0:policy:schema:os"
+XACML2_CONTEXT_NS = "urn:oasis:names:tc:xacml:2.0:context:schema:os"
 XACML3_NS = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 
@@ -55,6 +59,40 @@ _ACAL_XPATH_EXPRESSION_DT = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpressi
 # name takes the candidate first. The generic identifier remap would carry the 3.0 call across
 # with its arguments in the old order, inverting what it tests.
 _XACML3_XPATH_NODE_MATCH = "urn:oasis:names:tc:xacml:3.0:function:xpath-node-match"
+# Functions whose arguments ACAL swapped relative to XACML (ACAL Core 1.0, changes from XACML
+# 3.0): the candidate comes first and the pattern second. The XACML identifiers remap to the
+# ACAL ones, so without a swap the converted call tests the opposite thing; for the
+# string-to-string ones nothing else would notice.
+_SWAPPED_FUNCTIONS = frozenset(
+    f"urn:oasis:names:tc:acal:1.0:function:{name}" for name in (
+        "string-starts-with", "anyURI-starts-with", "string-ends-with", "anyURI-ends-with",
+        "string-contains", "anyURI-contains", "x500Name-match", "rfc822Name-match",
+        "string-regexp-match", "anyURI-regexp-match", "ipAddress-regexp-match",
+        "dnsName-regexp-match", "rfc822Name-regexp-match", "x500Name-regexp-match",
+    )
+)
+# Higher-order functions that treat their two value arguments symmetrically: swapping the
+# arguments of the function they apply is the same as swapping their own two value
+# arguments. all-of-any and any-of-all are not symmetric.
+_SYMMETRIC_HIGHER_ORDER = frozenset(
+    f"urn:oasis:names:tc:acal:1.0:function:{name}"
+    for name in ("any-of", "all-of", "any-of-any", "all-of-all", "map")
+)
+_ACAL_ALL_OF_ANY = "urn:oasis:names:tc:acal:1.0:function:all-of-any"
+_ACAL_ANY_OF_ALL = "urn:oasis:names:tc:acal:1.0:function:any-of-all"
+
+
+def _arguments_swapped(raw_fn: str | None) -> bool:
+    """Whether an XACML function's ACAL namesake takes its two arguments the other way round."""
+    if not raw_fn or not raw_fn.startswith("urn:oasis:names:tc:xacml:"):
+        return False
+    return raw_fn == _XACML3_XPATH_NODE_MATCH or remap_identifier(raw_fn) in _SWAPPED_FUNCTIONS
+
+
+_XACML3_XPATH_FUNCTIONS = frozenset(
+    f"urn:oasis:names:tc:xacml:3.0:function:{name}"
+    for name in ("xpath-node-count", "xpath-node-equal", "xpath-node-match")
+)
 # XACML 1.0/2.0's XPath functions take XPath 1.0 expressions as plain strings, evaluated over
 # the whole request context. ACAL has no equivalent.
 _XACML1_XPATH_FUNCTIONS = frozenset(
@@ -189,7 +227,7 @@ def _literal(text: str, data_type: str | None, *, inherited: bool) -> Any:
     return lexical if inherited else {"DataType": dt, "Value": lexical}
 
 
-def _match_expression(fn_id: str | None, value: dict, bag: dict) -> dict:
+def _match_expression(fn_id: str | None, value: dict, bag: dict, swapped: bool = False) -> dict:
     """A <Match> as an ACAL expression, with its bag semantics written out.
 
     A <Match> applies its function to the AttributeValue and each value the designator or
@@ -197,7 +235,8 @@ def _match_expression(fn_id: str | None, value: dict, bag: dict) -> dict:
     expression with no implicit bag rule, so the reader states it
     (→ bag-to-single-value-bridging-is-the-readers-job): ``<type>-is-in(value, bag)`` for a
     plain equality, otherwise the match function lifted over the bag, the AttributeValue
-    first, as <Match> passes it.
+    first, as <Match> passes it. Where ACAL swapped the function's arguments (*swapped*), the
+    attribute's values come first and the AttributeValue (the pattern) second.
     """
     from . import _bags
 
@@ -205,6 +244,8 @@ def _match_expression(fn_id: str | None, value: dict, bag: dict) -> dict:
         return {"Apply": {"FunctionId": fn_id, "Argument": [value, bag]}}
     datatype = _bags.type_of_function(fn_id)
     equality = datatype is not None and fn_id == f"{_bags.ACAL_FN}{datatype}-equal"
+    if swapped:
+        return _bags.lift(fn_id, datatype, bag, value, equality=equality)
     return _bags.lift(fn_id, datatype, value, bag, equality=equality)
 
 
@@ -281,7 +322,7 @@ def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict
 
 
 def _version_for_namespace(ns: str) -> XACMLVersion:
-    if ns == XACML2_NS:
+    if ns in (XACML2_NS, XACML2_CONTEXT_NS):
         return XACMLVersion.V2_0
     if ns == XACML3_NS:
         return XACMLVersion.V3_0
@@ -335,6 +376,7 @@ class _Converter:
         self._in_scope = in_scope or {}
         # rewritten local identifier -> the source identifier it came from
         self._local_ids: dict[str, str] = {}
+        self._quantified_count = 0  # variables of quantified expressions the reader writes
         self._version = version
         self._strict = strict
 
@@ -347,8 +389,9 @@ class _Converter:
         return mapped
 
     def _policy_id(self, value: str | None) -> str | None:
-        """A PolicyId or reference: not remapped (it names the policy), but checked."""
-        self._require_uri(value, value)
+        """A PolicyId or reference: kept as written. A relative one (XACML typed it xs:anyURI,
+        so `root` is allowed) is qualified with the policy id base after reading, and every
+        reference with it, by the same function (readers/_policy_ids.py)."""
         return value
 
     def _attribute_id(self, value: str | None) -> str | None:
@@ -642,16 +685,11 @@ class _Converter:
         carries a FunctionId and its child elements are the arguments.  In
         XACML 3.0+ the Condition is a transparent wrapper around a nested Apply.
         """
-        fn_id = elem.get("FunctionId")
-        if fn_id is None:
+        if elem.get("FunctionId") is None:
             return self._expr_child(elem)  # malformed 2.0 or 3.0 document
-        args = [expr for child in elem
-                for expr in [self._expr_elem(child)] if expr is not None]
-        self._reject_xpath_function(fn_id)
-        apply: dict = {"FunctionId": self._ident(fn_id)}
-        if args:
-            apply["Argument"] = args
-        return {"Apply": apply}
+        # An implicit Apply: read exactly as an <Apply>, so it gets the same argument swaps,
+        # higher-order rewrites and XPath lifting.
+        return self._apply(elem)
 
     # -----------------------------------------------------------------------
     # Rule
@@ -763,6 +801,7 @@ class _Converter:
         """Convert a XACML 2.0 *Match element to an Apply expression."""
         self._reject_xpath_function(elem.get("MatchId"))
         fn_id = self._ident(elem.get("MatchId"))
+        swapped = _arguments_swapped(elem.get("MatchId"))
         av = elem.find(self._t("AttributeValue"))
         arg0 = self._attribute_value(av)
 
@@ -780,7 +819,7 @@ class _Converter:
             as_ = elem.find(self._t("AttributeSelector"))
             arg1 = self._selector(as_) if as_ is not None else {"Value": None}
 
-        return _match_expression(fn_id, arg0, arg1)
+        return _match_expression(fn_id, arg0, arg1, swapped)
 
     def _xacml2_attr_desig(self, elem: ET.Element, desig_name: str) -> dict:
         """Convert a XACML 2.0 specialized AttributeDesignator to generic form."""
@@ -798,8 +837,25 @@ class _Converter:
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
         if _bool_attr(elem, "MustBePresent"):
             d["MustBePresent"] = True
-        _set_if(d, "Issuer", elem.get("Issuer"))
+        _set_if(d, "Issuer", self._issuer(elem.get("Issuer"), "An <AttributeDesignator>"))
         return d
+
+    @staticmethod
+    def _issuer(value: str | None, where: str) -> str | None:
+        """An Issuer, refused if ACAL cannot hold it.
+
+        XACML 2.0/3.0 typed Issuer as any string; ACAL types it as an XSD Name. An issuer is
+        matched by equality against the request's, so rewriting it would change decisions
+        unless every request changed too.
+        """
+        if value is None or is_xml_name(value):
+            return value
+        raise XACMLUnsupportedFeatureError(
+            f"{where} has Issuer {value!r}. ACAL types Issuer as an XML Name (no '/', spaces, "
+            "or leading digit), and XACML 2.0/3.0 allowed any string. An issuer must equal the "
+            "issuer the request supplies, so it cannot be rewritten here without changing every "
+            "request too. Change the issuer in the source and in its requests."
+        )
 
     def _target_xacml3(self, elem: ET.Element) -> dict | None:
         """Convert XACML 3.0 AnyOf/AllOf/Match to a boolean Apply tree."""
@@ -837,7 +893,7 @@ class _Converter:
             if ad is not None
             else self._selector(as_)
         )
-        return _match_expression(fn_id, arg0, arg1)
+        return _match_expression(fn_id, arg0, arg1, _arguments_swapped(elem.get("MatchId")))
 
     # -----------------------------------------------------------------------
     # Expressions
@@ -853,7 +909,7 @@ class _Converter:
     def _expr_elem(self, elem: ET.Element) -> dict | None:
         name = _local(elem)
         if name == "Apply":
-            return {"Apply": self._apply(elem)}
+            return self._apply(elem)
         if name == "AttributeValue":
             return self._attribute_value(elem)
         if name == "AttributeDesignator":
@@ -869,12 +925,8 @@ class _Converter:
             # XACML 2.0 and 3.0 name the function in FunctionId; the document model's key is Id.
             raw = elem.get("FunctionId")
             self._reject_xpath_function(raw)
-            if raw == _XACML3_XPATH_NODE_MATCH:
-                raise XACMLUnsupportedFeatureError(
-                    f"<Function FunctionId=\"{raw}\"> passes XACML 3.0's xpath-node-match to a "
-                    "higher-order function. ACAL's xpath-node-match takes its arguments in the "
-                    "opposite order, and the reader cannot reorder arguments it does not see."
-                )
+            # A function whose arguments ACAL swapped is reordered by the enclosing
+            # higher-order Apply (_apply), which sees the arguments.
             if not raw:
                 raise XACMLUnsupportedFeatureError("A <Function> element names no function.")
             return {"Function": {"Id": self._ident(raw)}}
@@ -885,22 +937,114 @@ class _Converter:
         )
 
     def _apply(self, elem: ET.Element) -> dict:
+        """An <Apply> as an ACAL expression (usually an Apply; see the swaps below)."""
         raw_fn = elem.get("FunctionId")
         self._reject_xpath_function(raw_fn)
         apply: dict = {"FunctionId": self._ident(raw_fn)}
         _set_if(apply, "Description", self._text(elem, "Description"))
         args: list = []
-        for child in elem:
-            if _local(child) == "Description":
-                continue
+        children = [child for child in elem if _local(child) != "Description"]
+        for child in children:
             expr = self._expr_elem(child)
             if expr is not None:
                 args.append(expr)
-        if raw_fn == _XACML3_XPATH_NODE_MATCH and len(args) == 2:
-            # ACAL's xpath-node-match takes the candidate node first; XACML 3.0's took it second.
+        if _arguments_swapped(raw_fn) and len(args) == 2:
+            # ACAL takes the candidate first and the pattern second; XACML the reverse.
             args.reverse()
+        applied = children[0] if children and _local(children[0]) == "Function" else None
+        if applied is not None and _arguments_swapped(applied.get("FunctionId")):
+            rewritten = self._swap_applied_function(apply["FunctionId"], args,
+                                                    applied.get("FunctionId"))
+            if rewritten is not None:
+                return rewritten
+        from . import _bags
+        if raw_fn in _XACML3_XPATH_FUNCTIONS and any(_bags.is_bag_valued(a) for a in args):
+            return {"Apply": self._lift_xpath_function(apply["FunctionId"], args)}
         _set_if(apply, "Argument", args or None)
-        return apply
+        return {"Apply": apply}
+
+    def _swap_applied_function(self, fn_id: str, args: list, raw_applied: str) -> dict | None:
+        """Reorder a higher-order function's values for a function ACAL swapped.
+
+        any-of(f, x, B) calls f(x, b); with f's arguments swapped in ACAL, any-of(f, B, x)
+        calls f(b, x), the same test. That holds for every higher-order function that treats
+        its two value arguments alike. all-of-any and any-of-all do not: the quantifiers
+        follow the positions. Those are written out with quantified expressions, which name
+        each value explicitly. Returns the whole expression, or None after reordering *args*
+        in place.
+        """
+        name = raw_applied.rsplit(":", 1)[-1]
+        if len(args) != 3:
+            raise XACMLUnsupportedFeatureError(
+                f"A higher-order function applies {name}, whose arguments ACAL swapped, with "
+                f"{len(args) - 1} values; it takes two, so the reader cannot reorder them."
+            )
+        if fn_id in _SYMMETRIC_HIGHER_ORDER:
+            args[1], args[2] = args[2], args[1]
+            return None
+        if fn_id not in (_ACAL_ALL_OF_ANY, _ACAL_ANY_OF_ALL):
+            raise XACMLUnsupportedFeatureError(
+                f"{fn_id} applies {name}, whose arguments ACAL swapped; the reader does not "
+                "know how to reorder its arguments."
+            )
+        function, first, second = args
+        self._quantified_count += 1
+        outer_var = f"acal-convert.q{self._quantified_count}a"
+        inner_var = f"acal-convert.q{self._quantified_count}b"
+        # XACML: all-of-any(f, A, B) holds if for every a in A some b in B has f(a, b), where
+        # the XACML f(a, b) is the ACAL f(b, a). any-of-all is the same with the quantifiers
+        # exchanged.
+        outer, inner = ("ForAll", "ForAny") if fn_id == _ACAL_ALL_OF_ANY else ("ForAny", "ForAll")
+        warnings.warn(
+            f"{fn_id.rsplit(':', 1)[-1]} applies {name}, whose arguments ACAL swapped, and "
+            "cannot simply reorder its own; it is written out as nested quantified expressions "
+            f"({outer} and {inner}), which test the same thing.",
+            UserWarning, stacklevel=2,
+        )
+        return {outer: {
+            "VariableId": outer_var,
+            "Domain": first,
+            "Iterant": {inner: {
+                "VariableId": inner_var,
+                "Domain": second,
+                "Iterant": {"Apply": {
+                    "FunctionId": function["Function"]["Id"],
+                    "Argument": [{"VariableReference": {"VariableId": inner_var}},
+                                 {"VariableReference": {"VariableId": outer_var}}],
+                }},
+            }},
+        }}
+
+    def _lift_xpath_function(self, fn_id: str, args: list) -> dict:
+        """Bridge a bag passed straight to an XACML 3.0 XPath function; returns the Apply body.
+
+        XACML 3.0 policies commonly hand an xpathExpression designator to these functions, as
+        the XACML 3.0 examples did. A designator is a bag, the functions take single values,
+        and ACAL has no xpathExpression-one-and-only to reduce it with. The comparisons are
+        lifted with any-of-any, as the ACAL XPath profile's own examples do: true if the test
+        holds for some value. xpath-node-count is not Boolean, so it is mapped over the bag
+        and the bag's single count taken: Indeterminate unless the bag holds exactly one
+        expression, as one-and-only would be.
+        """
+        from . import _bags
+        name = fn_id.rsplit(":", 1)[-1]
+        warnings.warn(
+            f"A bag of xpathExpression values is passed straight to {name}, which takes single "
+            "values. ACAL has no xpathExpression-one-and-only, so the call is "
+            + ("mapped over the bag and its single result taken."
+               if name == "xpath-node-count" else
+               "lifted with any-of-any: it holds if it holds for some value in the bag."),
+            UserWarning, stacklevel=2,
+        )
+        # The Apply body; the caller wraps it in its "Apply" key.
+        function = {"Function": {"Id": fn_id}}
+        if name == "xpath-node-count":
+            return {
+                "FunctionId": f"{_bags.ACAL_FN}integer-one-and-only",
+                "Argument": [{"Apply": {"FunctionId": f"{_bags.ACAL_FN}map",
+                                        "Argument": [function, *args]}}],
+            }
+        return {"FunctionId": f"{_bags.ACAL_FN}any-of-any", "Argument": [function, *args]}
 
     def _reject_xpath_function(self, fn_id: str | None) -> None:
         if fn_id in _XACML1_XPATH_FUNCTIONS:
@@ -947,7 +1091,7 @@ class _Converter:
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
         if _bool_attr(elem, "MustBePresent"):
             d["MustBePresent"] = True
-        _set_if(d, "Issuer", elem.get("Issuer"))
+        _set_if(d, "Issuer", self._issuer(elem.get("Issuer"), "An <AttributeDesignator>"))
         return d
 
     def _selector(self, elem: ET.Element) -> dict:
@@ -1051,7 +1195,7 @@ class _Converter:
             cat = aa.get("Category")
             if cat:
                 entry["Category"] = self._ident(cat)
-            _set_if(entry, "Issuer", aa.get("Issuer"))
+            _set_if(entry, "Issuer", self._issuer(aa.get("Issuer"), "An <AttributeAssignment>"))
             self._reject_xpath_expression_value(aa.get("DataType"), "An <AttributeAssignment>")
             _set_if(entry, "DataType", self._dt(aa.get("DataType")))
             data_type = self._value_datatype(aa.get("DataType"))
@@ -1091,7 +1235,7 @@ class _Converter:
             cat = aae.get("Category")
             if cat:
                 entry["Category"] = self._ident(cat)
-            _set_if(entry, "Issuer", aae.get("Issuer"))
+            _set_if(entry, "Issuer", self._issuer(aae.get("Issuer"), "An <AttributeAssignmentExpression>"))
             _set_if(entry, "DataType", self._dt(aae.get("DataType")))
             _set_if(entry, "Expression", self._expr_child(aae))
             result.append(entry)

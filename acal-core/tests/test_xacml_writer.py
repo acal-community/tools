@@ -203,11 +203,14 @@ def test_xacml4_document_reaches_a_fixed_point(source, schema_check, tmp_path):
 # --- values -----------------------------------------------------------------------------------
 
 def _policy_with_values(*values) -> dict:
+    # A custom function carries the values: its arguments have no expected type, so each value
+    # keeps the type its own form gives it. (Under a standard function such as `and`, an untyped
+    # XML <Value> would take that function's argument type, ACAL 7.15.)
     return {"Policy": {
         "PolicyId": "urn:example:p", "Version": "1.0",
         "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides",
         "CombinerInput": [{"Rule": {"Id": "r", "Effect": "Permit", "Condition": {"Apply": {
-            "FunctionId": "urn:oasis:names:tc:acal:1.0:function:and",
+            "FunctionId": "urn:example:function:carrier",
             "Argument": [{"Value": v} for v in values],
         }}}}],
     }}

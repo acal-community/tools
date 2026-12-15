@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An untyped <Value> takes the type its function argument expects (ACAL 7.15), so the
+     text 5 under integer-add is the integer 5, and 1 under boolean-equal is true. -->
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:policy:untyped"
+        Version="1.0" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit">
+  <Rule Id="r" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:and">
+        <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">
+          <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-add">
+            <Value>5</Value>
+            <Value>2</Value>
+          </Apply>
+          <Value>7</Value>
+        </Apply>
+        <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:double-less-than">
+          <Value>1.5</Value>
+          <Value>2</Value>
+        </Apply>
+        <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:boolean-equal">
+          <Value>true</Value>
+          <Value>1</Value>
+        </Apply>
+        <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:date-less-than">
+          <Value>2020-01-01</Value>
+          <Value>2030-01-01</Value>
+        </Apply>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>

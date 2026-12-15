@@ -78,9 +78,10 @@ from .output import render
     default=DEFAULT_POLICY_ID_BASE,
     show_default=True,
     help=(
-        "Base URI for policy ids the source language names rather than identifies: an ALFA "
-        "policy 'root' in namespace 'demo' gets the PolicyId <base>demo.root, and every "
-        "reference to it the same. Same meaning as acal-convert --policy-id-base."
+        "Base URI for policy ids that are not absolute URIs: an ALFA policy 'root' in "
+        "namespace 'demo' gets the PolicyId <base>demo.root, and an XACML 2.0/3.0 "
+        "PolicyId=\"root\" gets <base>root; every reference to it is rewritten the same. "
+        "The XACML rewrite is reported, and refused under --strict."
     ),
 )
 @click.option(
