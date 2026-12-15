@@ -45,7 +45,7 @@ def runner():
 def test_cli_yacal_to_jacal(runner, yaml_file, json_file):
     result = runner.invoke(main, ["--to", "jacal", str(FIXTURES / yaml_file)])
     assert result.exit_code == 0, result.output
-    actual = json.loads(result.output)
+    actual = json.loads(result.stdout)
     expected = load_jacal(str(FIXTURES / json_file))
     assert actual == expected
 
@@ -55,7 +55,7 @@ def test_cli_jacal_to_yacal(runner, yaml_file, json_file):
     result = runner.invoke(main, ["--to", "yacal", str(FIXTURES / json_file)])
     assert result.exit_code == 0, result.output
     yaml = ruamel.yaml.YAML()
-    actual = dict(yaml.load(result.output))
+    actual = dict(yaml.load(result.stdout))
     expected = load_yacal(str(FIXTURES / yaml_file))
     assert actual == expected
 
@@ -75,7 +75,7 @@ def test_cli_explicit_from_overrides_extension(runner, tmp_path):
     shutil.copy(src, dst)
     result = runner.invoke(main, ["--from", "yacal", "--to", "jacal", str(dst)])
     assert result.exit_code == 0
-    actual = json.loads(result.output)
+    actual = json.loads(result.stdout)
     expected = load_jacal(str(FIXTURES / "ex01-simple-permit.json"))
     assert actual == expected
 
@@ -100,7 +100,7 @@ def test_cli_xacml_to_jacal(runner):
         str(XACML3 / "simple-policy.xml"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     assert "Policy" in doc
 
 
@@ -147,7 +147,7 @@ def test_cli_alfa_to_yacal(runner):
     ])
     assert result.exit_code == 0, result.output
     yaml = ruamel.yaml.YAML()
-    doc = dict(yaml.load(result.output))
+    doc = dict(yaml.load(result.stdout))
     assert "Policy" in doc
     assert doc["Policy"]["PolicyId"] == DEFAULT_POLICY_ID_BASE + "com.example.SimplePermit"
 
@@ -160,7 +160,7 @@ def test_cli_policy_id_base(runner):
         str(ALFA / "simple-permit.alfa"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     assert doc["Policy"]["PolicyId"] == "urn:example:policy:com.example.SimplePermit"
 
 
@@ -171,7 +171,7 @@ def test_cli_alfa_to_jacal(runner):
         str(ALFA / "condition.alfa"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     # Non-URI ALFA attribute ids are written {attr}<name>, and the set defining `attr` can
     # only live in a Bundle, so the single policy arrives wrapped in one.
     assert [s["ShortId"] for s in doc["Bundle"]["ShortIdSet"]] == [
@@ -185,7 +185,7 @@ def test_cli_full_uris_writes_attribute_ids_out(runner):
         str(ALFA / "condition.alfa"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     assert "Policy" in doc and "{attr}" not in result.output
     assert DEFAULT_ATTRIBUTE_ID_BASE in result.output
 
@@ -258,7 +258,7 @@ def test_cli_alfa_include_resolves_shorthands(runner):
     ])
     assert result.exit_code == 0, result.output
     yaml = ruamel.yaml.YAML()
-    doc = dict(yaml.load(result.output))
+    doc = dict(yaml.load(result.stdout))
     rule = doc["Policy"]["CombinerInput"][0]["Rule"]
     # Located structurally: a comparison against a designator is wrapped to bridge
     # bag-to-single-value, so the designator's argument index depends on that shape.
@@ -276,7 +276,7 @@ def test_cli_alfa_include_multiple_files(runner):
         str(ALFA / "shorthand-policy.alfa"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     assert "Policy" in doc
 
 
@@ -306,7 +306,7 @@ def test_cli_alfa_axiomatics_portal(runner):
         str(ALFA / "portal.alfa"),
     ])
     assert result.exit_code == 0, result.output
-    doc = json.loads(result.output)
+    doc = json.loads(result.stdout)
     assert "Policy" in doc or "Policy" in doc.get("Bundle", {})
 
 
@@ -527,3 +527,19 @@ def test_cli_alfa_declaration_library_is_refused(runner):
     result = runner.invoke(main, ["--from", "alfa", "--to", "jacal", str(ALFA / "system.alfa")])
     assert result.exit_code != 0
     assert "declaration library" in result.output and "--include" in result.output
+
+
+def test_cli_lists_content_changes_apart_from_other_notes(tmp_path):
+    """A value changed so the output conforms is shown as content, old -> new, on its own."""
+    src = tmp_path / "p.xml"
+    src.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="root" '
+        'Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:'
+        'deny-overrides"><Target/><Rule RuleId="r" Effect="Permit"/></Policy>', encoding="utf-8")
+    result = CliRunner().invoke(main, [str(src), "--to", "yacal", "-o", str(tmp_path / "o.yaml")])
+    assert result.exit_code == 0, result.output
+    err = result.stderr
+    content, _, notes = err.partition("Conversion notes")
+    assert "Content changed so the output conforms" in content
+    assert "policy id  'root'  ->  'https://github.com/acal-community/tools/id/policy/root'" in content
+    assert "combining" in notes and "root" not in notes

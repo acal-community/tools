@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import warnings
 from pathlib import Path
 
@@ -240,11 +241,48 @@ def _with_xpath_version(tmp_path, version):
     return f
 
 
-def test_xacml_used_xpath_1_0_raises(tmp_path):
-    """ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1 only."""
-    f = _with_xpath_version(tmp_path, "http://www.w3.org/TR/1999/REC-xpath-19991116")
-    with pytest.raises(XACMLUnsupportedFeatureError, match="XPath 1.0"):
+_XPATH10 = "http://www.w3.org/TR/1999/REC-xpath-19991116"
+
+
+def test_xacml_xpath_1_0_location_paths_convert_to_xpath_2_0(tmp_path):
+    """ACAL supports XPath 2.0 and later; a location path selects the same nodes under 2.0."""
+    f = _with_xpath_version(tmp_path, _XPATH10)
+    with pytest.warns(UserWarning, match="converted to XPath 2.0"):
+        policy = load_xacml(str(f))["Policy"]
+    assert policy["PolicyDefaults"] == [
+        {"XPathPolicyDefaults": {"XPathVersion": "https://www.w3.org/TR/xpath20/"}}]
+
+
+@pytest.mark.parametrize("path, construct", [
+    ("count(md:record)", "count()"), ("md:record[rec:age > 2]", "'>'"), ("md:record[2.5]", "[2.5]"),
+])
+def test_xacml_xpath_1_0_that_may_differ_is_refused(tmp_path, path, construct):
+    f = _with_xpath_version(tmp_path, _XPATH10)
+    f.write_text(f.read_text().replace('Path="md:record/rec:role/text()"', f'Path="{path}"'))
+    with pytest.raises(XACMLUnsupportedFeatureError, match=re.escape(construct)):
         load_xacml(str(f))
+
+
+def test_xacml_xpath_1_0_supplied_by_the_request_is_refused(tmp_path):
+    src = (XACML3 / "xpath-node-match.xml").read_text().replace(
+        "http://www.w3.org/TR/2007/REC-xpath20-20070123", _XPATH10)
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="arrive in the request"):
+        load_xacml(str(f))
+
+
+@pytest.mark.parametrize("expression, same", [
+    ("//md:record/md:patient_info/md:name/text()", True),
+    ("/a/b[1]/@c", True),
+    ("a[@x='y' and b != \"z\"]/*", True),
+    ("child::a/descendant-or-self::node()/b", True),
+    ("count(//a)", False), ("a[last()]", False), ("a[b = 2]", False), ("a | b", False),
+    ("following::a", False), ("a[?]", False),
+])
+def test_xpath_1_0_subset(expression, same):
+    from acal_core.readers._xpath10 import difference
+    assert (difference(expression) is None) is same
 
 
 def test_xacml_used_unknown_xpath_version_raises(tmp_path):
@@ -316,10 +354,29 @@ def test_xacml3_xpath_node_match_as_a_function_argument_is_reordered(tmp_path):
     assert second["AttributeDesignator"]["AttributeId"] == "urn:example:attribute:ancestor"
 
 
-def test_xacml3_xpath_expression_value_raises():
-    """Flattening an xpathExpression literal to a string would drop its XPathCategory."""
-    with pytest.raises(XACMLUnsupportedFeatureError, match="xpathExpression"):
-        load_xacml(str(XACML3 / "xpath-expression-value.xml"))
+def test_xacml3_xpath_expression_value_becomes_the_profile_value():
+    """The category stays with the expression (flattening to a string would drop it)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        doc = load_xacml(str(XACML3 / "xpath-expression-value.xml"))
+    count = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]["Apply"]
+    assert count["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:xpath-node-count"
+    assert count["Argument"] == [{"Value": {
+        "XPathCategory": "urn:oasis:names:tc:acal:1.0:attribute-category:resource",
+        "XPath": "record",
+    }}]
+
+
+def test_xacml_xpath_1_0_literal_expressions_are_checked(tmp_path):
+    src = (XACML3 / "xpath-expression-value.xml").read_text().replace(
+        "http://www.w3.org/TR/2007/REC-xpath20-20070123", _XPATH10)
+    f = tmp_path / "p.xml"
+    f.write_text(src)
+    with pytest.warns(UserWarning, match="converted to XPath 2.0"):
+        load_xacml(str(f))
+    f.write_text(src.replace(">record<", ">count(record)<"))
+    with pytest.raises(XACMLUnsupportedFeatureError, match=re.escape("count()")):
+        load_xacml(str(f))
 
 
 def test_xacml2_attribute_selector_raises():
@@ -3188,13 +3245,24 @@ _ISSUER_RULE = (
 )
 
 
-@pytest.mark.parametrize("issuer", ["http://www.medico.com/certification-authority",
-                                    "CN=Medico, O=Example", "1st-issuer"])
-def test_xacml3_issuer_that_is_not_an_xml_name_is_refused(issuer, tmp_path):
+@pytest.mark.parametrize("issuer, encoded", [
+    ("http://www.medico.com/certification-authority",
+     "http:_x002F__x002F_www.medico.com_x002F_certification-authority"),
+    ("CN=Medico, O=Example", "CN_x003D_Medico_x002C__x0020_O_x003D_Example"),
+    ("1st-issuer", "_x0031_st-issuer"),
+])
+def test_xacml3_issuer_that_is_not_an_xml_name_is_encoded_as_a_content_change(issuer, encoded, tmp_path):
+    from acal_core.readers._shared_ids import decode_issuer
     path = tmp_path / "p.xml"
-    path.write_text(_XACML3_POLICY.format(inner=_ISSUER_RULE.format(issuer=issuer)), encoding="utf-8")
+    path.write_text(_XACML3_POLICY.format(inner=_ISSUER_RULE.format(issuer=issuer.replace("&", "&amp;"))),
+                    encoding="utf-8")
+    doc, report = load_with_report(str(path), "xacml")
+    designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
+    assert designator["AttributeDesignator"]["Issuer"] == encoded
+    assert decode_issuer(encoded) == issuer
+    assert ("issuer", issuer, encoded) in report.content_changes()
     with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer"):
-        load_xacml(str(path))
+        load(str(path), "xacml", strict=True)
 
 
 @pytest.mark.parametrize("issuer", ["medico", "urn:medico:ca", "ca.medico-1"])
@@ -3419,3 +3487,38 @@ def test_swapped_function_list_matches_the_spec():
     named = set(re.findall(r"`([\w-]+)`", sentence.group(1)))
     ours = {f.rsplit(":", 1)[-1] for f in _SWAPPED_FUNCTIONS}
     assert ours == named
+
+
+def test_xacml3_relative_category_and_notice_id_are_qualified(tmp_path):
+    inner = (
+        '<Rule RuleId="r" Effect="Permit"><Condition>'
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">'
+        '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">a</AttributeValue>'
+        '<AttributeDesignator AttributeId="urn:example:a" Category="access-subject" '
+        'DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="false"/>'
+        '</Apply></Condition>'
+        '<AdviceExpressions><AdviceExpression AdviceId="webSiteURL" AppliesTo="Permit"/>'
+        '</AdviceExpressions></Rule>'
+    )
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
+    doc, report = load_with_report(str(path), "xacml")
+    rule = doc["Policy"]["CombinerInput"][0]["Rule"]
+    category = rule["Condition"]["Apply"]["Argument"][1]["AttributeDesignator"]["Category"]
+    assert category == "https://github.com/acal-community/tools/id/category/access-subject"
+    assert rule["NoticeExpression"][0]["Id"] == "https://github.com/acal-community/tools/id/notice/webSiteURL"
+    kinds = {kind for kind, _, _ in report.content_changes()}
+    assert {"category", "notice id"} <= kinds
+    assert all(n.kind == "content" for n in report.notes if "webSiteURL" in n.message)
+    with pytest.raises(XACMLUnsupportedFeatureError):
+        load(str(path), "xacml", strict=True)
+
+
+def test_issuer_encoding_is_one_to_one():
+    from acal_core.readers._names import is_xml_name
+    from acal_core.readers._shared_ids import decode_issuer, encode_issuer
+    for value in ["a/b", "a_x002F_b", "_x0041_", "é π", "x\U0001F600", ":colon", "-lead", "9"]:
+        encoded = encode_issuer(value)
+        assert is_xml_name(encoded), (value, encoded)
+        assert decode_issuer(encoded) == value
+    assert encode_issuer("a/b") != encode_issuer("a_x002F_b")

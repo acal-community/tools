@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- An xpathExpression literal carries its XPathCategory; flattening it to a string would
-     drop it. The reader rejects these until it converts them. -->
+     drop it. The reader converts it to the ACAL XPath profile's value, which keeps the
+     category and the namespace bindings. -->
 <Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
         PolicyId="urn:example:acal-convert:xacml3:xpath-expression-value"
         Version="1.0"
@@ -11,9 +12,12 @@
   <Target/>
   <Rule RuleId="count-records" Effect="Permit">
     <Condition>
-      <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-count">
-        <AttributeValue DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
-            XPathCategory="urn:oasis:names:tc:xacml:3.0:attribute-category:resource">record</AttributeValue>
+      <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:integer-greater-than">
+        <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-count">
+          <AttributeValue DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+              XPathCategory="urn:oasis:names:tc:xacml:3.0:attribute-category:resource">record</AttributeValue>
+        </Apply>
+        <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#integer">0</AttributeValue>
       </Apply>
     </Condition>
   </Rule>

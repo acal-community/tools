@@ -87,6 +87,11 @@ SOURCE_SYMBOLS = TOOL_NS + "source-symbols"
 ATTRIBUTE_IDS = TOOL_NS + "attribute-ids"
 #: The policy ids the conversion made URIs of, source name -> PolicyId, as a JSON object.
 POLICY_IDS = TOOL_NS + "policy-ids"
+# Values shared with requests and PEPs that the conversion rewrote so the output conforms,
+# {source value: ACAL value} (XACML 2.0/3.0 issuers, categories and notice ids).
+ISSUERS = TOOL_NS + "issuers"
+CATEGORY_IDS = TOOL_NS + "category-ids"
+NOTICE_IDS = TOOL_NS + "notice-ids"
 
 #: Document root keys a `Metadata` property may attach to. A YACAL/JACAL document is
 #: either ``{Policy: PolicyType}`` or ``{Bundle: BundleType}``, and both types take
@@ -176,6 +181,12 @@ def provenance_attributes(
                 json.dumps(report.policy_ids, separators=(",", ":"), sort_keys=True),
             )
         )
+
+    for attribute_id, mapping in ((ISSUERS, report.issuers), (CATEGORY_IDS, report.category_ids),
+                                  (NOTICE_IDS, report.notice_ids)):
+        if mapping:
+            attrs.append(attribute(
+                attribute_id, json.dumps(mapping, separators=(",", ":"), sort_keys=True)))
 
     return attrs
 

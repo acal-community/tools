@@ -24,6 +24,23 @@ LOSSY = "lossy"
 UNSUPPORTED = "unsupported"
 # A construct was mapped onto a near-equivalent that behaves differently at the edges.
 APPROXIMATED = "approximated"
+# A *value* was changed so the output conforms: an identifier, issuer or category that
+# requests, PEPs or other documents share with the policy. Not syntax: whoever sends
+# requests, or names the policy, must use the new value.
+CONTENT = "content"
+
+
+class ContentChangeWarning(UserWarning):
+    """A reader changed a value (not only its form) so the output conforms.
+
+    Carries what changed, so the report can list it as data: *kind* (such as "rule id"),
+    the source value and the new one.
+    """
+
+    def __init__(self, message: str, kind: str | None = None, old: str | None = None,
+                 new: str | None = None) -> None:
+        super().__init__(message)
+        self.kind, self.old, self.new = kind, old, new
 
 
 @dataclass(frozen=True)
@@ -58,6 +75,29 @@ class ConversionReport:
     # policies have names, not ids (ALFA). Never a loss: the reader made the id up. Recorded
     # because a reference from another file, or a response's policy list, carries the new id.
     policy_ids: dict = field(default_factory=dict)
+    # Values a spoke's policies share with its requests and PEPs, rewritten so ACAL can hold
+    # them (XACML 2.0/3.0): {source value: ACAL value}. Each is also a note.
+    issuers: dict = field(default_factory=dict)
+    # Other values a reader changed, as (kind, source value, new value), from the
+    # ContentChangeWarnings it raised (rule and variable ids made local identifiers).
+    content: list = field(default_factory=list)
+    category_ids: dict = field(default_factory=dict)
+    notice_ids: dict = field(default_factory=dict)
+
+    # (label, the report field holding the mapping) for every kind of content change.
+    CONTENT_FIELDS = (
+        ("attribute id", "attribute_ids"), ("policy id", "policy_ids"), ("issuer", "issuers"),
+        ("category", "category_ids"), ("notice id", "notice_ids"),
+    )
+
+    def content_changes(self) -> list[tuple[str, str, str]]:
+        """Every value the conversion changed, as (kind, source value, new value)."""
+        out = [(label, old, new)
+               for label, name in self.CONTENT_FIELDS
+               for old, new in sorted(getattr(self, name).items())]
+        seen = {(kind, old) for kind, old, _ in out}
+        out += [c for c in self.content if (c[0], c[1]) not in seen]
+        return out
 
     @property
     def lossy(self) -> bool:
@@ -78,4 +118,10 @@ class ConversionReport:
             ],
             "attribute_ids": dict(self.attribute_ids),
             "policy_ids": dict(self.policy_ids),
+            "issuers": dict(self.issuers),
+            "category_ids": dict(self.category_ids),
+            "notice_ids": dict(self.notice_ids),
+            "content_changes": [
+                {"kind": kind, "from": old, "to": new} for kind, old, new in self.content_changes()
+            ],
         }

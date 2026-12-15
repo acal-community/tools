@@ -2,9 +2,10 @@ import warnings
 from pathlib import Path
 
 from ..languages import EXT_TO_FORMAT, READ_FORMATS, detect_dialect
-from ..report import LOSSY, ConversionReport
+from ..report import CONTENT, LOSSY, ContentChangeWarning, ConversionReport
 from ._attribute_ids import DEFAULT_ATTRIBUTE_ID_BASE, qualify_attribute_ids
 from ._policy_ids import DEFAULT_POLICY_ID_BASE, qualify_policy_ids
+from ._shared_ids import DEFAULT_CATEGORY_BASE, DEFAULT_NOTICE_ID_BASE, qualify_shared_ids
 
 # Re-export language-specific errors so callers can catch them by name.
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
@@ -89,13 +90,16 @@ def load(
     id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
     full_uris: bool = False,
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
+    category_base: str = DEFAULT_CATEGORY_BASE,
+    notice_id_base: str = DEFAULT_NOTICE_ID_BASE,
 ) -> dict:
     doc = _load_source(
         path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
     )
-    doc, _, _ = _qualify(
+    doc, _, _, _ = _qualify(
         doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
-        policy_id_base=policy_id_base,
+        policy_id_base=policy_id_base, category_base=category_base,
+        notice_id_base=notice_id_base,
     )
     return doc
 
@@ -117,7 +121,9 @@ _POLICY_ID_SPOKES = frozenset({"xacml-2.0", "xacml-3.0"})
 def _qualify(
     doc: dict, path: str, fmt: str, *, strict: bool, id_base: str, full_uris: bool,
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
-) -> tuple[dict, dict[str, str], dict[str, str]]:
+    category_base: str = DEFAULT_CATEGORY_BASE,
+    notice_id_base: str = DEFAULT_NOTICE_ID_BASE,
+) -> tuple[dict, dict[str, str], dict[str, str], dict[str, dict[str, str]]]:
     """Give a spoke's invalid attribute ids, and its made-up policy ids, a base.
 
     Returns the document, the attribute id mapping and the policy id mapping. Policy ids are
@@ -135,9 +141,9 @@ def _qualify(
         try:
             key = detect_dialect(path, fmt)
         except (ValueError, OSError):
-            return doc, {}, {}
+            return doc, {}, {}, {}
     if key not in _QUALIFIED_SPOKES:
-        return doc, {}, {}
+        return doc, {}, {}, {}
     policy_mapping: dict[str, str] = {}
     if key in _POLICY_NAMED_SPOKES or key in _POLICY_ID_SPOKES:
         doc, policy_mapping = qualify_policy_ids(doc, base=policy_id_base)
@@ -151,7 +157,24 @@ def _qualify(
             )
             if strict:
                 raise XACMLUnsupportedFeatureError(msg)
-            warnings.warn(msg, UserWarning, stacklevel=3)
+            warnings.warn(msg, ContentChangeWarning, stacklevel=3)
+    shared: dict[str, dict[str, str]] = {}
+    if key in _POLICY_ID_SPOKES:
+        doc, shared = qualify_shared_ids(doc, category_base=category_base,
+                                         notice_id_base=notice_id_base)
+        what = {"Issuer": "Issuer", "Category": "category", "NoticeId": "notice id"}
+        why = {
+            "Issuer": "ACAL types Issuer as an XML Name; XACML allowed any string",
+            "Category": "ACAL identifiers are absolute URIs; XACML allowed a relative one",
+            "NoticeId": "ACAL identifiers are absolute URIs; XACML allowed a relative one",
+        }
+        for kind, rewrites in shared.items():
+            for source, new in rewrites.items():
+                msg = (f"XACML {what[kind]} {source!r} was written as {new!r} ({why[kind]}). "
+                       "Requests, and the PEP, must use the new value.")
+                if strict:
+                    raise XACMLUnsupportedFeatureError(msg)
+                warnings.warn(msg, ContentChangeWarning, stacklevel=3)
     doc, mapping = qualify_attribute_ids(doc, base=id_base, full_uris=full_uris)
     if _QUALIFIED_SPOKES[key]:
         error = XACMLUnsupportedFeatureError if fmt == "xacml" else ALFAUnsupportedFeatureError
@@ -163,8 +186,8 @@ def _qualify(
             )
             if strict:
                 raise error(msg)
-            warnings.warn(msg, UserWarning, stacklevel=3)
-    return doc, mapping, policy_mapping
+            warnings.warn(msg, ContentChangeWarning, stacklevel=3)
+    return doc, mapping, policy_mapping, shared
 
 
 def _load_source(
@@ -205,6 +228,8 @@ def load_with_report(
     id_base: str = DEFAULT_ATTRIBUTE_ID_BASE,
     full_uris: bool = False,
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
+    category_base: str = DEFAULT_CATEGORY_BASE,
+    notice_id_base: str = DEFAULT_NOTICE_ID_BASE,
 ) -> tuple[dict, ConversionReport]:
     """Load a policy and report what the reader had to compromise on.
 
@@ -217,27 +242,28 @@ def load_with_report(
     except (ValueError, OSError):
         dialect = None
     report = ConversionReport(source_format=fmt, source_dialect=dialect, strict=strict)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        if fmt == "alfa":
-            # ALFA is the one reader that consumes declarations the document cannot hold.
-            # Collecting them needs a wider return type, so it gets its own entry point
-            # rather than distorting `load` for every other format.
-            from . import alfa
-            doc, report.source_symbols = alfa.load_with_symbols(
-                path, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            doc = _read_and_qualify(
+                path, fmt, report, strict=strict, include=include, debug=debug,
+                fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
+                policy_id_base=policy_id_base, category_base=category_base,
+                notice_id_base=notice_id_base,
             )
-        else:
-            doc = _load_source(
-                path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
-            )
-        doc, report.attribute_ids, report.policy_ids = _qualify(
-            doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
-            policy_id_base=policy_id_base,
-        )
+    except Exception:
+        # The conversion failed partway: what it noted before failing must not vanish with it.
+        for entry in caught:
+            warnings.warn_explicit(entry.message, entry.category, entry.filename, entry.lineno)
+        raise
 
     for entry in caught:
-        if issubclass(entry.category, UserWarning):
+        if issubclass(entry.category, ContentChangeWarning):
+            report.add(CONTENT, str(entry.message))
+            change = entry.message
+            if getattr(change, "kind", None):
+                report.content.append((change.kind, change.old, change.new))
+        elif issubclass(entry.category, UserWarning):
             report.add(LOSSY, str(entry.message))
         else:
             warnings.warn_explicit(
@@ -245,3 +271,32 @@ def load_with_report(
             )
 
     return doc, report
+
+
+def _read_and_qualify(
+    path: str, fmt: str, report: ConversionReport, *, strict: bool, include: tuple[str, ...],
+    debug: bool, fail_closed: bool, id_base: str, full_uris: bool, policy_id_base: str,
+    category_base: str, notice_id_base: str,
+) -> dict:
+    """Read the source and give its identifiers ACAL forms, filling in *report*'s mappings."""
+    if fmt == "alfa":
+        # ALFA is the one reader that consumes declarations the document cannot hold.
+        # Collecting them needs a wider return type, so it gets its own entry point
+        # rather than distorting `load` for every other format.
+        from . import alfa
+        doc, report.source_symbols = alfa.load_with_symbols(
+            path, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+        )
+    else:
+        doc = _load_source(
+            path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+        )
+    doc, report.attribute_ids, report.policy_ids, shared = _qualify(
+        doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
+        policy_id_base=policy_id_base, category_base=category_base,
+        notice_id_base=notice_id_base,
+    )
+    report.issuers = shared.get("Issuer", {})
+    report.category_ids = shared.get("Category", {})
+    report.notice_ids = shared.get("NoticeId", {})
+    return doc

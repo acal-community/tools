@@ -23,7 +23,7 @@ from typing import Any
 
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
-from ._names import is_xml_name
+from ..report import ContentChangeWarning
 from ._xacml_identifiers import classify, optional_datatype, remap_identifier
 
 
@@ -416,6 +416,11 @@ class _Converter:
         self._require_uri(mapped, value)
         return mapped
 
+    def _shared(self, value: str | None) -> str | None:
+        """A category or notice id: mapped, but a relative one is kept here and qualified
+        after reading, with requests in mind (readers/_shared_ids.py)."""
+        return self._map(value)
+
     def _policy_id(self, value: str | None) -> str | None:
         """A PolicyId or reference: kept as written. A relative one (XACML typed it xs:anyURI,
         so `root` is allowed) is qualified with the policy id base after reading, and every
@@ -469,7 +474,8 @@ class _Converter:
             )
             if self._strict:
                 raise XACMLUnsupportedFeatureError(msg)
-            warnings.warn(msg, UserWarning, stacklevel=2)
+            kind = {"RuleId": "rule id", "VariableId": "variable id"}.get(what, what)
+            warnings.warn(ContentChangeWarning(msg, kind, value, rewritten), stacklevel=2)
         return rewritten
 
     def _text(self, parent: ET.Element, child_name: str) -> str | None:
@@ -585,12 +591,14 @@ class _Converter:
             # an XPath 1.0 declaration as boilerplate.
             return None
         if version == _XPATH10:
-            raise XACMLUnsupportedFeatureError(
-                f"<XPathVersion> {version} is XPath 1.0, which ACAL does not support: the ACAL "
-                "XPath profile defines attribute selectors only for XPath 2.0, 3.0 and 3.1, "
-                "whose data model differs from XPath 1.0's. Rewrite the policy's XPath "
-                "expressions for XPath 2.0 and declare that version instead."
+            self._check_xpath10(policy_elem)
+            warnings.warn(
+                f"<XPathVersion> {version} (XPath 1.0) was converted to XPath 2.0, which ACAL "
+                "supports and 1.0 is not: every XPath expression it governs is a location path "
+                "that selects the same nodes under XPath 2.0.",
+                UserWarning, stacklevel=2,
             )
+            return [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
         raise XACMLUnsupportedFeatureError(
             f"<XPathVersion> {version!r} is not an XPath version identifier XACML "
             f"{self._version.value} defines."
@@ -627,6 +635,56 @@ class _Converter:
             return False
 
         return walk(policy_elem)
+
+    def _check_xpath10(self, policy_elem: ET.Element) -> None:
+        """Refuse an XPath 1.0 declaration unless every expression it governs means the same
+        under XPath 2.0 (readers/_xpath10.py).
+
+        Selector paths are in the policy and can be checked. An xpathExpression handed to an
+        XPath function comes from the request at evaluation time, so it cannot.
+        """
+        from ._xpath10 import difference
+
+        def declares_own(elem: ET.Element) -> bool:
+            return any(d.find(self._t("XPathVersion")) is not None
+                       for name in self._DEFAULTS_ELEMENTS for d in elem.findall(self._t(name)))
+
+        def walk(elem: ET.Element) -> None:
+            for child in elem:
+                name = _local(child)
+                if name in ("Policy", "PolicySet") and declares_own(child):
+                    continue
+                if name in self._DEFAULTS_ELEMENTS:
+                    continue
+                if name == "AttributeSelector":
+                    found = difference(child.get("Path") or "")
+                    if found:
+                        raise XACMLUnsupportedFeatureError(
+                            f"The policy declares XPath 1.0, and the selector Path "
+                            f"{child.get('Path')!r} uses {found}, which XPath 2.0 (the oldest "
+                            "version ACAL supports) may evaluate differently. Rewrite it for "
+                            "XPath 2.0 and declare that version."
+                        )
+                if name == "AttributeValue" and (child.get("DataType") or "").endswith("xpathExpression"):
+                    found = difference((child.text or "").strip())
+                    if found:
+                        raise XACMLUnsupportedFeatureError(
+                            f"The policy declares XPath 1.0, and the xpathExpression "
+                            f"{(child.text or '').strip()!r} uses {found}, which XPath 2.0 (the "
+                            "oldest version ACAL supports) may evaluate differently. Rewrite it "
+                            "for XPath 2.0 and declare that version."
+                        )
+                elif (child.get("DataType") or "").endswith("xpathExpression"):
+                    raise XACMLUnsupportedFeatureError(
+                        "The policy declares XPath 1.0 and evaluates XPath expressions that "
+                        "arrive in the request (xpathExpression values). They cannot be checked "
+                        "here, and XPath 2.0, the oldest version ACAL supports, may evaluate "
+                        "them differently. Declare XPath 2.0 in the source once the requests' "
+                        "expressions are known to be XPath 2.0."
+                    )
+                walk(child)
+
+        walk(policy_elem)
 
     # Children of a Policy element that are handled elsewhere and are not combiner inputs.
     # "Obligations" is the XACML 2.0 name; "ObligationExpressions" is XACML 3.0. PolicyIssuer
@@ -857,7 +915,7 @@ class _Converter:
         elif desig_name in _XACML2_DESIG_CATEGORY:
             category = _XACML2_DESIG_CATEGORY[desig_name]  # already an ACAL URN
         else:
-            category = self._ident(elem.get("Category"))
+            category = self._shared(elem.get("Category"))
         d: dict = {
             "Category": category,
             "AttributeId": self._attribute_id(elem.get("AttributeId")),
@@ -870,20 +928,10 @@ class _Converter:
 
     @staticmethod
     def _issuer(value: str | None, where: str) -> str | None:
-        """An Issuer, refused if ACAL cannot hold it.
-
-        XACML 2.0/3.0 typed Issuer as any string; ACAL types it as an XSD Name. An issuer is
-        matched by equality against the request's, so rewriting it would change decisions
-        unless every request changed too.
-        """
-        if value is None or is_xml_name(value):
-            return value
-        raise XACMLUnsupportedFeatureError(
-            f"{where} has Issuer {value!r}. ACAL types Issuer as an XML Name (no '/', spaces, "
-            "or leading digit), and XACML 2.0/3.0 allowed any string. An issuer must equal the "
-            "issuer the request supplies, so it cannot be rewritten here without changing every "
-            "request too. Change the issuer in the source and in its requests."
-        )
+        """An Issuer, kept as written. One ACAL cannot hold (XACML allowed any string; ACAL
+        types Issuer as an XML Name) is encoded after reading (readers/_shared_ids.py)."""
+        del where
+        return value
 
     def _target_xacml3(self, elem: ET.Element) -> dict | None:
         """Convert XACML 3.0 AnyOf/AllOf/Match to a boolean Apply tree."""
@@ -1096,6 +1144,25 @@ class _Converter:
                 "is not yet implemented in acal-convert."
             )
 
+    def _xpath_expression_value(self, elem: ET.Element) -> dict:
+        """An XACML 3.0 xpathExpression <AttributeValue>, as the ACAL XPath profile's value.
+
+        XACML 3.0 wrote the expression as the element's text and its category as an
+        XPathCategory attribute, with prefixes resolved against the element's in-scope
+        namespaces. The profile's value names the same three things as properties; its XPath
+        version comes from the enclosing XPathPolicyDefaults, which the reader writes.
+        """
+        if self._version == XACMLVersion.V2_0:
+            raise XACMLUnsupportedFeatureError(
+                "XACML 2.0 has no xpathExpression data type; this value cannot be read.")
+        category = elem.get("XPathCategory")
+        if not category:
+            raise XACMLUnsupportedFeatureError(
+                f"An xpathExpression <{_local(elem)}> has no XPathCategory.")
+        out: dict = {"XPathCategory": self._shared(category), "XPath": (elem.text or "").strip()}
+        _set_if(out, "Namespaces", self._namespaces(elem))
+        return out
+
     def _value_datatype(self, raw: str | None) -> str | None:
         """A value's DataType as an ACAL identifier."""
         if not raw:
@@ -1107,13 +1174,14 @@ class _Converter:
     def _attribute_value(self, elem: ET.Element | None) -> dict:
         if elem is None:
             return {"Value": None}
-        self._reject_xpath_expression_value(elem.get("DataType"), f"<{_local(elem)}>")
         data_type = self._value_datatype(elem.get("DataType"))
+        if data_type == _ACAL_XPATH_EXPRESSION_DT:
+            return {"Value": self._xpath_expression_value(elem)}
         return {"Value": _literal(elem.text or "", data_type, inherited=False)}
 
     def _attr_desig(self, elem: ET.Element) -> dict:
         d: dict = {
-            "Category": self._ident(elem.get("Category")),
+            "Category": self._shared(elem.get("Category")),
             "AttributeId": self._attribute_id(elem.get("AttributeId")),
         }
         _set_if(d, "DataType", self._dt(elem.get("DataType")))
@@ -1136,7 +1204,7 @@ class _Converter:
                 "there is no faithful translation."
             )
         d: dict = {
-            "Category": self._ident(elem.get("Category")),
+            "Category": self._shared(elem.get("Category")),
             "Path": elem.get("Path"),
         }
         _set_if(d, "ContextSelectorId", self._ident(elem.get("ContextSelectorId")))
@@ -1201,7 +1269,7 @@ class _Converter:
             return notices
         for obl in obl_root.findall(self._t("Obligation")):
             notice: dict = {
-                "Id": self._ident(obl.get("ObligationId")),
+                "Id": self._shared(obl.get("ObligationId")),
                 "IsObligation": True,
             }
             _set_if(notice, "AppliesTo", obl.get("FulfillOn"))
@@ -1222,7 +1290,7 @@ class _Converter:
             entry: dict = {"AttributeId": self._attribute_id(aa.get("AttributeId"))}
             cat = aa.get("Category")
             if cat:
-                entry["Category"] = self._ident(cat)
+                entry["Category"] = self._shared(cat)
             _set_if(entry, "Issuer", self._issuer(aa.get("Issuer"), "An <AttributeAssignment>"))
             self._reject_xpath_expression_value(aa.get("DataType"), "An <AttributeAssignment>")
             _set_if(entry, "DataType", self._dt(aa.get("DataType")))
@@ -1237,7 +1305,7 @@ class _Converter:
         if obl_root is not None:
             for obl in obl_root.findall(self._t("ObligationExpression")):
                 notice: dict = {
-                    "Id": self._ident(obl.get("ObligationId")),
+                    "Id": self._shared(obl.get("ObligationId")),
                     "IsObligation": True,
                 }
                 _set_if(notice, "AppliesTo", obl.get("FulfillOn"))
@@ -1248,7 +1316,7 @@ class _Converter:
         adv_root = elem.find(self._t("AdviceExpressions"))
         if adv_root is not None:
             for adv in adv_root.findall(self._t("AdviceExpression")):
-                notice = {"Id": self._ident(adv.get("AdviceId"))}
+                notice = {"Id": self._shared(adv.get("AdviceId"))}
                 _set_if(notice, "AppliesTo", adv.get("AppliesTo"))
                 aae = self._aae_list(adv)
                 _set_if(notice, "AttributeAssignmentExpression", aae or None)
@@ -1262,7 +1330,7 @@ class _Converter:
             entry: dict = {"AttributeId": self._attribute_id(aae.get("AttributeId"))}
             cat = aae.get("Category")
             if cat:
-                entry["Category"] = self._ident(cat)
+                entry["Category"] = self._shared(cat)
             _set_if(entry, "Issuer", self._issuer(aae.get("Issuer"), "An <AttributeAssignmentExpression>"))
             _set_if(entry, "DataType", self._dt(aae.get("DataType")))
             _set_if(entry, "Expression", self._expr_child(aae))

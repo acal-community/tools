@@ -6,7 +6,9 @@ import click
 
 from acal_core import metadata as acal_metadata
 from acal_core.languages import READ_FORMATS, WRITE_FORMATS
-from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load, load_with_report
+from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load_with_report
+from acal_core.readers._shared_ids import DEFAULT_CATEGORY_BASE, DEFAULT_NOTICE_ID_BASE
+from acal_core.report import CONTENT
 from acal_core.writers import write
 
 
@@ -86,6 +88,26 @@ from acal_core.writers import write
     ),
 )
 @click.option(
+    "--category-base",
+    default=DEFAULT_CATEGORY_BASE,
+    show_default=True,
+    help=(
+        "Base URI for XACML 2.0/3.0 attribute categories that are not absolute URIs: "
+        "Category=\"access-subject\" becomes <base>access-subject. Reported as a content "
+        "change, refused under --strict; requests must use the new category."
+    ),
+)
+@click.option(
+    "--notice-id-base",
+    default=DEFAULT_NOTICE_ID_BASE,
+    show_default=True,
+    help=(
+        "Base URI for XACML 2.0/3.0 ObligationIds and AdviceIds that are not absolute URIs: "
+        "AdviceId=\"webSiteURL\" becomes <base>webSiteURL. Reported as a content change, "
+        "refused under --strict; the PEP must recognise the new id."
+    ),
+)
+@click.option(
     "--full-uris",
     is_flag=True,
     default=False,
@@ -123,7 +145,8 @@ from acal_core.writers import write
     ),
 )
 def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, include_files, debug,
-         fail_closed, id_base, policy_id_base, full_uris, provenance):
+         fail_closed, id_base, policy_id_base, category_base, notice_id_base, full_uris,
+         provenance):
     if no_strict:
         strict = False
     """Convert ACAL policy documents between formats.
@@ -169,26 +192,17 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
         )
 
     try:
+        data, report = load_with_report(
+            input_file, fmt, strict=strict, include=include_files,
+            debug=debug, fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
+            policy_id_base=policy_id_base, category_base=category_base,
+            notice_id_base=notice_id_base,
+        )
         if provenance:
-            data, report = load_with_report(
-                input_file, fmt, strict=strict, include=include_files,
-                debug=debug, fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
-                policy_id_base=policy_id_base,
-            )
             acal_metadata.stamp_provenance(data, report, tool=_tool_identity())
-            # load_with_report captures the fidelity warnings instead of letting them
-            # reach stderr. Re-emit them, so --provenance adds a record to the document
-            # rather than trading the record you already had for one you have to go read.
-            for note in report.notes:
-                click.echo(f"Warning: {note.message}", err=True)
-        else:
-            data = load(
-                input_file, fmt, strict=strict, include=include_files, debug=debug,
-                fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
-                policy_id_base=policy_id_base,
-            )
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
+    _print_report(report)
 
     try:
         if output == "-":
@@ -207,6 +221,29 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
             )
         else:
             sys.exit(_validate(output, to_fmt, provenance=provenance))
+
+
+def _print_report(report) -> None:
+    """What the conversion changed, to stderr: content first, then everything else.
+
+    Content changes are values, not syntax: an identifier, issuer or category the policy shares
+    with requests, PEPs or other documents, rewritten so the output conforms. Whoever submits
+    the converted policy must make the same change wherever the old value is used, so they are
+    listed on their own, old value and new.
+    """
+    changes = report.content_changes()
+    if changes:
+        click.echo(
+            "Content changed so the output conforms. Requests, PEPs and other documents "
+            "must use the new values:", err=True)
+        width = max(len(kind) for kind, _, _ in changes)
+        for kind, old, new in changes:
+            click.echo(f"  {kind:<{width}}  {old!r}  ->  {new!r}", err=True)
+    others = [n for n in report.notes if n.kind != CONTENT]
+    if others:
+        click.echo("Conversion notes (how the source's meaning was carried across):", err=True)
+        for note in others:
+            click.echo(f"  - {note.message}", err=True)
 
 
 def _tool_identity() -> str:

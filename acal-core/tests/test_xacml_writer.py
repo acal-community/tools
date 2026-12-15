@@ -134,6 +134,9 @@ def _normalize(node, key: str | None = None):
         return [_normalize(item, key) for item in node]
     if not isinstance(node, dict):
         return node
+    if set(node) == {"Value"} and isinstance(node["Value"], dict) and "XPath" in node["Value"]:
+        # An xpathExpression value: its Namespaces normalize like a selector's.
+        return {"Value": _normalize(node["Value"], "Value")}
     if set(node) == {"Value"} and not isinstance(node["Value"], list):
         return {"Value": _canonical_value(node["Value"], None)}
     out = {}

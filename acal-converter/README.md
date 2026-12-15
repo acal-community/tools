@@ -121,6 +121,45 @@ by pattern:
 `uri-string-concatenate` (XACML 2.0) has no ACAL function and is written out exactly as
 `anyURI-from-string(string-concatenate(string-from-anyURI(uri), …))`.
 
+### Content changes
+
+Some values in an XACML 2.0/3.0 policy are matched by equality against what requests, PEPs or
+other documents say, and XACML allowed forms ACAL does not. A conversion that conforms has to
+change the value itself, not only its syntax, so whoever submits the converted policy must make
+the same change wherever the old value is used. `acal-convert` lists these first, old value and
+new, apart from the notes about how the source's meaning was carried across:
+
+```text
+Content changed so the output conforms. Requests, PEPs and other documents must use the new values:
+  issuer   'http://www.medico.com/certification-authority'  ->  'http:_x002F__x002F_www.medico.com_x002F_certification-authority'
+  rule id  'urn:example:rule'  ->  'urn.example.rule'
+Conversion notes (how the source's meaning was carried across):
+  - urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake. …
+```
+
+| Value | XACML allowed | ACAL requires | Conversion |
+|---|---|---|---|
+| AttributeId | a relative URI (`role`) | an absolute URI | `<--id-base>role` |
+| PolicyId and references | a relative URI (`root`) | an absolute URI | `<--policy-id-base>root` |
+| Issuer | any string (`http://…/ca`) | an XML Name | each character a Name forbids becomes `_xHHHH_`; one-to-one and reversible |
+| Category | a relative URI (`access-subject`) | an absolute URI | `<--category-base>access-subject` |
+| ObligationId, AdviceId | a relative URI (`webSiteURL`) | an absolute URI | `<--notice-id-base>webSiteURL` |
+| RuleId, VariableId | any URI | a local identifier | characters a local identifier forbids become `.` |
+
+Each is in the conversion report (`content_changes`), and `--provenance` stamps the mappings into
+the document. `--strict` refuses all of them.
+
+### XPath 1.0
+
+ACAL's XPath profile supports XPath 2.0 and later. A policy that declares XPath 1.0 is converted
+to XPath 2.0, with a note, when every XPath expression it governs is a location path that selects
+the same nodes under both: steps on the child, attribute, descendant, self and parent axes, name
+and wildcard tests, `text()`, `node()` and `comment()`, positional predicates, and existence or
+`=`/`!=` string-literal tests. The differences XPath 2.0 lists from 1.0 all come from its type
+system, which these do not touch. Anything else (functions, arithmetic, numeric comparisons,
+other axes) fails the conversion, naming the construct; so does an XPath expression that arrives
+in the request at evaluation time, which cannot be checked.
+
 ### Format auto-detection
 
 The input format is detected from the **file content** (not the extension) by inspecting the first non-whitespace byte:
