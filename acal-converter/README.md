@@ -8,12 +8,12 @@ Converts policy documents between ACAL serialization formats, and reads legacy X
 |---|---|---|---|
 | YACAL (`.yaml`) | JACAL (`.json`) | ↔ bidirectional | Lossless round-trip |
 | JACAL (`.json`) | YACAL (`.yaml`) | ↔ bidirectional | Lossless round-trip |
-| XACML 2.0–4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum); 2.0/3.0 identifiers convert as [XACML identifiers](#xacml-identifiers) describes |
+| XACML 1.0, 1.1, 2.0, 3.0 and 4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum; 1.0 and 1.1 share one); earlier identifiers convert as [XACML identifiers](#xacml-identifiers) describes |
 | Axiomatics PDP 7.x ALFA dialect (`.alfa`) | YACAL or JACAL | → input only | See [ALFA input](#alfa-input) |
 
 YACAL and JACAL represent the same ACAL data model — one in YAML, one in JSON. Conversion between them is always lossless.
 
-XACML 2.0, XACML 3.0, ALFA and Cedar are input-only: they are foreign languages the tools import. XACML 4.0 is both read and written, as the XML serialization of ACAL. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
+XACML 1.x, 2.0 and 3.0, ALFA and Cedar are input-only: they are foreign languages the tools import. XACML 4.0 is both read and written, as the XML serialization of ACAL. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
 
 ---
 
@@ -46,13 +46,13 @@ acal-convert [OPTIONS] FILE
 | Option | Description |
 |---|---|
 | `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`. Auto-detected from file content if omitted. |
-| `--to FORMAT` | **Required.** Output format: `yacal`, `jacal` or `xacml` (always XACML 4.0, the hub's XML serialization; 2.0 and 3.0 are never written). |
-| `--strict` / `--no-strict` | Refuse every construct that is not converted exactly: anything with a conversion note, and every content change. Because ACAL lists no XACML combining algorithm as equivalent, this refuses every XACML 2.0/3.0 policy. Default: `--no-strict`. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
+| `--to FORMAT` | **Required.** Output format: `yacal`, `jacal` or `xacml` (always XACML 4.0, the hub's XML serialization; earlier versions are never written). |
+| `--strict` / `--no-strict` | Refuse every construct that is not converted exactly: anything with a conversion note, and every content change. Because ACAL lists no XACML combining algorithm as equivalent, this refuses every XACML 1.x–3.0 policy. Default: `--no-strict`. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
 | `--accept-semantic-changes` | Convert XACML constructs whose results ACAL defines differently in normal evaluation, reporting each. Without it they are refused. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
-| `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 2.0/3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
+| `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 1.x–3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
 | `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
-| `--category-base URI` | Base for XACML 2.0/3.0 attribute categories that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/category/`. See [Content changes](#content-changes). |
-| `--notice-id-base URI` | Base for XACML 2.0/3.0 ObligationIds and AdviceIds that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/notice/`. See [Content changes](#content-changes). |
+| `--category-base URI` | Base for XACML 1.x–3.0 attribute categories that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/category/`. See [Content changes](#content-changes). |
+| `--notice-id-base URI` | Base for XACML 1.x–3.0 ObligationIds and AdviceIds that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/notice/`. See [Content changes](#content-changes). |
 | `--policy-id-base URI` | Base for policy ids the source names rather than identifies (ALFA). Each policy's dotted name becomes `<base><name>`, and every reference to it the same. Default: `https://github.com/acal-community/tools/id/policy/`. See [Policy ids](#policy-ids). |
 | `-o FILE`, `--output FILE` | Write output to `FILE` (default: stdout) |
 | `--provenance` | Stamp source language, tool version and the conversion report into a `Metadata` property, so fidelity travels with the document. See [Provenance](#provenance). |
@@ -62,7 +62,7 @@ acal-convert [OPTIONS] FILE
 ### Attribute ids
 
 An ACAL attribute id is an absolute URI, or a short identifier that resolves to one. Cedar has
-attribute names but no ids, ALFA lets an author declare any string as an id, and XACML 2.0/3.0
+attribute names but no ids, ALFA lets an author declare any string as an id, and XACML 1.x–3.0
 allowed relative ids such as `role` (compared as plain strings). The converter qualifies such
 ids as `<base><name>`. An id that is already valid is left as it is: an absolute URI, and for
 `urn:` ids one whose namespace identifier has RFC 8141 syntax (registration is not checked).
@@ -121,6 +121,20 @@ the same rules as in the policies, so a converted request still matches its conv
 A request cannot hold a short identifier set, so a qualified attribute id is written in full:
 the URI a converted policy's `{attr}<name>` expands to.
 
+### XACML 1.0 and 1.1
+
+XACML 1.0 and 1.1 share one namespace and are read by the same rules as XACML 2.0, plus what 1.x
+does differently:
+
+| XACML 1.x | Converts to |
+|---|---|
+| `AnySubject`, `AnyResource`, `AnyAction` | no constraint, as an absent section in 2.0 |
+| a `<Condition FunctionId="f">` (a Condition was itself an Apply) | a Condition holding `f(...)` |
+| no policy `Version` (1.x has none) | `1.0`, XACML 2.0's default, with one note; 1.x references name no version, so they still select the policy |
+| `regexp-string-match` | `string-regexp-match` (defined in the same words), then ACAL's argument order |
+| the undated duration types `http://www.w3.org/TR/xquery-operators#dayTimeDuration` and `#yearMonthDuration` | the duration types, as 1.1 and 2.0 name them |
+| `function:present` | refused: XACML 1.0 lists it but never defines it |
+
 ### XACML identifiers
 
 An XACML 1.0, 2.0 or 3.0 identifier converts by what the ACAL specifications say about it, never
@@ -157,7 +171,7 @@ and each such case is in the notes, which name every place it occurs. One assump
 this: an XPath 1.0 declaration is upgraded to XPath 2.0 assuming the request Content is untyped
 (see [XPath 1.0](#xpath-10)), and the note says so. `--accept-semantic-changes` is an explicit opt-in for
 migration: it lets results change in normal evaluation, and reports each change. `--strict`
-converts only what the specifications list as equivalent, which no XACML 2.0/3.0 policy is
+converts only what the specifications list as equivalent, which no XACML 1.x–3.0 policy is
 entirely, since every policy has a combining algorithm.
 
 A conversion that is refused still prints the notes and content changes it had made before it
@@ -166,7 +180,7 @@ only the first error.
 
 ### Content changes
 
-Some values in an XACML 2.0/3.0 policy are matched by equality against what requests, PEPs or
+Some values in an XACML 1.x–3.0 policy are matched by equality against what requests, PEPs or
 other documents say, and XACML allowed forms ACAL does not. A conversion that conforms has to
 change the value itself, not only its syntax, so whoever submits the converted policy must make
 the same change wherever the old value is used. `acal-convert` lists these first, old value and
@@ -216,9 +230,9 @@ An XACML 2.0 policy that uses XPath without declaring a version is treated as XP
 version XACML 2.0 knows, and declares XPath 2.0 in the output, without which ACAL never evaluates
 a selector.
 
-#### XACML 2.0 `<AttributeSelector>`
+#### XACML 1.x and 2.0 `<AttributeSelector>`
 
-XACML 2.0 evaluates a selector's `RequestContextPath` from the request's `<Request>` element,
+XACML 1.x and 2.0 evaluate a selector's `RequestContextPath` from the request's `<Request>` element,
 over the whole request context. ACAL evaluates a selector's `Path` from one category's Content,
 and the converter turns a request's `<ResourceContent>` into the resource category's Content. So
 a 2.0 selector becomes an XPath selector on the resource category when its path reaches into the
@@ -471,7 +485,7 @@ There is no third option. A silent drop — where the converter ignores an eleme
 
 The two categories of failure are:
 
-- **Removed constructs**: elements or attributes that existed in XACML 2.0/3.0 but were explicitly removed in ACAL 1.0 because their semantics were unsound or redundant. These raise with a message explaining the removal and offering alternatives.
+- **Removed constructs**: elements or attributes that existed in XACML 1.x–3.0 but were explicitly removed in ACAL 1.0 because their semantics were unsound or redundant. These raise with a message explaining the removal and offering alternatives.
 - **Unimplemented constructs**: elements that are valid XACML but whose conversion is not yet implemented in this tool. These also raise, with a message identifying the element and inviting a bug report or TC contact.
 
 Both categories use the same error type. Callers cannot accidentally succeed on partial conversions.
@@ -490,8 +504,8 @@ When the converter encounters any of the following it **aborts with an error** (
 | `EarliestVersion` on `<PolicyIdReference>` | Use an explicit `Version`, a version pattern, or a version-encoded `PolicyId` URI. |
 | `LatestVersion` on `<PolicyIdReference>` | Same as above. |
 | XPath 1.0 `<XPathVersion>` in `<PolicyDefaults>`, where the policy uses XPath | ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1 only. Rewrite the expressions for XPath 2.0. A declaration nothing uses is dropped. |
-| XACML 2.0 `<AttributeSelector>` whose path does not reach into the resource content | ACAL evaluates a selector against one category's content. See [XACML 2.0 `<AttributeSelector>`](#xacml-20-attributeselector). |
-| XACML 1.0/2.0 `xpath-node-*` functions whose arguments are not string literals reaching into the resource content | ACAL evaluates XPath against one category's content, and an argument computed at evaluation time cannot be checked. See [XACML 2.0 `<AttributeSelector>`](#xacml-20-attributeselector). |
+| XACML 2.0 `<AttributeSelector>` whose path does not reach into the resource content | ACAL evaluates a selector against one category's content. See [XACML 2.0 `<AttributeSelector>`](#xacml-1x-and-20-attributeselector). |
+| XACML 1.0/2.0 `xpath-node-*` functions whose arguments are not string literals reaching into the resource content | ACAL evaluates XPath against one category's content, and an argument computed at evaluation time cannot be checked. See [XACML 2.0 `<AttributeSelector>`](#xacml-1x-and-20-attributeselector). |
 
 ### Not yet implemented (construct is valid, conversion is pending)
 
@@ -532,12 +546,11 @@ The test suite (`tests/test_converter.py`) covers:
 - Round-trip YACAL → JACAL → YACAL (lossless)
 - Round-trip JACAL → YACAL → JACAL (lossless)
 - XACML 3.0 → ACAL happy path
-- XACML 2.0 structural conversion (target, condition, obligations)
-- `XACMLUnsupportedFeatureError` for all removed constructs (CombinerParameters, EarliestVersion, LatestVersion, XPath 1.0)
+- XACML 1.x and 2.0 structural conversion (target, condition, obligations, requests)
+- `XACMLUnsupportedFeatureError` for all removed constructs (CombinerParameters, EarliestVersion, LatestVersion, XPath 1.0 outside the convertible subset)
 - RuleIds and VariableIds that are not valid ACAL local identifiers (URNs, typically) are rewritten, each forbidden character becoming `.`, with a note per identifier
 - XPath: attribute selectors become `XPathAttributeSelector` with their in-scope prefix bindings as `Namespaces`; XACML 3.0's XPath 2.0 identifier is translated; `xpath-node-match` arguments are reordered
-- `XACMLUnsupportedFeatureError` for all unimplemented constructs (unknown expression elements, unknown Policy children, XACML 2.0/3.0 request bodies)
-- `IncludeInResult` warning (emitted before the request-body error)
+- `XACMLUnsupportedFeatureError` for all unimplemented constructs (unknown expression elements, unknown Policy children); `XACMLInvalidSourceError` for a document missing an attribute its schema requires
 - `XACMLUnsupportedFeatureError` is catchable as `ValueError`
 - CLI: auto-detection, `--from` override, `-o` output, error exit codes
 

@@ -1,0 +1,173 @@
+# Which ACAL 1.0 features XACML 1.0 and 1.1 can express.
+#
+# XACML 1.x is a FOREIGN dialect — a spoke, not the hub, and the weakest of the XACML family:
+# everything XACML 2.0 lacks (xacml-2.0.yaml), and also no policy versions, no variables, no
+# Environment section in a Target. XACML 1.1 shares 1.0's namespace and schemas; it renamed
+# regexp-string-match and the duration data types, and added the ordered combining algorithms.
+#
+# Do not confuse this with XACML 4.0, which IS the hub: 4.0 is the XML serialization of
+# ACAL 1.0, expresses the whole model by construction, and has no matrix at all.
+
+language: xacml
+dialect: xacml-1.x
+direction: import-only
+reference: https://www.oasis-open.org/committees/xacml/repository/cs-xacml-specification-1.1.pdf
+
+# ---------------------------------------------------------------------------
+# Decisions — see the cedar.yaml header for how these are consumed.
+# ---------------------------------------------------------------------------
+
+decisions:
+
+  attribute-id-base:
+    question: >
+      XACML 1.x typed AttributeId as xs:anyURI, which admits relative values such as
+      "role", compared as plain strings. ACAL needs an absolute URI, so such an id is
+      qualified as <base><name>, percent-encoded. Requests must send the new id (a context
+      handler can apply the same mapping). Which base, or refuse? Other relative
+      identifiers (Category, DataType, FunctionId, PolicyId) are always refused.
+    triggers: an AttributeId is not a valid absolute URI
+    default: "https://github.com/acal-community/tools/id/attribute/"
+    flag: "--id-base"
+    options:
+      default:
+        consequence: The project's own namespace; each qualified id is reported as a loss.
+      your-own:
+        consequence: An absolute URI your organization owns; each id is reported as a loss.
+      reject:
+        flag: "--strict"
+        consequence: Refuse to convert, so the ids are given URIs in the source.
+
+  attribute-id-form:
+    question: Write qualified ids as {attr}<name>, or write each id out in full?
+    triggers: an AttributeId is not a valid absolute URI
+    default: short-identifier
+    flag: "--full-uris"
+    options:
+      short-identifier:
+        consequence: >
+          Readable; the output is a Bundle carrying the generated set, referenced by every
+          policy that uses an id.
+      full-uris:
+        consequence: Self-contained ids; no generated set.
+
+acal_features:
+
+  PolicyId:
+    exportable: true
+    disposition: a
+
+  Version:
+    exportable: false
+    disposition: d
+    note: >
+      XACML 1.x has no policy versions, and its references name none. ACAL requires Version,
+      so an imported policy is given 1.0 (XACML 2.0's default for an absent Version), with a
+      note. An ACAL policy's Version, and a reference's version match, have no XACML 1.x form.
+
+
+  CombiningAlgId:
+    exportable: true
+    disposition: a
+    note: XACML 1.0/1.1 algorithm URNs convert by ACAL's tables on import (the 1.0 deny- and permit-overrides and the 1.1 ordered ones as legacy algorithms, with a note).
+
+  Rule:
+    exportable: true
+    disposition: a
+
+  Target:
+    exportable: true
+    disposition: d
+    note: >
+      XACML 1.x expresses a Target as three fixed sections (Subjects, Resources, Actions,
+      each required, AnySubject and the like matching anything) of typed Match elements; it
+      has no Environment section, so environment attributes can be tested only in a Condition. ACAL uses a single boolean expression over
+      arbitrary category URNs. Import rewrites the sections into an Apply tree; export could
+      reconstruct them only for the three built-in categories, and not at all for a policy
+      using a custom category URN.
+
+  Condition:
+    exportable: partial
+    disposition: d
+    note: >
+      In XACML 1.x the Condition element is itself an implicit Apply (its schema type is
+      ApplyType): it carries the FunctionId and its children are the arguments. Import reads
+      it as that Apply. Export can write only a Condition whose expression is a function
+      application.
+
+  Apply:
+    exportable: true
+    disposition: a
+
+  AttributeDesignator:
+    exportable: partial
+    disposition: d
+    note: >
+      XACML 1.x has no generic AttributeDesignator: it uses four element names
+      (SubjectAttributeDesignator, ResourceAttributeDesignator, …), so the category is implied
+      by the element rather than named. An ACAL policy using any category outside the four
+      built-ins cannot be expressed.
+
+  # ACAL's core AttributeSelector is abstract; a document only ever carries a profile's
+  # selector, under that profile's key, so the matrix is keyed the same way.
+  XPathAttributeSelector:
+    exportable: partial
+    disposition: d
+    note: >
+      XACML 1.x's AttributeSelector takes an XPath 1.0 RequestContextPath over the whole
+      request context; ACAL's selects within one category's Content. On import a path into
+      the resource content converts to a selector on the resource category (exactly through
+      ResourceContent; a foreign-namespace descendant path with its assumption noted); any
+      other path is refused. On export only a selector on the resource category, with a path
+      in XPath 1.0, could be written back, as a path through ResourceContent.
+
+  JSONPathAttributeSelector:
+    exportable: false
+    disposition: c
+    note: XACML 1.x has no JSONPath selector.
+
+  NoticeExpression:
+    exportable: partial
+    disposition: c
+    note: >
+      XACML 1.x has Obligations but NO Advice — Advice arrived in XACML 3.0. A notice with
+      IsObligation false (advice) has no XACML 1.x representation at all. Obligations also
+      carry only literal AttributeAssignment values, not expressions, so an ACAL
+      AttributeAssignmentExpression containing an Apply cannot be expressed either. An Obligation needs at least one AttributeAssignment.
+
+  VariableDefinition:
+    exportable: false
+    disposition: c
+    note: >
+      XACML 1.x has no variables; VariableDefinition and VariableReference arrived in XACML
+      2.0.
+
+  SharedVariableDefinition:
+    exportable: false
+    disposition: c
+    note: >
+      ACAL 1.0 introduced Bundle-level shared variables. XACML 1.x has no cross-policy
+      variable sharing.
+
+  Bundle:
+    exportable: false
+    disposition: c
+    note: XACML 1.x has no Bundle construct. ACAL 1.0 introduced it.
+
+  RequestEntity:
+    exportable: partial
+    disposition: d
+    note: >
+      XACML 1.x requests use fixed <Subject>/<Resource>/<Action>/<Environment> sections (one
+      Resource, one value per Attribute), each imported as a RequestEntity of its category
+      (Annex D.2). An ACAL request with an entity of any other category, with several values
+      for one attribute, or with Content in any category but the resource, has no XACML 1.x
+      form.
+
+  ResultEntity:
+    exportable: false
+    disposition: c
+    note: >
+      XACML 1.x has no way to ask for request attributes back in the response:
+      IncludeInResult arrived in XACML 3.0. An ACAL request attribute with IncludeInResult, and
+      the ResultEntity that returns it, have no XACML 1.x form.

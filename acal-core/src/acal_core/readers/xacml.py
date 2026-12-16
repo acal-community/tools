@@ -35,6 +35,7 @@ class XACMLVersion(Enum):
     compatibility checks. Future ACAL versions may introduce XACMLVersion.V5_0
     or similar.
     """
+    V1_X = "1.x"  # 1.0 and 1.1, which share a namespace
     V2_0 = "2.0"
     V3_0 = "3.0"
     V4_0 = "4.0"
@@ -42,6 +43,8 @@ class XACMLVersion(Enum):
 
 # XACML 2.0 split its schema: policies in one namespace, the request context (Request,
 # Response) in another. Both are XACML 2.0.
+XACML1_NS = "urn:oasis:names:tc:xacml:1.0:policy"  # XACML 1.0 and 1.1
+XACML1_CONTEXT_NS = "urn:oasis:names:tc:xacml:1.0:context"
 XACML2_NS = "urn:oasis:names:tc:xacml:2.0:policy:schema:os"
 XACML2_CONTEXT_NS = "urn:oasis:names:tc:xacml:2.0:context:schema:os"
 XACML3_NS = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
@@ -114,7 +117,11 @@ _ACAL_AND = "urn:oasis:names:tc:acal:1.0:function:and"
 # the SubjectCategory attribute (or the XACML 1.0 default) and is remapped.
 _ACAL_CAT_BASE = "urn:oasis:names:tc:acal:1.0:attribute-category"
 # The request-context namespaces a 1.0/2.0 selector path names the request's own elements in.
-_CONTEXT_NAMESPACES = frozenset({XACML2_CONTEXT_NS})
+_CONTEXT_NAMESPACES = frozenset({XACML1_CONTEXT_NS, XACML2_CONTEXT_NS})
+# Versions read by the XACML 2.0 structure: 1.x differs from 2.0 only by constructs the 2.0 code
+# already reads (AnySubject and the like add no constraint; a Condition carrying FunctionId is an
+# implicit Apply) and by a few identifiers (XACML1_RENAMES).
+_BEFORE_3 = frozenset({XACMLVersion.V1_X, XACMLVersion.V2_0})
 _XACML2_DESIG_CATEGORY: dict[str, str] = {
     "ResourceAttributeDesignator": f"{_ACAL_CAT_BASE}:resource",
     "ActionAttributeDesignator": f"{_ACAL_CAT_BASE}:action",
@@ -186,6 +193,26 @@ class XACMLInvalidSourceError(ValueError):
 # XACML 3.0 core schema (xacml-core-v3-schema-wd-17.xsd). Elements the reader refuses outright
 # (CombinerParameters and the like) are left to that refusal.
 _REQUIRED_ATTRIBUTES: dict[str, dict[str, tuple[str, ...]]] = {
+    # XACML 1.0/1.1: cs-xacml-schema-policy-01.xsd and cs-xacml-schema-context-01.xsd. A
+    # Condition is an ApplyType there, so it requires a FunctionId.
+    XACML1_NS: {
+        "PolicySet": ("PolicySetId", "PolicyCombiningAlgId"),
+        "Policy": ("PolicyId", "RuleCombiningAlgId"),
+        "Rule": ("RuleId", "Effect"),
+        **{f"{s}Match": ("MatchId",) for s in ("Subject", "Resource", "Action")},
+        **{f"{s}AttributeDesignator": ("AttributeId", "DataType")
+           for s in ("Subject", "Resource", "Action", "Environment")},
+        "AttributeSelector": ("RequestContextPath", "DataType"),
+        "AttributeValue": ("DataType",),
+        "Function": ("FunctionId",),
+        "Apply": ("FunctionId",),
+        "Condition": ("FunctionId",),
+        "Obligation": ("ObligationId", "FulfillOn"),
+        "AttributeAssignment": ("AttributeId", "DataType"),
+    },
+    XACML1_CONTEXT_NS: {
+        "Attribute": ("AttributeId", "DataType"),
+    },
     XACML2_NS: {
         "PolicySet": ("PolicySetId", "PolicyCombiningAlgId"),
         "Policy": ("PolicyId", "RuleCombiningAlgId"),
@@ -405,6 +432,8 @@ def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict
 
 
 def _version_for_namespace(ns: str) -> XACMLVersion:
+    if ns in (XACML1_NS, XACML1_CONTEXT_NS):
+        return XACMLVersion.V1_X
     if ns in (XACML2_NS, XACML2_CONTEXT_NS):
         return XACMLVersion.V2_0
     if ns == XACML3_NS:
@@ -628,6 +657,23 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _version_attr(self, elem: ET.Element) -> str:
+        if self._version == XACMLVersion.V1_X:
+            return self._version_xacml1()
+        return self._version_attr_xacml2(elem)
+
+    def _version_xacml1(self) -> str:
+        """XACML 1.x has no policy versions; ACAL requires one. Its successor's default for
+        an absent Version, 1.0, is used, and said once per document."""
+        if not getattr(self, "_version_noted", False):
+            self._version_noted = True
+            warnings.warn(
+                "XACML 1.x policies carry no Version, which ACAL requires; each was given "
+                "Version 1.0, the value XACML 2.0 gives a policy that states none. References "
+                "in XACML 1.x name no version, so they still select these policies.",
+                UserWarning, stacklevel=3)
+        return "1.0"
+
+    def _version_attr_xacml2(self, elem: ET.Element) -> str:
         """Policy/PolicySet Version, applying the XACML 2.0 schema default.
 
         ACAL requires Version. XACML 2.0 declares it optional with a schema default of "1.0",
@@ -701,7 +747,7 @@ class _Converter:
                     f"<{_local(child)}> inside <{element_name}> is not a recognised child element."
                 )
         version = self._text(defaults, "XPathVersion") if defaults is not None else None
-        if version is None and self._version == XACMLVersion.V2_0 \
+        if version is None and self._version in _BEFORE_3 \
                 and self._uses_xpath(policy_elem):
             # XACML 2.0 knows only XPath 1.0, so an undeclared version is XPath 1.0; ACAL
             # needs the declaration for a selector to be evaluated at all.
@@ -897,11 +943,11 @@ class _Converter:
         return ref
 
     def _condition_xacml2(self, elem: ET.Element) -> dict | None:
-        """Convert XACML 2.0 <Condition FunctionId="..."> to an Apply expression.
+        """Convert an XACML 1.x/2.0 <Condition> to an expression.
 
-        In XACML 2.0 the Condition element itself is an implicit Apply: it
-        carries a FunctionId and its child elements are the arguments.  In
-        XACML 3.0+ the Condition is a transparent wrapper around a nested Apply.
+        In XACML 1.x the Condition element itself is an implicit Apply (its schema type is
+        ApplyType): it carries a FunctionId and its child elements are the arguments. In XACML
+        2.0 and later it wraps one expression.
         """
         if elem.get("FunctionId") is None:
             return self._expr_child(elem)  # malformed 2.0 or 3.0 document
@@ -954,7 +1000,7 @@ class _Converter:
         cond = elem.find(self._t("Condition"))
         condition_expr = None
         if cond is not None:
-            if self._version == XACMLVersion.V2_0:
+            if self._version in _BEFORE_3:
                 condition_expr = self._condition_xacml2(cond)
             else:
                 condition_expr = self._expr_child(cond)
@@ -971,7 +1017,7 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _target(self, elem: ET.Element) -> dict | None:
-        if self._version == XACMLVersion.V2_0:
+        if self._version in _BEFORE_3:
             return self._target_xacml2(elem)
         return self._target_xacml3(elem)
 
@@ -1292,7 +1338,7 @@ class _Converter:
         namespaces. The profile's value names the same three things as properties; its XPath
         version comes from the enclosing XPathPolicyDefaults, which the reader writes.
         """
-        if self._version == XACMLVersion.V2_0:
+        if self._version in _BEFORE_3:
             raise XACMLUnsupportedFeatureError(
                 "XACML 2.0 has no xpathExpression data type; this value cannot be read.")
         category = elem.get("XPathCategory")
@@ -1336,7 +1382,7 @@ class _Converter:
         ACAL's core AttributeSelector is abstract: a selector is always some profile's, keyed
         by that profile's name. XACML 3.0 selectors are XPath.
         """
-        if self._version == XACMLVersion.V2_0:
+        if self._version in _BEFORE_3:
             return self._selector_xacml2(elem)
         d: dict = {
             "Category": self._shared(elem.get("Category")),
@@ -1426,9 +1472,9 @@ class _Converter:
         warnings.warn(note, UserWarning, stacklevel=3)
 
     def _selector_xacml2(self, elem: ET.Element) -> dict:
-        """An XACML 2.0 selector, as an XPath selector on the resource category's Content
+        """An XACML 1.x or 2.0 selector, as an XPath selector on the resource category's Content
         (the path converted by `_context_path`)."""
-        what = "XACML 2.0 <AttributeSelector> RequestContextPath"
+        what = f"XACML {self._version.value} <AttributeSelector> RequestContextPath"
         source = (elem.get("RequestContextPath") or "").strip()
         path, exact = self._context_path(source, elem, what)
         self._context_path_note(what, source, path, exact, "an XPath selector")
@@ -1539,7 +1585,7 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _notice_expressions(self, elem: ET.Element) -> list:
-        if self._version == XACMLVersion.V2_0:
+        if self._version in _BEFORE_3:
             return self._notices_from_xacml2(elem)
         return self._notices_from_xacml3(elem)
 
@@ -1663,7 +1709,7 @@ class _Converter:
             out["ReturnPolicyIdList"] = True
         if _bool_attr(elem, "CombinedDecision"):
             out["CombinedDecision"] = True
-        if self._version == XACMLVersion.V2_0:
+        if self._version in _BEFORE_3:
             entities = self._request_sections_xacml2(elem)
         else:
             entities = [self._request_entity(a) for a in elem.findall(self._t("Attributes"))]

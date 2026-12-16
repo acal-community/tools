@@ -1588,8 +1588,10 @@ def test_export_gaps_see_a_profile_selector():
 
     doc = load_xacml(str(XACML3 / "xpath-selector.xml"))
     assert "XPathAttributeSelector" in export_gaps(doc, "cedar")
-    assert "XPathAttributeSelector" in export_gaps(doc, "xacml-2.0")
-    assert "XPathAttributeSelector" not in export_gaps(doc, "xacml-3.0")  # partial, not false
+    # partial, not false: XACML 1.x/2.0 can carry a selector on the resource category whose
+    # path is XPath 1.0 (through ResourceContent); XACML 3.0 one in any category.
+    for dialect in ("xacml-1.x", "xacml-2.0", "xacml-3.0"):
+        assert "XPathAttributeSelector" not in export_gaps(doc, dialect), dialect
 
 
 def test_detect_dialect_resolves_xacml_version():
@@ -3625,3 +3627,15 @@ def test_strict_refuses_every_mapping_that_may_decide_differently(tmp_path):
         load_xacml(str(path))
     with pytest.raises(XACMLUnsupportedFeatureError, match="Refused under --strict"):
         load_xacml(str(path), strict=True)
+
+
+def test_every_xacml_spoke_dialect_gets_its_identifiers_qualified():
+    """The qualify steps are keyed by dialect in hand-kept sets; a new XACML spoke dialect left
+    out of them converts without its issuers encoded or its relative ids qualified."""
+    from acal_core.languages import DIALECTS
+    from acal_core.readers import _POLICY_ID_SPOKES, _QUALIFIED_SPOKES
+
+    for d in DIALECTS:
+        if d.language == "xacml" and not d.native:
+            assert d.id in _QUALIFIED_SPOKES, d.id
+            assert d.id in _POLICY_ID_SPOKES, d.id

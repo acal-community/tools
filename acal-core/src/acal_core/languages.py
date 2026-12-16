@@ -59,9 +59,9 @@ class Dialect:
 
 
 LANGUAGES: tuple[Language, ...] = (
-    # Reads XACML 2.0, 3.0 and 4.0; writes XACML 4.0 only, the hub's XML serialization. The
-    # earlier versions are spokes, never written.
-    Language("xacml", "XACML (reads 2.0, 3.0, 4.0; writes 4.0)", (".xml",), can_read=True, can_write=True),
+    # Reads XACML 1.0/1.1, 2.0, 3.0 and 4.0; writes XACML 4.0 only, the hub's XML serialization.
+    # The earlier versions are spokes, never written.
+    Language("xacml", "XACML (reads 1.x, 2.0, 3.0, 4.0; writes 4.0)", (".xml",), can_read=True, can_write=True),
     Language("yacal", "YACAL (YAML)", (".yaml", ".yml"), can_read=True, can_write=True),
     Language("jacal", "JACAL (JSON)", (".json",), can_read=True, can_write=True),
     Language("alfa", "ALFA (Axiomatics PDP 7.x dialect)", (".alfa",), can_read=True, can_write=False),
@@ -75,6 +75,7 @@ DIALECTS: tuple[Dialect, ...] = (
     Dialect("jacal-1.0", "jacal", "JACAL 1.0 (JSON)", native=True),
 
     # --- Spokes: foreign dialects, import-only ---
+    Dialect("xacml-1.x", "xacml", "XACML 1.0 and 1.1", native=False, capabilities="xacml-1.x.yaml"),
     Dialect("xacml-2.0", "xacml", "XACML 2.0", native=False, capabilities="xacml-2.0.yaml"),
     Dialect("xacml-3.0", "xacml", "XACML 3.0", native=False, capabilities="xacml-3.0.yaml"),
     Dialect("alfa", "alfa", "ALFA (Axiomatics PDP 7.x)", native=False, capabilities="alfa.yaml"),

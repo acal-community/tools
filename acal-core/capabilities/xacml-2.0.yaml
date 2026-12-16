@@ -1,7 +1,7 @@
 # Which ACAL 1.0 features XACML 2.0 can express.
 #
-# XACML 2.0 is a FOREIGN dialect — a spoke, not the hub. It is the weakest of the XACML
-# family: no Advice, no AnyOf/AllOf, no shared variables, no Bundle.
+# XACML 2.0 is a FOREIGN dialect — a spoke, not the hub: no Advice, no AnyOf/AllOf, no
+# shared variables, no Bundle. Only XACML 1.x (xacml-1.x.yaml) is weaker.
 #
 # Do not confuse this with XACML 4.0, which IS the hub: 4.0 is the XML serialization of
 # ACAL 1.0, expresses the whole model by construction, and has no matrix at all.
@@ -84,11 +84,10 @@ acal_features:
 
   Condition:
     exportable: true
-    disposition: d
+    disposition: a
     note: >
-      In XACML 2.0 the Condition element is itself an implicit Apply — it carries the
-      FunctionId and its children are the arguments. ACAL (and XACML 3.0+) treat Condition as
-      a transparent wrapper around a nested expression.
+      XACML 2.0's Condition wraps one expression, as ACAL's does. (In XACML 1.x the Condition
+      was itself an implicit Apply; see xacml-1.x.yaml.)
 
   Apply:
     exportable: true
@@ -106,12 +105,15 @@ acal_features:
   # ACAL's core AttributeSelector is abstract; a document only ever carries a profile's
   # selector, under that profile's key, so the matrix is keyed the same way.
   XPathAttributeSelector:
-    exportable: false
-    disposition: c
+    exportable: partial
+    disposition: d
     note: >
       XACML 2.0's AttributeSelector takes an XPath 1.0 RequestContextPath over the whole
-      request context. ACAL's selects within one category's Content with XPath 2.0 or later.
-      Neither direction translates faithfully.
+      request context; ACAL's selects within one category's Content. On import a path into
+      the resource content converts to a selector on the resource category (exactly through
+      ResourceContent; a foreign-namespace descendant path with its assumption noted); any
+      other path is refused. On export only a selector on the resource category, with a path
+      in XPath 1.0, could be written back, as a path through ResourceContent.
 
   JSONPathAttributeSelector:
     exportable: false
@@ -145,15 +147,17 @@ acal_features:
 
   RequestEntity:
     exportable: partial
-    disposition: c
+    disposition: d
     note: >
-      XACML 2.0 request bodies use <Subject>/<Resource>/<Action> sections. Import of 2.0
-      requests is not implemented and raises.
+      XACML 2.0 requests use fixed <Subject>/<Resource>/<Action>/<Environment> sections, each
+      imported as a RequestEntity of its category (Annex D.2). An ACAL request with an entity
+      of any other category, or with Content in any category but the resource, has no XACML
+      2.0 form.
 
   ResultEntity:
-    exportable: partial
-    disposition: b
+    exportable: false
+    disposition: c
     note: >
-      XACML 2.0 used the per-attribute IncludeInResult flag, which ACAL 1.0 replaced with the
-      explicit ResultEntity model. It carries no evaluation semantics, so it warns rather than
-      erroring.
+      XACML 2.0 has no way to ask for request attributes back in the response:
+      IncludeInResult arrived in XACML 3.0. An ACAL request attribute with IncludeInResult, and
+      the ResultEntity that returns it, have no XACML 2.0 form.

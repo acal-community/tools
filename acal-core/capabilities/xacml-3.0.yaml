@@ -139,16 +139,16 @@ acal_features:
     note: XACML 3.0 has no Bundle construct. ACAL 1.0 introduced it.
 
   RequestEntity:
-    exportable: partial
-    disposition: c
+    exportable: true
+    disposition: d
     note: >
-      XACML 3.0 request bodies use <Attributes> nesting rather than <RequestEntity>. Import
-      of 3.0 requests is not implemented and raises.
+      Each XACML 3.0 <Attributes> is imported as a RequestEntity of its category, its values
+      grouped by (AttributeId, DataType, Issuer).
 
   ResultEntity:
-    exportable: partial
-    disposition: b
+    exportable: true
+    disposition: a
     note: >
-      XACML 3.0 used the per-attribute IncludeInResult flag, which ACAL 1.0 replaced with the
-      explicit ResultEntity model. IncludeInResult carries no evaluation semantics, so it
-      warns rather than erroring; the intent must be re-expressed as ResultEntity.
+      Both keep IncludeInResult on each request attribute (ACAL Core 7.37) and return those
+      attributes in the result: XACML 3.0 as <Attributes> in a <Result>, ACAL as ResultEntity
+      (7.46). XACML 3.0 Responses are not imported.

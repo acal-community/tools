@@ -65,6 +65,18 @@ XACML3_REPLACEMENTS: dict[str, str] = {
        for name in ("any-of", "all-of", "any-of-any", "map")},
 }
 
+# XACML 1.0 identifiers that XACML 1.1 and 2.0 name differently, for the same item:
+#   - regexp-string-match is string-regexp-match; XACML 1.0 A.14.13 and 2.0 A.3.13 define them in
+#     the same words (first argument the regular expression, second the string);
+#   - the duration types, which XACML 1.0 named by the undated XQuery operators URI and 1.1 and
+#     2.0 by the dated working draft (the same XQuery types).
+# Each becomes its later name, then converts as that does.
+XACML1_RENAMES: dict[str, str] = {
+    f"{_X1}function:regexp-string-match": f"{_X1}function:string-regexp-match",
+    "http://www.w3.org/TR/xquery-operators#dayTimeDuration": _XQUERY + "dayTimeDuration",
+    "http://www.w3.org/TR/xquery-operators#yearMonthDuration": _XQUERY + "yearMonthDuration",
+}
+
 # ACAL Annex D.2: "The following attribute category identifiers MUST be used when an XACML 3.0
 # or earlier policy or request is translated into ACAL 1.0", for the attributes XACML placed in
 # its Resource, Action and Environment sections. The conformance tables list the subject
@@ -176,7 +188,8 @@ def classify(value: str) -> Mapping:
     """How an XACML identifier converts to ACAL."""
     if value.startswith(_ACAL):
         return Mapping("acal", value)
-    current = XACML3_REPLACEMENTS.get(value, value)
+    current = XACML1_RENAMES.get(value, value)
+    current = XACML3_REPLACEMENTS.get(current, current)
     if current in EQUIVALENTS:
         return Mapping("equivalent", EQUIVALENTS[current])
     if current in ANNEX_D2_CATEGORIES:

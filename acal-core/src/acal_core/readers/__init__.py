@@ -109,7 +109,8 @@ def load(
 # Spokes whose attribute ids may not be valid identifier URIs, and how a rewrite is reported:
 # True means the source author chose the id (and requests sent it), so the rewrite is a loss;
 # False means the reader made the id up, so it is not.
-_QUALIFIED_SPOKES = {"cedar": False, "alfa": True, "xacml-2.0": True, "xacml-3.0": True}
+_QUALIFIED_SPOKES = {"cedar": False, "alfa": True,
+                     "xacml-1.x": True, "xacml-2.0": True, "xacml-3.0": True}
 
 # Spokes whose policies have names, not URIs, so the reader makes the PolicyId up: qualifying
 # it is not a loss.
@@ -117,7 +118,7 @@ _POLICY_NAMED_SPOKES = frozenset({"alfa"})
 # Spokes whose author chose the PolicyId, possibly a relative one (XACML typed it xs:anyURI):
 # qualifying it is reported, and refused under --strict. No request carries a policy id, so it
 # changes no decision; what changes is how other documents and responses name the policy.
-_POLICY_ID_SPOKES = frozenset({"xacml-2.0", "xacml-3.0"})
+_POLICY_ID_SPOKES = frozenset({"xacml-1.x", "xacml-2.0", "xacml-3.0"})
 
 
 def _qualify(
