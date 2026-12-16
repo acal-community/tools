@@ -253,3 +253,12 @@ def test_incomplete_fixture_is_incomplete(filename: str, expected_skip_rule: str
     assert expected_skip_rule in skip_rules, (
         f"{filename}: expected skip rule_id {expected_skip_rule!r} but got {skip_rules}"
     )
+
+
+@pytest.mark.parametrize("filename", sorted(STRUCTURAL_INVALID_FIXTURES))
+def test_structural_errors_name_the_place_not_the_document(filename, store):
+    """A schema failure is reported where it is, in a message that does not quote the document."""
+    result = _run("invalid", filename, store)
+    for issue in result.issues:
+        if (issue.rule_id or "").startswith("jsonschema:"):
+            assert len(issue.message) < 300, issue.message

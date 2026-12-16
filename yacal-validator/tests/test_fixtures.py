@@ -305,3 +305,12 @@ def test_phase2_with_mismatched_include_catches_datatype_error(schema_paths):
         "policyreference-argument-datatype-agreement" in (i.rule_id or "")
         for i in constraint_errors
     ), f"Phase 2 DataType check did not fire. Issues: {[i.rule_id for i in result.issues]}"
+
+
+@pytest.mark.parametrize("filename", STRUCTURAL_INVALID_FIXTURES)
+def test_structural_errors_name_the_place_not_the_document(filename, schema_paths):
+    """A schema failure is reported where it is, in a message that does not quote the document."""
+    result = _validate(INVALID_DIR / filename, schema_paths)
+    for issue in result.issues:
+        if (issue.rule_id or "").startswith("jsonschema:"):
+            assert len(issue.message) < 300, issue.message

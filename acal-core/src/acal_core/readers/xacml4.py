@@ -34,6 +34,7 @@ from ..writers.xacml import (
     _PROFILE_ELEMENTS,
 )
 from .xacml import (
+    XACMLInvalidValueError,
     XACML4ConformanceError,
     XACMLUnsupportedFeatureError,
     _literal,
@@ -219,7 +220,13 @@ class Reader:
         for i, child in enumerate(taken):
             local = _split(child.tag)[1]
             if local == "Value":
-                out.append({"Value": self.value(child, inherited=types[i] if i < len(types) else None)})
+                try:
+                    value = self.value(child, inherited=types[i] if i < len(types) else None)
+                except XACMLInvalidValueError as exc:
+                    raise XACMLInvalidValueError(
+                        f"{exc} (argument {i} of {apply_elem.get('FunctionId')}, which takes "
+                        f"{(types[i] or '').rsplit(':', 1)[-1] or 'a value'} there)") from exc
+                out.append({"Value": value})
             elif local in EXPRESSIONS:
                 out.append(self.expression(child))
             else:

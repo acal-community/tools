@@ -19,6 +19,8 @@ from ruamel.yaml.comments import TaggedScalar
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarint import OctalInt
 
+from acal_rules.schema_errors import explain as explain_schema_error
+
 from .base import Severity, ValidationIssue, ValidationResult
 from .constraints import evaluate as eval_constraints, load_catalog
 from .schemas import PREDEFINED_SHORT_ID_SETS
@@ -118,12 +120,14 @@ def validate(
     validator = Draft202012Validator({"$ref": root_schema["$id"]}, registry=registry)
 
     for error in validator.iter_errors(document_plain):
-        result.add_issue(ValidationIssue(
-            severity=Severity.ERROR,
-            message=error.message,
-            path=_jsonpath(error),
-            rule_id=f"jsonschema:{error.validator}",
-        ))
+        # The failing place and reason, not the whole instance (acal_rules.schema_errors).
+        for cause in explain_schema_error(error):
+            result.add_issue(ValidationIssue(
+                severity=Severity.ERROR,
+                message=cause.message,
+                path=cause.path,
+                rule_id=cause.rule,
+            ))
 
     if result.valid and core_constraints_path.exists():
         catalog = load_catalog(core_constraints_path)

@@ -1068,6 +1068,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 # Index of the other entries in force
 
 - [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across](records/decisions/conversions-report-content-changes-apart.md)
+- [A JSON Schema failure is reported where it happens, with a short reason, by following the alternative the document meant; never as the whole document at $](records/decisions/schema-errors-are-explained-at-their-cause.md)
 - [An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, issuers encoded as XML Names, others refused](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2.md)
 - [ALFA policy names and relative XACML 2.0/3.0 PolicyIds become <policy-id-base><name> URIs, references alike; the XACML rewrite is reported; anonymous ALFA rules are rule_<n>](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
 - [XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome](records/decisions/xacml-conversion-is-tested-against-the-authzforce-corpus.md)
