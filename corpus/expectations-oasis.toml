@@ -1,0 +1,217 @@
+# What each OASIS conformance test must give, where that is not the default, for both suites:
+# XACML 1.0/1.1 (oasis-xacml1) and XACML 2.0 (oasis-xacml2). They are one test set written for
+# two versions and expect the same response for every test, so one table serves both.
+#
+# Default: the policy converts; XACML 4.0, JACAL and YACAL each PASS their validator; the three
+# read back the same as each other and as the source. Its request converts the same way. A test
+# the suite calls defective (its Special.txt: "a syntax error", "a static type error") has no
+# default and must be listed.
+#
+# Keys: the test id (IIA004), "<id>#request" for its request, or "<id>/<file>" for one of
+# several initial policies. Fields are as in expectations.toml:
+#   expect = "pass" | "fail" | "incomplete" | "refused"
+#   rules, reason, reference, accepted, why
+
+# --- defective by the suite's own account, and ACAL says so ----------------------------------
+
+[IIA004]
+expect = "refused"
+reason = "has no AttributeId attribute"
+why = "The SubjectAttributeDesignator omits AttributeId, which the XACML schema requires (IIA004Special.txt: a syntax error)."
+
+["IIA005#request"]
+expect = "refused"
+reason = "has no AttributeId attribute"
+why = "The request's Action attribute omits AttributeId, which the XACML context schema requires."
+
+[IIC003]
+expect = "fail"
+rules = ["no-bag-in-single-value-function"]
+why = "A designator (a bag) passed to string-equal, which takes single values (ACAL Annex C.3.1); the suite's static type error."
+
+[IIC012]
+expect = "fail"
+rules = ["boolean-expression-datatype"]
+why = "The Condition is an integer-subtract; a Condition is a Boolean expression (ACAL 7.7, 8.9); the suite's static type error."
+
+[IIC014]
+expect = "fail"
+rules = ["value-representation-matches-datatype"]
+why = "A string value passed to integer-add, which takes integers (ACAL Annex C.3.2); the suite's static type error."
+
+[IIE003]
+expect = "pass"
+reference = { file = "IIE003PolicyId2.xml", rules = ["value-representation-matches-datatype"] }
+why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch the test is about."
+
+[IIIF005]
+expect = "refused"
+reason = "which is not XPath syntax"
+why = "The selector path //md:record[?]/... is not XPath; the suite expects a syntax error."
+
+# --- ACAL has nothing to convert to ------------------------------------------------------------
+
+[IID025]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IID026]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IID027]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IID028]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IIIA025]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IIIA026]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IIIA027]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IIIA028]
+expect = "refused"
+reason = "has no ACAL equivalent"
+why = "only-one-applicable: ACAL defines no such combining algorithm."
+
+[IIIG001]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-count over the request's own Attribute elements; ACAL has no XML view of the request."
+
+[IIIG002]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-equal over the request's own Attribute elements; ACAL has no XML view of the request."
+
+[IIIG003]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-equal over the request's own Resource elements; ACAL has no XML view of the request."
+
+[IIIG004]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-match against '/', the request context's root; ACAL has no XML view of the request."
+
+[IIIG005]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-match against the request's own Resource elements; ACAL has no XML view of the request."
+
+[IIIG006]
+expect = "refused"
+reason = "is evaluated over the whole request context"
+why = "xpath-node-match against '.', the <Request> element itself; ACAL has no XML view of the request."
+
+# --- refused by default as results-tier changes; they convert with --accept-semantic-changes ---
+
+[IIB014]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIB015]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC040]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC041]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC084]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC085]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC159]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name equality: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC211]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC212]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC213]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC214]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+[IIC215]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results can differ in normal evaluation."
+
+# --- Cross-version: documents whose 1.x and 2.0 conversions differ because the suites do ----------
+#
+# Every other test's 1.x and 2.0 documents, where both convert, must read the same in ACAL (after
+# cross_version_form's normalisation). These differ in the suites themselves, not in conversion.
+
+[cross-version]
+"IIA010Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIA011Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIA012Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIA013Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIA014Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIA015Policy.xml" = "The 1.x suite reuses the id IIA1 for IIA010-IIA015; the 2.0 suite numbers them."
+"IIC086Policy.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC086Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC087Policy.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC087Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC090Policy.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC090Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC091Policy.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+"IIC091Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."

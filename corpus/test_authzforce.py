@@ -15,6 +15,7 @@ import pytest
 
 import fetch
 from harness import SPEC_DIR, Case, Judge, cases
+from harness import check as _check
 
 EXPECTATIONS = tomllib.loads((Path(__file__).parent / "expectations.toml").read_text(encoding="utf-8"))
 RESOURCES = fetch.resources()
@@ -72,24 +73,3 @@ def test_request(case: Case, judge: Judge):
             "'<case>#request' with what ACAL makes of it and why")
         expected = {"expect": "pass"}
     _check(judge.judge_request(case), expected)
-
-
-def _check(outcome, expected: dict) -> None:
-    detail = outcome.describe()
-
-    if expected["expect"] == "refused":
-        assert outcome.refused and expected["reason"] in outcome.refused, detail
-        return
-    assert outcome.refused is None, detail
-    verdict = expected["expect"].upper()
-    assert set(outcome.verdicts.values()) == {verdict}, detail
-    if verdict != "PASS":
-        for fmt, rules in outcome.rules.items():
-            assert rules == expected.get(f"{fmt}_rules", expected["rules"]), (fmt, detail)
-    reference = expected.get("reference")
-    if reference:
-        assert outcome.reference_failures == {reference["file"]: reference["rules"]}, detail
-    else:
-        assert outcome.reference_failures == {}, detail
-    # Converting between hub serializations is lossless.
-    assert outcome.agree and outcome.matches_source, detail

@@ -186,3 +186,94 @@ class Judge:
         outcome.agree = len(set(canonical.values())) == 1
         outcome.matches_source = canonical["yacal"] == json.dumps(normalize(document), sort_keys=True)
         return outcome
+
+
+def check(outcome: Outcome, expected: dict) -> None:
+    """Assert that *outcome* is what an expectations entry says (expectations.toml)."""
+    detail = outcome.describe()
+
+    if expected["expect"] == "refused":
+        assert outcome.refused and expected["reason"] in outcome.refused, detail
+        return
+    assert outcome.refused is None, detail
+    verdict = expected["expect"].upper()
+    assert set(outcome.verdicts.values()) == {verdict}, detail
+    if verdict != "PASS":
+        for fmt, rules in outcome.rules.items():
+            assert rules == expected.get(f"{fmt}_rules", expected["rules"]), (fmt, detail)
+    reference = expected.get("reference")
+    if reference:
+        assert outcome.reference_failures == {reference["file"]: reference["rules"]}, detail
+    else:
+        assert outcome.reference_failures == {}, detail
+    # Converting between hub serializations is lossless.
+    assert outcome.agree and outcome.matches_source, detail
+
+
+# --- The OASIS conformance suites (XACML 1.0/1.1 and 2.0) -------------------------------------
+
+# A test's Special.txt that says the policy is defective: the suite expects a PDP to reject it.
+_INVALID_NOTES = ("contains a syntax error", "contains a static type error")
+
+
+def oasis_cases(suite: Path) -> list[Case]:
+    """Every test in a flat OASIS conformance suite (IIA001Policy.xml, IIA001Request.xml, ...).
+
+    A test's referenced policies are its other <id>Policy*.xml files. A test with no root
+    <id>Policy.xml gives the PDP several initial policies (IID029: Policy1 and Policy2, both
+    considered for the request); each is its own case, <id>/<file stem>. The suite's verdict on a
+    policy comes from its <id>Special.txt.
+    """
+    found: list[Case] = []
+    ids = sorted({p.name.split("Policy", 1)[0] for p in suite.glob("I*Policy*.xml")})
+    for tid in ids:
+        files = sorted(suite.glob(f"{tid}Policy*.xml"))
+        request = suite / f"{tid}Request.xml"
+        request = request if request.is_file() else None
+        special = suite / f"{tid}Special.txt"
+        invalid = special.is_file() and any(
+            n in special.read_text(encoding="utf-8", errors="replace") for n in _INVALID_NOTES)
+        root = suite / f"{tid}Policy.xml"
+        if root.is_file():
+            refs = tuple(p for p in files if p != root)
+            found.append(Case(tid, root, refs, invalid, request))
+        else:
+            for policy in files:
+                found.append(Case(f"{tid}/{policy.stem[len(tid):]}", policy, (), invalid, request))
+    return found
+
+
+def cross_version_form(path: Path) -> str:
+    """A converted document, normalised for comparison with another version's conversion of the
+    same OASIS test: the suites' own test namespaces and ids (`...:1.0:conformance-test:IIA1`
+    against `...:2.0:conformance-test:IIA001`), Descriptions, the empty Environment section
+    XACML 2.0 requires in a request, whitespace in request content, and the URI each version
+    binds its request-context prefix to.
+    """
+    import re
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        doc = load(str(path), "xacml")
+    test_id = re.compile(
+        r"urn[:.]oasis[:.]names[:.]tc[:.]xacml[:.][12][:.]0[:.]conformance-test[:.]([A-Za-z]+?)0*(\d+)")
+    namespace = re.compile(
+        r"urn[:.]oasis[:.]names[:.]tc[:.]xacml[:.][12][:.]0[:.]conformance-test")
+    contexts = {"urn:oasis:names:tc:xacml:1.0:context", "urn:oasis:names:tc:xacml:2.0:context:schema:os"}
+
+    def strip(x, key=None):
+        if isinstance(x, dict):
+            return {k: strip(v, k) for k, v in x.items() if k != "Description"}
+        if isinstance(x, list):
+            return [strip(v, key) for v in x
+                    if not (isinstance(v, dict) and set(v) == {"Category"})]
+        if isinstance(x, str):
+            if key == "Body":
+                return re.sub(r">\s+<", "><", x.strip())  # indentation between elements
+            if x in contexts:
+                return "CONTEXT"
+            x = test_id.sub(lambda m: f"CT:{m.group(1)}{int(m.group(2))}", x)
+            return namespace.sub("CT", x)
+        return x
+
+    return json.dumps(normalize(strip(doc)), sort_keys=True)

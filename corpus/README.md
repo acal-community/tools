@@ -1,23 +1,27 @@
-# corpus: real XACML 3.0 policies through conversion and validation
+# corpus: real XACML policies through conversion and validation
 
-The test resources of [AuthzForce core](https://github.com/authzforce/core), an open-source
-XACML 3.0 PDP (Apache License 2.0), are about 500 XACML 3.0 policies. Most are the XACML 2.0
-conformance tests upgraded to XACML 3.0 by AuthzForce, whose README credits AT&T's XACML test
-project (MIT License) for the originals. The rest test optional and custom features.
+Three test corpora, all **fetched, not committed**: `fetch.py` sparse-checks-out each at a pinned
+commit into `corpus/.cache/` (git-ignored).
 
-They are **fetched, not committed**: `fetch.py` checks out two folders of that repository at a
-pinned commit, into `corpus/.cache/` (git-ignored).
+| Source | What | From | Licence of the repository |
+|---|---|---|---|
+| `authzforce` | about 500 XACML 3.0 policies: most are the XACML 2.0 conformance tests upgraded to XACML 3.0 by AuthzForce, whose README credits AT&T's XACML test project (MIT License) for the originals; the rest test optional and custom features | [authzforce/core](https://github.com/authzforce/core), `pdp-testutils/src/test/resources` | Apache License 2.0 |
+| `oasis-xacml1` | the OASIS Conformance Tests for XACML 1.0 and 1.1, in the 1.0 namespaces: 372 tests, each a policy (with any policies it references), a request and the expected response | [apache/casbin-xacml-to-casbin-translator](https://github.com/apache/casbin-xacml-to-casbin-translator), `ConformanceTests` | Apache License 2.0 |
+| `oasis-xacml2` | the OASIS XACML 2.0 conformance tests, in the 2.0 namespaces: the same 372 tests | [policy4j/xacml4j](https://github.com/policy4j/xacml4j), `xacml-conformance-tests/src/test/resources/oasis-xacml20-compat-test` | GNU LGPL 3.0 |
 
 ```bash
-python corpus/fetch.py          # or: python corpus/fetch.py DEST, or set AUTHZFORCE_CORPUS
-pytest -q corpus                # needs the spec: ACAL_SPEC_DIR, or ../xacml-spec
+python corpus/fetch.py                  # every source; or name some: python corpus/fetch.py oasis-xacml2
+pytest -q corpus                        # needs the spec: ACAL_SPEC_DIR, or ../xacml-spec
 ```
+
+Each source's checkout can be moved with an environment variable: `AUTHZFORCE_CORPUS`,
+`OASIS_XACML1_CORPUS`, `OASIS_XACML2_CORPUS`.
 
 ## What it checks
 
 For every case, `harness.py`:
 
-1. reads the policy with acal-core (the XACML 2.0/3.0 reader);
+1. reads the policy with acal-core (the XACML 1.x, 2.0 or 3.0 reader);
 2. writes it as XACML 4.0, JACAL and YACAL;
 3. validates each with its own validator, with the case's referenced policies, converted the
    same way, as includes, and validates each referenced policy on its own as well;
@@ -25,22 +29,43 @@ For every case, `harness.py`:
    other and with what was read from the source.
 
 By default a case must convert, pass all three validators, and read back the same everywhere.
-That holds for every case the suite evaluates a request against. Each case's request is judged
-the same way, on its own, as `<case>#request`.
+Each case's request is judged the same way, on its own, as `<case>#request`.
+
+The OASIS suites are flat: `IIA001Policy.xml`, `IIA001Request.xml`, and the policies a test
+references as `IIA001Policy*.xml`. A test with no root policy (IID029, IID030) gives a PDP
+several initial policies, each its own case (`IID029/Policy1`).
+
+**Versions as each other's oracle.** The 1.x and 2.0 suites are one test set written for two
+versions, and every expected response is the same in both. So each test's 1.x and 2.0 documents,
+where both convert, must read the same in ACAL, after normalising what the suites themselves
+vary (their test namespaces and ids, Descriptions, the empty Environment section 2.0 requires,
+indentation in request content). A document that converts from one version and not the other
+fails too.
 
 ## Expectations
 
-A case the suite expects to be rejected has no default: `expectations.toml` lists it, with what
-ACAL makes of it (pass, fail with named rules, incomplete, or refused with a named reason) and
-why, citing the ACAL specification where it decides. The suite's verdict is AuthzForce's
-judgement and ACAL's can differ: duplicate ids among nested policies are valid ACAL (Core 7.4),
-and a substring with a negative index is an evaluation-time result, not an invalid policy. The
-test fails if a case gives anything other than its expectation, if an expected-invalid case is
-missing from the table, or if the table lists a case the corpus does not have.
+A case the suite calls defective has no default and must be listed, with what ACAL makes of it
+(pass, fail with named rules, incomplete, or refused with a named reason) and why, citing the
+ACAL specification where it decides.
+
+- `expectations.toml`: the AuthzForce cases. AuthzForce marks a case invalid by its file names
+  (`Request.xml.ignore`, or no request). Its verdict is AuthzForce's judgement and ACAL's can
+  differ: duplicate ids among nested policies are valid ACAL (Core 7.4), and a substring with a
+  negative index is an evaluation-time result, not an invalid policy.
+- `expectations-oasis.toml`: the OASIS tests, one table for both versions, keyed by test id. A
+  test's `Special.txt` that says it contains a syntax error or a static type error marks it
+  defective. Its `cross-version` table lists the documents whose 1.x and 2.0 conversions differ
+  because the suites do (reused ids, rewritten tests), each with the reason.
+
+A case refused by default as a results-tier change is listed as refused with `accepted = "pass"`
+and judged again with `--accept-semantic-changes`. The tests fail if a case gives anything other
+than its expectation, if a defective case is missing from the table, or if a table lists a case
+or document the corpus does not have.
 
 ## Limits
 
-Validity, and identity across the three hub serializations, do not show that a converted policy
-decides as its source did; there is no ACAL PDP here to evaluate the suite's requests. Where
-XACML and ACAL give one identifier different behaviour, the converter's tests check each
-difference against the specifications directly.
+Validity, and identity across the three hub serializations and across versions, do not show
+that a converted policy decides as its source did; there is no ACAL PDP here to evaluate the
+suites' requests against their expected responses. Where XACML and ACAL give one identifier
+different behaviour, the converter's tests check each difference against the specifications
+directly.
