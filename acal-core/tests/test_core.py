@@ -2002,26 +2002,37 @@ def _collect_policy_reference_ids(node, out):
             _collect_policy_reference_ids(item, out)
 
 
-def test_versionless_xacml3_policy_gets_the_schema_default(tmp_path):
-    """XACML 2.0/3.0 declare Version optional with a schema default of "1.0"; ACAL requires it.
+def test_versionless_xacml2_policy_gets_the_schema_default(tmp_path):
+    """XACML 2.0 declares Version optional with a schema default of "1.0"; ACAL requires it.
 
-    Before this, an absent Version became `Version: null`, which YACAL rejects outright —
-    acal-convert was emitting documents that our own yacal-validate refused. Omitting the key
-    was not enough either: ACAL requires Version, so the document was still invalid. The
+    Before this, an absent Version became `Version: null`, which YACAL rejects outright. The
     schema default is the faithful value.
     """
     src = tmp_path / "no-version.xml"
     src.write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"\n'
+        '<Policy xmlns="urn:oasis:names:tc:xacml:2.0:policy:schema:os"\n'
         '        PolicyId="urn:example:no-version"\n'
-        '        RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">\n'
-        '  <Rule RuleId="r1" Effect="Permit"/>\n'
+        '        RuleCombiningAlgId="urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:first-applicable">\n'
+        '  <Target/><Rule RuleId="r1" Effect="Permit"/>\n'
         "</Policy>\n"
     )
     doc = load_xacml(str(src))
     assert doc["Policy"]["Version"] == "1.0"
     assert _find_nulls(doc) == []
+
+
+def test_versionless_xacml3_policy_is_refused(tmp_path):
+    """XACML 3.0 requires Version (its schema says use="required", and §5.14 "Version
+    [Required]"): unlike 2.0 there is no default, so a versionless policy is not valid 3.0."""
+    from acal_core.readers.xacml import XACMLInvalidSourceError
+    src = tmp_path / "no-version.xml"
+    src.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+        'RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">'
+        '<Target/><Rule RuleId="r1" Effect="Permit"/></Policy>')
+    with pytest.raises(XACMLInvalidSourceError, match="no Version attribute, which XACML 3.0 requires"):
+        load_xacml(str(src))
 
 
 def test_versionless_xacml4_policy_does_not_invent_a_version(tmp_path):

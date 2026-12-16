@@ -52,6 +52,9 @@ XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 # XPath 1.0 is not a supported XPath version in ACAL at all.
 _XACML_XPATH20 = "http://www.w3.org/TR/2007/REC-xpath20-20070123"
 _XPATH10 = "http://www.w3.org/TR/1999/REC-xpath-19991116"
+# XPath 1.0 as XACML names it: the W3C identifier (`REC-`, XACML 3.0) and the spelling XACML 1.0
+# and 2.0 wrote in their specifications and conformance tests (`Rec-`). Both mean XPath 1.0.
+_XPATH10_IDS = frozenset({_XPATH10, "http://www.w3.org/TR/1999/Rec-xpath-19991116"})
 _ACAL_XPATH20 = "https://www.w3.org/TR/xpath20/"
 
 _ACAL_XPATH_EXPRESSION_DT = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
@@ -110,6 +113,8 @@ _ACAL_AND = "urn:oasis:names:tc:acal:1.0:function:and"
 # ACAL category URN is fixed per element type.  Subject category comes from
 # the SubjectCategory attribute (or the XACML 1.0 default) and is remapped.
 _ACAL_CAT_BASE = "urn:oasis:names:tc:acal:1.0:attribute-category"
+# The request-context namespaces a 1.0/2.0 selector path names the request's own elements in.
+_CONTEXT_NAMESPACES = frozenset({XACML2_CONTEXT_NS})
 _XACML2_DESIG_CATEGORY: dict[str, str] = {
     "ResourceAttributeDesignator": f"{_ACAL_CAT_BASE}:resource",
     "ActionAttributeDesignator": f"{_ACAL_CAT_BASE}:action",
@@ -165,6 +170,77 @@ def _int_attr(elem: ET.Element, name: str) -> int | None:
 
 class XACMLInvalidValueError(ValueError):
     """Raised when a value's text is not in the lexical space of its DataType."""
+
+
+class XACMLInvalidSourceError(ValueError):
+    """Raised when an XACML 2.0/3.0 document lacks something its own schema requires.
+
+    Such a document has no meaning to carry across (the XACML conformance suites use them to
+    test that a PDP rejects them), so it is refused, naming what is missing, before anything
+    is converted.
+    """
+
+
+# The attributes each element's schema marks use="required", by namespace: the XACML 2.0
+# policy and context schemas (access_control-xacml-2.0-{policy,context}-schema-os.xsd) and the
+# XACML 3.0 core schema (xacml-core-v3-schema-wd-17.xsd). Elements the reader refuses outright
+# (CombinerParameters and the like) are left to that refusal.
+_REQUIRED_ATTRIBUTES: dict[str, dict[str, tuple[str, ...]]] = {
+    XACML2_NS: {
+        "PolicySet": ("PolicySetId", "PolicyCombiningAlgId"),
+        "Policy": ("PolicyId", "RuleCombiningAlgId"),
+        "Rule": ("RuleId", "Effect"),
+        **{f"{s}Match": ("MatchId",) for s in ("Subject", "Resource", "Action", "Environment")},
+        **{f"{s}AttributeDesignator": ("AttributeId", "DataType")
+           for s in ("Subject", "Resource", "Action", "Environment")},
+        "VariableDefinition": ("VariableId",),
+        "VariableReference": ("VariableId",),
+        "AttributeSelector": ("RequestContextPath", "DataType"),
+        "AttributeValue": ("DataType",),
+        "Function": ("FunctionId",),
+        "Apply": ("FunctionId",),
+        "Obligation": ("ObligationId", "FulfillOn"),
+        "AttributeAssignment": ("AttributeId", "DataType"),
+    },
+    XACML2_CONTEXT_NS: {
+        "Attribute": ("AttributeId", "DataType"),
+    },
+    XACML3_NS: {
+        "PolicySet": ("PolicySetId", "Version", "PolicyCombiningAlgId"),
+        "Policy": ("PolicyId", "Version", "RuleCombiningAlgId"),
+        "Rule": ("RuleId", "Effect"),
+        "Match": ("MatchId",),
+        "VariableDefinition": ("VariableId",),
+        "VariableReference": ("VariableId",),
+        "AttributeDesignator": ("AttributeId", "Category", "DataType", "MustBePresent"),
+        "AttributeSelector": ("Category", "Path", "DataType", "MustBePresent"),
+        "AttributeValue": ("DataType",),
+        "Function": ("FunctionId",),
+        "Apply": ("FunctionId",),
+        "ObligationExpression": ("ObligationId", "FulfillOn"),
+        "AdviceExpression": ("AdviceId", "AppliesTo"),
+        "AttributeAssignmentExpression": ("AttributeId",),
+        "Request": ("ReturnPolicyIdList", "CombinedDecision"),
+        "Attributes": ("Category",),
+        "Attribute": ("AttributeId", "IncludeInResult"),
+        "AttributesReference": ("ReferenceId",),
+    },
+}
+
+
+def _check_required_attributes(root: ET.Element, version: "XACMLVersion") -> None:
+    """Refuse a document missing an attribute its XACML schema requires, naming it."""
+    for elem in root.iter():
+        if not isinstance(elem.tag, str) or not elem.tag.startswith("{"):
+            continue
+        ns, local = elem.tag[1:].split("}", 1)
+        for attribute in _REQUIRED_ATTRIBUTES.get(ns, {}).get(local, ()):
+            if elem.get(attribute) is None:
+                where = elem.get("RuleId") or elem.get("PolicyId") or elem.get("PolicySetId")
+                raise XACMLInvalidSourceError(
+                    f"<{local}>{f' {where!r}' if where else ''} has no {attribute} attribute, "
+                    f"which XACML {version.value} requires; the document is not valid XACML "
+                    f"{version.value}, so there is nothing to convert.")
 
 
 # How a value is written in the ACAL document model (the JACAL shape), by its ACAL DataType.
@@ -290,6 +366,7 @@ def load(path: str, strict: bool = False, accept_semantic_changes: bool = False)
         # (→ xacml4-reader-is-the-writer-inverse).
         from .xacml4 import Reader
         return Reader(in_scope, strict=strict).document(root)
+    _check_required_attributes(root, version)
     converter = _Converter(ns, version, strict=strict, in_scope=in_scope,
                            accept_semantic_changes=accept_semantic_changes)
     doc = converter.convert_root(root)
@@ -551,10 +628,11 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _version_attr(self, elem: ET.Element) -> str:
-        """Policy/PolicySet Version, applying the XACML 2.0/3.0 schema default.
+        """Policy/PolicySet Version, applying the XACML 2.0 schema default.
 
-        ACAL requires Version. XACML 2.0/3.0 declare it optional with a schema default of
-        "1.0", so an absent attribute *means* 1.0 and supplying it is faithful, not invented.
+        ACAL requires Version. XACML 2.0 declares it optional with a schema default of "1.0",
+        so an absent attribute *means* 1.0 and supplying it is faithful, not invented. XACML
+        3.0 requires it; a 3.0 document without one is refused before this is reached.
         """
         return elem.get("Version", "1.0")
 
@@ -617,14 +695,17 @@ class _Converter:
         without one, so a selector converted without its defaults is valid but dead.
         """
         defaults = policy_elem.find(self._t(element_name))
-        if defaults is None:
-            return None
-        for child in defaults:
+        for child in (defaults if defaults is not None else []):
             if _local(child) != "XPathVersion":
                 raise XACMLUnsupportedFeatureError(
                     f"<{_local(child)}> inside <{element_name}> is not a recognised child element."
                 )
-        version = self._text(defaults, "XPathVersion")
+        version = self._text(defaults, "XPathVersion") if defaults is not None else None
+        if version is None and self._version == XACMLVersion.V2_0 \
+                and self._uses_xpath(policy_elem):
+            # XACML 2.0 knows only XPath 1.0, so an undeclared version is XPath 1.0; ACAL
+            # needs the declaration for a selector to be evaluated at all.
+            version = _XPATH10
         if version is None:
             return None
         if version == _XACML_XPATH20:
@@ -634,7 +715,7 @@ class _Converter:
             # declares no XPath version it cannot support. Many XACML 2.0/3.0 policies carry
             # an XPath 1.0 declaration as boilerplate.
             return None
-        if version == _XPATH10:
+        if version in _XPATH10_IDS:
             self._check_xpath10(policy_elem)
             warnings.warn(
                 f"<XPathVersion> {version} (XPath 1.0) was converted to XPath 2.0, which ACAL "
@@ -701,6 +782,10 @@ class _Converter:
                     continue
                 if name in self._DEFAULTS_ELEMENTS:
                     continue
+                if name == "AttributeSelector" and child.get("RequestContextPath") is not None:
+                    # An XACML 1.0/2.0 selector: its path is over the whole request context,
+                    # and converting it raises its own refusal, which says so.
+                    continue
                 if name == "AttributeSelector":
                     found = difference(child.get("Path") or "")
                     if found:
@@ -765,8 +850,10 @@ class _Converter:
         return items
 
     # Children of a PolicySet element that are handled elsewhere and are not combiner inputs.
+    # "Obligations" is the XACML 2.0 name, as for a Policy.
     _POLICYSET_NON_COMBINER_CHILDREN = frozenset({
-        "Description", "PolicySetDefaults", "Target", "ObligationExpressions", "AdviceExpressions",
+        "Description", "PolicySetDefaults", "Target",
+        "Obligations", "ObligationExpressions", "AdviceExpressions",
     })
 
     def _policyset_combiner_input(self, elem: ET.Element) -> list:
@@ -1061,6 +1148,8 @@ class _Converter:
     def _apply(self, elem: ET.Element) -> dict:
         """An <Apply> as an ACAL expression (usually an Apply; see the swaps below)."""
         raw_fn = elem.get("FunctionId")
+        if raw_fn in _XACML1_XPATH_FUNCTIONS:
+            return self._xpath_function_xacml1(elem, raw_fn)
         self._reject_xpath_function(raw_fn)
         if raw_fn == _XACML2_URI_STRING_CONCATENATE:
             return self._uri_string_concatenate(elem)
@@ -1248,12 +1337,7 @@ class _Converter:
         by that profile's name. XACML 3.0 selectors are XPath.
         """
         if self._version == XACMLVersion.V2_0:
-            raise XACMLUnsupportedFeatureError(
-                "XACML 2.0 <AttributeSelector> selects with RequestContextPath, an XPath 1.0 "
-                "expression over the whole request context. ACAL's XPath profile evaluates a "
-                "selector's Path against one category's <Content> with XPath 2.0 or later; "
-                "there is no faithful translation."
-            )
+            return self._selector_xacml2(elem)
         d: dict = {
             "Category": self._shared(elem.get("Category")),
             "Path": elem.get("Path"),
@@ -1264,6 +1348,152 @@ class _Converter:
             d["MustBePresent"] = True
         _set_if(d, "Namespaces", self._namespaces(elem))
         return {"XPathAttributeSelector": d}
+
+    def _context_path(self, source: str, elem: ET.Element, what: str) -> tuple[str, bool]:
+        """An XACML 1.0/2.0 XPath over the request context, as a path into the resource Content.
+
+        XACML 1.0/2.0 evaluate such a path (a selector's RequestContextPath, or the string an
+        xpath-node-* function takes) with the <xacml-context:Request> element as context node
+        (2.0 §5.42, §A.3.15), and the resource's content is the one place foreign XML belongs
+        (<ResourceContent>, §6.4). ACAL evaluates a selector's Path, or an xpathExpression, from
+        the document node of one category's Content (XPath Profile §7, C.2.1); the request
+        reader converts <ResourceContent> to the resource category's Content, whose document
+        element is the element ResourceContent held. Two shapes convert:
+
+        - a path through the resource content (``./ctx:Resource/ctx:ResourceContent/md:a``,
+          ``//ctx:ResourceContent/md:a``, ``/ctx:Request/ctx:Resource/...``): the part after
+          ResourceContent, from the Content's document node. Exact.
+        - a descendant path whose first step is a foreign-namespace name (``//md:a/...``): the
+          same path on the resource Content. It selects the same nodes only if the request holds
+          XML in that namespace nowhere but in ResourceContent; XACML 1.0/2.0 also let an
+          AttributeValue hold XML, and 2.0 §6.4 itself asks such a path to name
+          ResourceContent. Returned with ``exact`` False; the caller states the assumption.
+
+        Anything else (a path into the request's own attributes, say) is refused, as is a path
+        outside the XPath 1.0 subset that means the same under XPath 2.0. Returns
+        (path, exact).
+        """
+        from ._xpath10 import difference
+
+        source = source.strip()
+        scope = self._in_scope.get(elem, {})
+        context = [p for p, uri in scope.items() if p and uri in _CONTEXT_NAMESPACES]
+        name = r"[A-Za-z_][\w.\-]*"
+        path = None
+        exact = True
+        for p in sorted(context, key=len, reverse=True):
+            c = re.escape(p)
+            m = (re.fullmatch(rf"(?:\./|/{c}:Request/)?{c}:Resource/{c}:ResourceContent(/.+)", source)
+                 or re.fullmatch(rf"(?:\.|/{c}:Request)?//(?:{c}:Resource/)?{c}:ResourceContent(/.+)",
+                                 source))
+            if m:
+                rest = m.group(1)
+                path = rest if rest.startswith("//") else rest[1:]
+                break
+        if path is None:
+            m = re.fullmatch(rf"\.?//({name}):{name}(?:[/\[].*)?", source)
+            if m and m.group(1) not in context and scope.get(m.group(1)) not in (None, self._ns):
+                path, exact = source.lstrip("."), False
+        if not path:
+            raise XACMLUnsupportedFeatureError(
+                f"{what} {source!r} is evaluated over the whole request context. ACAL evaluates "
+                "XPath against one category's content, so only a path into the resource content "
+                "converts: one through ResourceContent "
+                "(./xacml-context:Resource/xacml-context:ResourceContent/...) or a descendant "
+                "path starting with a name outside the XACML context namespace (//md:record/...).")
+        found = difference(path)
+        if found:
+            raise XACMLUnsupportedFeatureError(
+                f"{what} {source!r} is XPath 1.0, and {path!r} uses {found}, which XPath 2.0 (the "
+                "oldest version ACAL supports) may evaluate differently. Rewrite it for XPath 2.0.")
+        return path, exact
+
+    def _context_path_note(self, what: str, source: str, path: str, exact: bool,
+                           target: str) -> None:
+        """Report a converted request-context path; under --strict, refuse an assumed one."""
+        if exact:
+            note = (f"{what} {source!r} was converted to {target} on the resource category's "
+                    f"Content, with path {path!r}: XACML evaluated the path from the <Request> "
+                    "element, and the resource content becomes that Content.")
+        else:
+            note = (f"{what} {source!r} was converted to {target} on the resource category's "
+                    "Content, with the same path. This assumes the request holds XML in that "
+                    "namespace only inside <ResourceContent>: XACML evaluated the path over the "
+                    "whole request context, where an <AttributeValue> may also hold XML (and "
+                    "XACML 2.0 §6.4 asks such a path to name ResourceContent).")
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(note + " Refused under --strict.")
+        warnings.warn(note, UserWarning, stacklevel=3)
+
+    def _selector_xacml2(self, elem: ET.Element) -> dict:
+        """An XACML 2.0 selector, as an XPath selector on the resource category's Content
+        (the path converted by `_context_path`)."""
+        what = "XACML 2.0 <AttributeSelector> RequestContextPath"
+        source = (elem.get("RequestContextPath") or "").strip()
+        path, exact = self._context_path(source, elem, what)
+        self._context_path_note(what, source, path, exact, "an XPath selector")
+        d: dict = {"Category": f"{_ACAL_CAT_BASE}:resource", "Path": path}
+        _set_if(d, "DataType", self._dt(elem.get("DataType")))
+        if _bool_attr(elem, "MustBePresent"):
+            d["MustBePresent"] = True
+        _set_if(d, "Namespaces", self._namespaces(elem))
+        return {"XPathAttributeSelector": d}
+
+    def _xpath_function_xacml1(self, elem: ET.Element, raw_fn: str) -> dict:
+        """An XACML 1.0/2.0 xpath-node-count, -equal or -match, as the ACAL XPath function.
+
+        XACML 1.0/2.0 give these functions XPath 1.0 expressions as strings over the request
+        context (2.0 §A.3.15); ACAL gives them xpathExpression values over one category's
+        Content. Each argument must be a string literal in the policy, converted by
+        `_context_path` into an xpathExpression on the resource category; one computed at
+        evaluation time cannot be checked, so it is refused.
+
+        count counts distinct nodes and equal compares node identity in both (the old
+        op:node-equal was an identity test). match is ancestor-first in XACML and
+        candidate-first in ACAL, so its arguments are swapped, as for XACML 3.0. Its descendant
+        case also differs: XACML 2.0 counts "any attribute and element node below" a node of the
+        first argument, ACAL a descendant (XPath's descendant axis: elements, text and comments,
+        not attributes). In XACML's match(first, second) the second argument's nodes are the ones
+        tested as "below" the first's, so the two agree when the second argument selects only
+        elements; a last step on the attribute axis, or a text(), comment() or node() test, can
+        make them decide differently in normal evaluation, so that is a results-tier change.
+        """
+        name = raw_fn.rsplit(":", 1)[-1]
+        what = f"The XACML 1.0/2.0 {name} argument"
+        children = [c for c in elem if _local(c) != "Description"]
+        arguments = []
+        for child in children:
+            if _local(child) != "AttributeValue" or \
+                    self._value_datatype(child.get("DataType")) != _DT_STRING:
+                raise XACMLUnsupportedFeatureError(
+                    f"{raw_fn} takes XPath 1.0 expressions as strings over the whole request "
+                    f"context; this one is a <{_local(child)}>, computed at evaluation time, so "
+                    "it cannot be checked or converted to an xpathExpression on one category's "
+                    "content.")
+            source = (child.text or "").strip()
+            path, exact = self._context_path(source, child, what)
+            self._context_path_note(what, source, path, exact, "an xpathExpression")
+            value: dict = {"XPathCategory": f"{_ACAL_CAT_BASE}:resource", "XPath": path}
+            _set_if(value, "Namespaces", self._namespaces(child))
+            arguments.append((value, path))
+        expected = 1 if name == "xpath-node-count" else 2
+        if len(arguments) != expected:
+            raise XACMLUnsupportedFeatureError(
+                f"{raw_fn} takes {expected} argument{'s' if expected > 1 else ''}; this "
+                f"<Apply> has {len(arguments)}.")
+        if name == "xpath-node-match":
+            below = arguments[1][1].rstrip()
+            last = re.split(r"/+", below)[-1]
+            if last.startswith("@") or last.startswith("attribute::") or \
+                    re.fullmatch(r"(?:text|comment|node)\(\)(?:\[.*\])?", last):
+                self._semantic_change(RESULTS, (
+                    f"{raw_fn}: its second argument {below!r} can select a node that is not an "
+                    "element. XACML 1.0/2.0 count attribute and element nodes below a node of the "
+                    "first argument; ACAL counts descendants (elements, text and comments, not "
+                    "attributes), so the result can differ in normal evaluation."))
+            arguments.reverse()  # ACAL takes the candidate first, the ancestor second
+        return {"Apply": {"FunctionId": f"{_ACAL_FN}{name}",
+                          "Argument": [{"Value": v} for v, _ in arguments]}}
 
     def _namespaces(self, elem: ET.Element) -> dict | None:
         """The prefixed namespace bindings in scope at `elem`, for a selector's Namespaces.
@@ -1286,7 +1516,8 @@ class _Converter:
             msg = (
                 f"The <{_local(elem)}> element has the default namespace {default!r} in scope. "
                 "It is not carried into the selector's Namespaces, so any unprefixed name in "
-                f"its Path ({elem.get('Path')!r}) selects elements in no namespace."
+                f"its Path ({elem.get('Path') or elem.get('RequestContextPath')!r}) selects "
+                "elements in no namespace."
             )
             if self._strict:
                 raise XACMLUnsupportedFeatureError(msg)
@@ -1560,7 +1791,7 @@ class _Converter:
             return None  # governs nothing
         if version == _XACML_XPATH20:
             return [{"XPathRequestDefaults": {"XPathVersion": _ACAL_XPATH20}}]
-        if version == _XPATH10:
+        if version in _XPATH10_IDS:
             from ._xpath10 import difference
             for av in values:
                 found = difference((av.text or "").strip())

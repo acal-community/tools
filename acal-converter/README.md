@@ -204,10 +204,43 @@ ACAL's XPath profile supports XPath 2.0 and later. A policy that declares XPath 
 to XPath 2.0, with a note, when every XPath expression it governs is a location path that selects
 the same nodes under both: steps on the child, attribute, descendant, self and parent axes, name
 and wildcard tests, `text()`, `node()` and `comment()`, positional predicates, and existence or
-`=`/`!=` string-literal tests. The differences XPath 2.0 lists from 1.0 all come from its type
-system, which these do not touch. Anything else (functions, arithmetic, numeric comparisons,
-other axes) fails the conversion, naming the construct; so does an XPath expression that arrives
-in the request at evaluation time, which cannot be checked.
+`=`/`!=` string-literal tests. Positional predicates must be ASCII digits within
+1..2^53−1. The equivalence rests on stated preconditions, and the note says so: the request
+Content is untyped (neither XACML nor ACAL types it; on schema-typed Content a string test could
+compare differently), and no default element namespace applies to the path. Anything else
+(functions, arithmetic, numeric comparisons, other axes) fails the conversion, naming the
+construct; so does an XPath expression that arrives in the request at evaluation time, which
+cannot be checked.
+
+An XACML 2.0 policy that uses XPath without declaring a version is treated as XPath 1.0, the only
+version XACML 2.0 knows, and declares XPath 2.0 in the output, without which ACAL never evaluates
+a selector.
+
+#### XACML 2.0 `<AttributeSelector>`
+
+XACML 2.0 evaluates a selector's `RequestContextPath` from the request's `<Request>` element,
+over the whole request context. ACAL evaluates a selector's `Path` from one category's Content,
+and the converter turns a request's `<ResourceContent>` into the resource category's Content. So
+a 2.0 selector becomes an XPath selector on the resource category when its path reaches into the
+resource content, in one of two ways:
+
+| `RequestContextPath` | ACAL `Path` | |
+|---|---|---|
+| through ResourceContent: `./xacml-context:Resource/xacml-context:ResourceContent/md:record/md:name/text()` (or from `/xacml-context:Request`, or `//xacml-context:ResourceContent/...`) | `md:record/md:name/text()` | exact |
+| a descendant path starting with a name outside the XACML context namespace: `//md:record/md:name/text()` | the same | converted with a note of its assumption: that the request holds XML in that namespace only inside `<ResourceContent>`. XACML 2.0 also lets an `<AttributeValue>` hold XML, and its §6.4 asks a path into the resource content to name ResourceContent. Refused under `--strict`. |
+
+Any other path, such as one into the request's own attributes, is refused, as is a path outside
+the XPath 1.0 subset above.
+
+XACML 1.0/2.0's `xpath-node-count`, `xpath-node-equal` and `xpath-node-match` take the same kind of
+path, as a string. Each argument must be a string literal; it is converted by the same rules into
+an `xpathExpression` on the resource category (exact, or noted with its assumption). An argument
+computed at evaluation time is refused. `xpath-node-match` takes its arguments ancestor first in
+XACML and candidate first in ACAL, so they are swapped. Its descendant test also differs: XACML 2.0
+counts "any attribute and element node below" a node of the first argument, ACAL counts descendants
+(elements, text and comments, not attributes). They agree when the second XACML argument selects
+only elements; when its last step is `@…`, `text()`, `comment()` or `node()`, the result can
+differ in normal evaluation, so it is refused unless `--accept-semantic-changes`.
 
 ### Format auto-detection
 
@@ -457,8 +490,8 @@ When the converter encounters any of the following it **aborts with an error** (
 | `EarliestVersion` on `<PolicyIdReference>` | Use an explicit `Version`, a version pattern, or a version-encoded `PolicyId` URI. |
 | `LatestVersion` on `<PolicyIdReference>` | Same as above. |
 | XPath 1.0 `<XPathVersion>` in `<PolicyDefaults>`, where the policy uses XPath | ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1 only. Rewrite the expressions for XPath 2.0. A declaration nothing uses is dropped. |
-| XACML 2.0 `<AttributeSelector>` | Its `RequestContextPath` is XPath 1.0 over the whole request context; there is no faithful translation. |
-| XACML 1.0/2.0 `xpath-node-*` functions | They take XPath 1.0 strings over the whole request context; there is no faithful translation. |
+| XACML 2.0 `<AttributeSelector>` whose path does not reach into the resource content | ACAL evaluates a selector against one category's content. See [XACML 2.0 `<AttributeSelector>`](#xacml-20-attributeselector). |
+| XACML 1.0/2.0 `xpath-node-*` functions whose arguments are not string literals reaching into the resource content | ACAL evaluates XPath against one category's content, and an argument computed at evaluation time cannot be checked. See [XACML 2.0 `<AttributeSelector>`](#xacml-20-attributeselector). |
 
 ### Not yet implemented (construct is valid, conversion is pending)
 
@@ -477,7 +510,7 @@ and [Content changes](#content-changes).
 
 See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the full rationale behind these decisions.
 
-The converter assumes the input is a valid XACML document and does not validate it against the XACML XSD schemas.
+The converter does not validate the input against the XACML XSD schemas, but it refuses a document that lacks an attribute its XACML version requires (a designator without an `AttributeId`, an XACML 3.0 policy without a `Version`, and the like), naming the element and the attribute (`XACMLInvalidSourceError`). Such a document has no meaning to carry across. An XACML 2.0 policy without a `Version` takes the schema default, `1.0`.
 
 ---
 

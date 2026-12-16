@@ -650,6 +650,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [A test corpus upgraded from one version to the next says nothing about reading the original version; test each version's reader on documents in that version](records/lessons/an-upgraded-corpus-hides-the-original-versions-reader-gaps.md)
 - [Regenerate what a reviewer is shown from the current code before every review round; a snapshot taken before the fixes makes the round judge code that no longer exists](records/lessons/review-context-must-be-the-code-under-review.md)
 - [Before encoding what a function or algorithm means, read its definition in the source spec; a recalled definition can be wrong, and an oracle case may not tell](records/lessons/check-recalled-semantics-against-the-source-text.md)
 - [A hand-kept list of what a check covers drifts silently; derive it from the spec, or test it against the spec in both directions](records/lessons/hand-kept-coverage-lists-drift-test-them-against-the-spec.md)
