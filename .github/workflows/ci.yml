@@ -110,3 +110,17 @@ jobs:
         env:
           ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
         run: pytest -q acal-validator
+
+      # The AuthzForce XACML 3.0 test corpus, fetched at the commit corpus/fetch.py pins (it is
+      # not committed here), converted to XACML 4.0, JACAL and YACAL and judged against
+      # corpus/expectations.toml. CORPUS_REQUIRED turns a missing corpus into a failure, not a skip.
+      - name: Fetch the AuthzForce test corpus
+        if: ${{ !cancelled() }}
+        run: python corpus/fetch.py
+
+      - name: corpus
+        if: ${{ !cancelled() }}
+        env:
+          ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
+          CORPUS_REQUIRED: "1"
+        run: pytest -q corpus

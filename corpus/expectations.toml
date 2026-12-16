@@ -1,0 +1,185 @@
+# What each AuthzForce test case must give, where that is not the default.
+#
+# Default: the policy converts; XACML 4.0, JACAL and YACAL each PASS their validator; the three
+# read back the same as each other and as the source. That is the expectation for every case the
+# suite evaluates a request against.
+#
+# A case the suite expects to be invalid (Request.xml.ignore, or no request at all) has no default:
+# it must be listed here, with what ACAL makes of it and why. The suite's verdict is AuthzForce's
+# judgement; ours is the ACAL specification's, and where they differ the reason says so.
+#
+#   expect = "pass" | "fail" | "incomplete" | "refused"
+#   rules     = error rule ids every serialization must report (fail), or the skipped rule (incomplete)
+#   xacml_rules = where XACML 4.0 reports differently (its XSD's identity constraints run first)
+#   reason    = for "refused", text the reader's refusal must contain
+#   reference = for a defect in a referenced policy: {file, rules}
+#   why       = the justification, citing the ACAL specification where it decides
+
+# --- invalid, and ACAL's validators say so ----------------------------------------------------
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC003"]
+expect = "fail"
+rules = ["no-bag-in-single-value-function"]
+why = "A designator (a bag) passed to string-equal, which takes single values (ACAL Annex C.3.1)."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC012"]
+expect = "fail"
+rules = ["boolean-expression-datatype"]
+why = "The Condition is an integer-subtract; a Condition is a Boolean expression (ACAL 7.7, 8.9)."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC014"]
+expect = "fail"
+rules = ["value-representation-matches-datatype"]
+why = "A string value passed to integer-add, which takes integers (ACAL Annex C.3.2)."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIE003"]
+expect = "pass"
+reference = { file = "IIE003PolicyId2.xml", rules = ["value-representation-matches-datatype"] }
+why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch, as the case describes."
+
+["conformance/others/RuleId.Uniqueness"]
+expect = "fail"
+rules = ["rule-id-unique-within-policy"]
+xacml_rules = ["key:Policy_Rule_Id"]
+why = "Two rules with one Id in a policy (ACAL 7.4: rule ids are unique within their policy). The XACML 4.0 schema's xs:key reports it first."
+
+["conformance/others/VariableId.Uniqueness"]
+expect = "fail"
+rules = ["policy-variable-id-scoped-unique"]
+xacml_rules = ["key:Policy_VariableDefinition_VariableId"]
+why = "A VariableId repeated in scope (ACAL 7.4, 7.13). The XACML 4.0 schema's xs:key reports it first."
+
+["conformance/others/VariableReference.Circular"]
+expect = "fail"
+rules = ["variable-reference-acyclic"]
+why = "Circular variable references are invalid (ACAL 8.8)."
+
+["conformance/others/VariableReference.Undef"]
+expect = "fail"
+rules = ["variable-reference-resolves"]
+why = "A VariableReference must name a definition, parameter or quantified variable in scope (ACAL 7.25)."
+
+["conformance/others/PolicyReference.Circular"]
+expect = "fail"
+rules = ["policy-reference-acyclic"]
+why = "The root reaches a cycle between two referenced policy sets; circular references are invalid (ACAL 8.13)."
+
+["conformance/others/PolicyReference.Undef"]
+expect = "incomplete"
+rules = ["policyreference-argument-datatype-agreement"]
+why = "The referenced policy is not among the documents given, so the check that needs it cannot run: INCOMPLETE, not PASS."
+
+# --- invalid to AuthzForce, valid ACAL ---------------------------------------------------------
+
+["conformance/others/PolicyId.Uniqueness.AcrossSiblings"]
+expect = "pass"
+why = "Duplicate ids among nested policies. ACAL 7.4 exempts policies nested in another policy, and inside a bundle a duplicate is only a SHOULD NOT."
+
+["conformance/others/PolicyId.Uniqueness.WithinPolicySet"]
+expect = "pass"
+why = "As PolicyId.Uniqueness.AcrossSiblings: nested policies are exempt (ACAL 7.4)."
+
+["conformance/others/PolicySetId.Uniqueness.AcrossDescendants"]
+expect = "pass"
+why = "As PolicyId.Uniqueness.AcrossSiblings: nested policies are exempt (ACAL 7.4)."
+
+["conformance/others/PolicySetId.Uniqueness.AcrossSiblings"]
+expect = "pass"
+why = "As PolicyId.Uniqueness.AcrossSiblings: nested policies are exempt (ACAL 7.4)."
+
+["conformance/others/PolicySetId.Uniqueness.WithinPolicySet"]
+expect = "pass"
+why = "As PolicyId.Uniqueness.AcrossSiblings: nested policies are exempt (ACAL 7.4)."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC332"]
+expect = "pass"
+why = "string-substring with a negative begin index is Indeterminate when evaluated (ACAL Annex C.3.9), not an invalid policy; AuthzForce evaluates the constants early."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC335"]
+expect = "pass"
+why = "As IIC332, for anyURI-substring."
+
+["custom/MaxPolicyRefDepth"]
+expect = "pass"
+why = "Exceeds a reference-depth limit configured in AuthzForce's pdp.xml; ACAL sets no such limit."
+
+["custom/MaxVariableRefDepth"]
+expect = "pass"
+why = "Exceeds a variable-reference-depth limit configured in AuthzForce's pdp.xml; ACAL sets no such limit."
+
+# --- refused: no conforming conversion exists ---------------------------------------------------
+
+["conformance/xacml-3.0-from-2.0-ct/optional/xml/IIIF005"]
+expect = "refused"
+reason = "which is not XPath syntax"
+why = "The selector Path contains '[?]', which is not XPath; the suite expects the policy rejected."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IID025"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "ACAL removed only-one-applicable, and no ACAL combining algorithm decides as it does."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IID026"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IID027"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IID028"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA025"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA026"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA027"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA028"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA325"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA326"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA327"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIIA328"]
+expect = "refused"
+reason = "only-one-applicable has no ACAL equivalent"
+why = "As IID025."
+
+["custom/CustomCombiningAlg"]
+expect = "refused"
+reason = "on-permit-apply-second has no ACAL equivalent"
+why = "An AuthzForce extension algorithm in the XACML namespace; ACAL defines no such algorithm."
+
+["custom/CustomSimpleDatatypeAndFunction"]
+expect = "refused"
+reason = "dnsName-value-equal has no ACAL equivalent"
+why = "An AuthzForce extension function in the XACML namespace; ACAL defines no such function."

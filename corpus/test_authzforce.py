@@ -1,0 +1,73 @@
+"""The AuthzForce XACML 3.0 test corpus, converted to XACML 4.0, JACAL and YACAL.
+
+Every case gives the outcome expectations.toml says, or by default converts, passes all three
+validators, and reads back the same in each serialization and as the source. Skipped unless the
+corpus has been fetched (python corpus/fetch.py) and the spec is checked out (ACAL_SPEC_DIR or
+../xacml-spec).
+"""
+from __future__ import annotations
+
+import os
+import tomllib
+from pathlib import Path
+
+import pytest
+
+import fetch
+from harness import SPEC_DIR, Case, Judge, cases
+
+EXPECTATIONS = tomllib.loads((Path(__file__).parent / "expectations.toml").read_text(encoding="utf-8"))
+RESOURCES = fetch.resources()
+CASES = cases(RESOURCES) if RESOURCES.is_dir() else []
+
+
+@pytest.fixture(scope="module")
+def judge() -> Judge:
+    if not SPEC_DIR.is_dir():
+        pytest.skip(f"spec not found under {SPEC_DIR}")
+    return Judge()
+
+
+def test_corpus_is_fetched():
+    if not RESOURCES.is_dir():
+        message = f"corpus not fetched: python corpus/fetch.py (looked in {RESOURCES})"
+        if os.environ.get("CORPUS_REQUIRED"):
+            pytest.fail(message)
+        pytest.skip(message)
+    assert len(CASES) > 400
+
+
+def test_every_listed_case_exists():
+    if not CASES:
+        pytest.skip("corpus not fetched")
+    ids = {c.id for c in CASES}
+    assert sorted(set(EXPECTATIONS) - ids) == []
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
+def test_case(case: Case, judge: Judge):
+    expected = EXPECTATIONS.get(case.id)
+    if expected is None:
+        assert not case.suite_expects_invalid, (
+            "the suite expects this policy to be rejected: list it in expectations.toml with "
+            "what ACAL makes of it and why")
+        expected = {"expect": "pass"}
+    outcome = judge.judge(case)
+    detail = outcome.describe()
+
+    if expected["expect"] == "refused":
+        assert outcome.refused and expected["reason"] in outcome.refused, detail
+        return
+    assert outcome.refused is None, detail
+    verdict = expected["expect"].upper()
+    assert set(outcome.verdicts.values()) == {verdict}, detail
+    if verdict != "PASS":
+        for fmt, rules in outcome.rules.items():
+            assert rules == expected.get(f"{fmt}_rules", expected["rules"]), (fmt, detail)
+    reference = expected.get("reference")
+    if reference:
+        assert outcome.reference_failures == {reference["file"]: reference["rules"]}, detail
+    else:
+        assert outcome.reference_failures == {}, detail
+    # Converting between hub serializations is lossless.
+    assert outcome.agree and outcome.matches_source, detail

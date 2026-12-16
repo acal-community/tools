@@ -24,6 +24,8 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 
 Each package installs on its own (`pip install -e ./<package>`) and has its own tests. Packages share code within this repo where the logic is the same for all of them, as `acal-core` does for the readers and writers.
 
+[`corpus/`](corpus/) runs about 500 real XACML 3.0 policies, AuthzForce's test resources fetched at a pinned commit, through conversion to XACML 4.0, JACAL and YACAL and all three validators, against a table of expected outcomes.
+
 ## Other tools
 
 ### Minimal PDP API schema generation tools (for PEPs)

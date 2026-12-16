@@ -1,0 +1,171 @@
+"""Convert each AuthzForce XACML 3.0 test policy to XACML 4.0, JACAL and YACAL, and judge it.
+
+For every case: read the policy with acal-core, write it in the three hub serializations,
+validate each with its own validator (with the case's referenced policies, converted the same
+way, as includes), and read the three outputs back. They must mean the same thing as each other
+and as what was read from the source (``acal_core.compare.normalize``): converting between hub
+serializations is lossless. A referenced policy is also validated on its own, since a case can
+put its defect there.
+
+The result is an ``Outcome``; ``test_authzforce.py`` compares it with ``expectations.toml``.
+"""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import warnings
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from acal_core.compare import normalize
+from acal_core.readers import load
+from acal_core.writers import write_to_string
+
+FORMATS = {"xacml": ".xml", "jacal": ".json", "yacal": ".yaml"}
+_REPO = Path(__file__).resolve().parents[1]
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", _REPO.parent / "xacml-spec"))
+
+
+@dataclass(frozen=True)
+class Case:
+    """One test case: its id (path under the resources), root policy and referenced ones."""
+
+    id: str
+    root: Path
+    references: tuple[Path, ...]
+    # The suite's own verdict on the policy: True if it expects the policy to be rejected
+    # (Request.xml.ignore, or no request at all), False if it evaluates a request against it.
+    suite_expects_invalid: bool
+
+
+@dataclass
+class Outcome:
+    refused: str | None = None  # the reader's refusal, if it refused
+    verdicts: dict[str, str] = field(default_factory=dict)  # format -> PASS/FAIL/INCOMPLETE
+    rules: dict[str, list[str]] = field(default_factory=dict)  # format -> error rule ids, unprefixed
+    reference_failures: dict[str, list[str]] = field(default_factory=dict)  # file -> rule ids
+    agree: bool | None = None  # the three serializations read back the same
+    matches_source: bool | None = None  # and the same as the source as read
+
+    def describe(self) -> str:
+        if self.refused:
+            return f"refused: {self.refused}"
+        parts = [f"{f}={v}{'(' + ','.join(self.rules[f]) + ')' if self.rules.get(f) else ''}"
+                 for f, v in self.verdicts.items()]
+        if self.reference_failures:
+            parts.append(f"references failing: {self.reference_failures}")
+        parts.append(f"agree={self.agree} matches_source={self.matches_source}")
+        return "; ".join(parts)
+
+
+def cases(resources: Path) -> list[Case]:
+    """Every case under *resources*, in a stable order.
+
+    A case is a directory holding Policy.xml, or a policies/ (Policies/) directory with
+    policy.xml or root-policy.xml beside the policies it references. Cases whose policy the
+    suite does not judge (request-syntax tests, Policy.xml.ignore) are left out.
+    """
+    found: list[Case] = []
+    seen: set[Path] = set()
+    for directory in sorted({p.parent for p in resources.rglob("*.xml")}):
+        case = directory.parent if directory.name.lower() == "policies" else directory
+        if case in seen:
+            continue
+        policy_dir = next((case / n for n in ("policies", "Policies") if (case / n).is_dir()), None)
+        candidates = [case / "Policy.xml", case / "policy.xml"]
+        if policy_dir:
+            candidates += [policy_dir / n for n in ("Policy.xml", "policy.xml", "root-policy.xml")]
+        root = next((c for c in candidates if c.is_file()), None)
+        if root is None:
+            continue
+        seen.add(case)
+        names = {p.name for p in case.iterdir()}
+        if "Policy.xml.ignore" in names:
+            continue
+        # samefile: on a case-insensitive filesystem Policy.xml and policy.xml are one file.
+        references = tuple(sorted(
+            p for p in (policy_dir.glob("*.xml") if policy_dir else []) if not p.samefile(root)))
+        invalid = "Request.xml.ignore" in names or not ({"Request.xml", "request.xml"} & names)
+        found.append(Case(str(case.relative_to(resources)), root, references, invalid))
+    return found
+
+
+class Judge:
+    """Converts and validates cases; holds the validators' schema paths."""
+
+    def __init__(self, spec_dir: Path = SPEC_DIR) -> None:
+        from jacal_validator.schemas import SCHEMA_FILES as JF, SchemaStore as JS
+        from jacal_validator.schemas import resolve_predefined_sets as jacal_sets
+        from xacml_validator.schemas import SCHEMA_FILES as XF, SchemaStore as XS
+        from yacal_validator.schemas import SCHEMA_FILES as YF, SchemaStore as YS
+        from yacal_validator.schemas import resolve_predefined_sets as yacal_sets
+
+        ys = YS(source=str(spec_dir), branch="local")
+        yacal_sets(ys)
+        js = JS(source=str(spec_dir), branch="local")
+        jacal_sets(js)
+        xs = XS(source=str(spec_dir), branch="local")
+
+        def paths(store, files):
+            return {k + "_path": store.resolve(files[k]) for k in (
+                "core_structure", "core_constraints", "xpath_structure", "jsonpath_structure")}
+        self.paths = {"yacal": paths(ys, YF), "jacal": paths(js, JF), "xacml": paths(xs, XF)}
+        self.out = Path(tempfile.mkdtemp(prefix="acal-corpus-"))
+        self.count = 0
+
+    @staticmethod
+    def _validate_fn(fmt: str):
+        if fmt == "yacal":
+            from yacal_validator.validator import validate
+        elif fmt == "jacal":
+            from jacal_validator.validator import validate
+        else:
+            from xacml_validator.validator import validate
+        return validate
+
+    @staticmethod
+    def _verdict(result) -> tuple[str, list[str]]:
+        errors = sorted({(i.rule_id or "").split(":", 1)[-1]
+                         for i in result.issues if i.severity.value == "error"})
+        if errors:
+            return "FAIL", errors
+        skipped = sorted({(i.rule_id or "").split(":", 1)[-1] for i in result.issues
+                          if (i.rule_id or "").split(":", 1)[0].endswith("-skip")})
+        return ("INCOMPLETE", skipped) if skipped else ("PASS", [])
+
+    def judge(self, case: Case) -> Outcome:
+        outcome = Outcome()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                document = load(str(case.root), "xacml")
+        except ValueError as exc:
+            outcome.refused = f"{type(exc).__name__}: {exc}"
+            return outcome
+        self.count += 1
+        back: dict[str, dict] = {}
+        for fmt, ext in FORMATS.items():
+            out = self.out / f"{self.count}{ext}"
+            out.write_text(write_to_string(document, fmt), encoding="utf-8")
+            includes = []
+            for j, ref in enumerate(case.references):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    ref_path = self.out / f"{self.count}-ref{j}{ext}"
+                    ref_path.write_text(write_to_string(load(str(ref), "xacml"), fmt), encoding="utf-8")
+                includes.append(ref_path)
+                if fmt == "yacal":
+                    verdict, rules = self._verdict(self._validate_fn(fmt)(ref_path, **self.paths[fmt]))
+                    if verdict == "FAIL":
+                        outcome.reference_failures[ref.name] = rules
+            result = self._validate_fn(fmt)(out, **self.paths[fmt], include_paths=includes or None)
+            outcome.verdicts[fmt], outcome.rules[fmt] = self._verdict(result)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                back[fmt] = load(str(out), fmt)
+        canonical = {f: json.dumps(normalize({k: v for k, v in d.items() if k != "$schema"}),
+                                   sort_keys=True) for f, d in back.items()}
+        outcome.agree = len(set(canonical.values())) == 1
+        outcome.matches_source = canonical["yacal"] == json.dumps(normalize(document), sort_keys=True)
+        return outcome
