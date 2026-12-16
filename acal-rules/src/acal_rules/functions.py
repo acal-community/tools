@@ -1,10 +1,11 @@
 """Argument signatures of every function the ACAL specifications define.
 
-What is recorded is *cardinality*, not data type: for each argument position, whether the
-function takes a single value, a bag of values, or a function (the first argument of a
-higher-order function); plus how many arguments it takes and whether it returns a single
-value or a bag. That is enough to decide, statically and without evaluating anything,
-whether an expression passes a bag where a single value is required or the reverse.
+What is recorded, for each argument position: whether the function takes a single value, a
+bag of values, or a function (the first argument of a higher-order function), and the data
+type it takes where the specification fixes one; plus how many arguments it takes, and the
+kind (single or bag) and data type of its result. That is enough to decide, statically and
+without evaluating anything, whether an expression passes a bag where a single value is
+required or the reverse, and whether a stated data type contradicts the one required.
 
 Source: ACAL Core 1.0 Annex C.3 and the ACAL XPath Profile 1.0 Annex C.3.1 (CSD-02).
 The table is written out by function family rather than transcribed one function at a

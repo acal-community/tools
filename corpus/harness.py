@@ -141,20 +141,21 @@ class Judge:
                           if (i.rule_id or "").split(":", 1)[0].endswith("-skip")})
         return ("INCOMPLETE", skipped) if skipped else ("PASS", [])
 
-    def judge(self, case: Case) -> Outcome:
+    def judge(self, case: Case, accept_semantic_changes: bool = False) -> Outcome:
         """The case's policy, with its references."""
-        return self._judge(case.root, case.references)
+        return self._judge(case.root, case.references, accept_semantic_changes)
 
-    def judge_request(self, case: Case) -> Outcome:
+    def judge_request(self, case: Case, accept_semantic_changes: bool = False) -> Outcome:
         """The case's request, on its own."""
-        return self._judge(case.request, ())
+        return self._judge(case.request, (), accept_semantic_changes)
 
-    def _judge(self, source: Path, references: tuple[Path, ...]) -> Outcome:
+    def _judge(self, source: Path, references: tuple[Path, ...],
+               accept: bool = False) -> Outcome:
         outcome = Outcome()
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                document = load(str(source), "xacml")
+                document = load(str(source), "xacml", accept_semantic_changes=accept)
         except ValueError as exc:
             outcome.refused = f"{type(exc).__name__}: {exc}"
             return outcome
@@ -168,7 +169,8 @@ class Judge:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     ref_path = self.out / f"{self.count}-ref{j}{ext}"
-                    ref_path.write_text(write_to_string(load(str(ref), "xacml"), fmt), encoding="utf-8")
+                    ref_path.write_text(write_to_string(
+                        load(str(ref), "xacml", accept_semantic_changes=accept), fmt), encoding="utf-8")
                 includes.append(ref_path)
                 if fmt == "yacal":
                     verdict, rules = self._verdict(self._validate_fn(fmt)(ref_path, **self.paths[fmt]))

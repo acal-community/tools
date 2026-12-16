@@ -530,4 +530,54 @@ def test_cli_lists_content_changes_apart_from_other_notes(tmp_path):
     content, _, notes = err.partition("Conversion notes")
     assert "Content changed so the output conforms" in content
     assert "policy id  'root'  ->  'https://github.com/acal-community/tools/id/policy/root'" in content
-    assert "combining" in notes and "root" not in notes
+    assert "combining" in notes
+    # The content change is not repeated among the other notes. (A note may still name the
+    # policy a redefined construct is used in, by its source id.)
+    assert "not a valid absolute URI" not in notes and "id/policy/root" not in notes
+
+
+_X500_POLICY = """<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+ PolicyId="urn:example:p" Version="1.0"
+ RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">
+ <Target><AnyOf><AllOf>
+  <Match MatchId="urn:oasis:names:tc:xacml:1.0:function:x500Name-equal">
+   <AttributeValue DataType="urn:oasis:names:tc:xacml:1.0:data-type:x500Name">cn=a</AttributeValue>
+   <AttributeDesignator AttributeId="urn:example:dn" MustBePresent="false"
+    Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+    DataType="urn:oasis:names:tc:xacml:1.0:data-type:x500Name"/>
+  </Match>
+ </AllOf></AnyOf></Target>
+ <Rule RuleId="r" Effect="Permit"/>
+</Policy>"""
+
+
+def test_cli_semantic_change_is_refused_by_default(runner, tmp_path):
+    src = tmp_path / "x500.xml"
+    src.write_text(_X500_POLICY)
+    result = runner.invoke(main, ["--from", "xacml", "--to", "yacal", str(src)])
+    assert result.exit_code != 0
+    assert "--accept-semantic-changes" in result.output
+
+
+def test_cli_refusal_shows_the_notes_made_before_it(runner, tmp_path):
+    src = tmp_path / "issuer.xml"
+    src.write_text(_X500_POLICY.replace('MustBePresent="false"', 'MustBePresent="false" Issuer=""')
+                   .replace("x500Name-equal", "string-equal")
+                   .replace("urn:oasis:names:tc:xacml:1.0:data-type:x500Name",
+                            "http://www.w3.org/2001/XMLSchema#string"))
+    result = runner.invoke(main, ["--from", "xacml", "--to", "yacal", str(src)])
+    assert result.exit_code != 0
+    assert "empty Issuer" in result.stderr
+    # What was noted before the refusal is shown beside it, as notes, not raw warnings.
+    assert "Conversion notes before the refusal:" in result.stderr
+    assert "deny-overrides" in result.stderr
+    assert "UserWarning" not in result.stderr
+
+
+def test_cli_accept_semantic_changes_converts_and_reports(runner, tmp_path):
+    src = tmp_path / "x500.xml"
+    src.write_text(_X500_POLICY)
+    result = runner.invoke(main, ["--from", "xacml", "--to", "yacal",
+                                  "--accept-semantic-changes", str(src)])
+    assert result.exit_code == 0, result.output
+    assert "x500Name-equal" in result.stderr

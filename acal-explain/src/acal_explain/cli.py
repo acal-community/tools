@@ -54,6 +54,18 @@ from .output import render
     help="Fail on any construct the source language cannot express faithfully in ACAL.",
 )
 @click.option(
+    "--accept-semantic-changes",
+    is_flag=True,
+    default=False,
+    help=(
+        "Convert XACML constructs whose results ACAL defines differently in normal evaluation "
+        "(the x500Name equality functions, access-permitted, a bag passed to an XPath "
+        "function, an attribute repeated with different IncludeInResult), reporting each. "
+        "Without it they are refused. Constructs that differ only where evaluation errors "
+        "(the combining algorithms, or/and/n-of) are converted with a note unless --strict."
+    ),
+)
+@click.option(
     "--fail-closed",
     is_flag=True,
     default=False,
@@ -116,6 +128,7 @@ def main(
     output: str,
     include_files: tuple[str, ...],
     strict: bool,
+    accept_semantic_changes: bool,
     fail_closed: bool,
     id_base: str,
     policy_id_base: str,
@@ -161,8 +174,14 @@ def main(
         doc, report = load_with_report(
             input_file, fmt, strict=strict, include=include_files, fail_closed=fail_closed,
             id_base=id_base, full_uris=full_uris, policy_id_base=policy_id_base,
+            accept_semantic_changes=accept_semantic_changes,
         )
     except Exception as exc:
+        notes = getattr(exc, "conversion_notes", None)
+        if notes:
+            click.echo("Conversion notes before the refusal:", err=True)
+            for note in notes:
+                click.echo(f"  - {note}", err=True)
         raise click.ClickException(f"Failed to load policy: {exc}") from exc
 
     # With no explicit target, ask the round-trip question: can this policy go back to the

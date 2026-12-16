@@ -179,3 +179,182 @@ def test_uri_string_concatenate_is_written_out(tmp_path):
     assert inner["FunctionId"] == ACAL + "function:string-concatenate"
     assert inner["Argument"][0]["Apply"]["FunctionId"] == ACAL + "function:string-from-anyURI"
     assert inner["Argument"][1] == {"Value": "b"}
+
+
+def test_results_tier_is_refused_unless_accepted(tmp_path):
+    """x500Name equality changed in normal evaluation: refused by default, converted (and
+    reported) with accept_semantic_changes."""
+    condition = (
+        '<Condition><Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:x500Name-equal">'
+        '<AttributeValue DataType="urn:oasis:names:tc:xacml:1.0:data-type:x500Name">cn=A</AttributeValue>'
+        '<AttributeValue DataType="urn:oasis:names:tc:xacml:1.0:data-type:x500Name">cn=a</AttributeValue>'
+        '</Apply></Condition>')
+    path = _policy(tmp_path, X3 + "rule-combining-algorithm:deny-overrides", condition)
+    with pytest.raises(XACMLUnsupportedFeatureError, match="--accept-semantic-changes"):
+        load_xacml(str(path))
+    with pytest.warns(UserWarning, match="x500Name"):
+        doc = load_xacml(str(path), accept_semantic_changes=True)
+    fn = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["FunctionId"]
+    assert fn == ACAL + "function:x500Name-equal"
+
+
+def test_issuer_encoding_is_applied_to_every_issuer():
+    """'/' becomes '_x002F_'; a literal '_x002F_' (a valid Name) must not stay as it is."""
+    from acal_core.readers._shared_ids import qualify_shared_ids
+    doc = {"Policy": {"a": [{"Issuer": "/"}, {"Issuer": "_x002F_"}, {"Issuer": "medico"}]}}
+    doc, mapping = qualify_shared_ids(doc)
+    issuers = [x["Issuer"] for x in doc["Policy"]["a"]]
+    assert len(set(issuers)) == 3 and issuers[2] == "medico"
+    with pytest.raises(ValueError, match="empty Issuer"):
+        qualify_shared_ids({"Policy": {"a": {"Issuer": ""}}})
+
+
+def test_qualified_identifiers_never_collide_with_existing_ones():
+    from acal_core.readers._attribute_ids import qualify_attribute_ids
+    from acal_core.readers._policy_ids import qualify_policy_ids
+    from acal_core.readers._shared_ids import qualify_shared_ids
+    base = "https://github.com/acal-community/tools/id/"
+    with pytest.raises(ValueError, match="already uses"):
+        qualify_shared_ids({"Policy": {"a": [{"Category": "c"}, {"Category": base + "category/c"}]}})
+    with pytest.raises(ValueError, match="already uses"):
+        qualify_attribute_ids({"Policy": {"x": [
+            {"AttributeDesignator": {"AttributeId": "r"}},
+            {"AttributeDesignator": {"AttributeId": base + "attribute/r"}}]}}, full_uris=True)
+    with pytest.raises(ValueError, match="already uses"):
+        qualify_policy_ids({"Policy": {"PolicyId": "p", "CombinerInput": [
+            {"PolicyReference": {"Id": base + "policy/p"}}]}})
+
+
+@pytest.mark.parametrize("expression, same", [
+    ("a[9007199254740991]", True), ("a[9007199254740993]", False), ("a[١]", False)])
+def test_xpath_positional_predicates_are_bounded(expression, same):
+    from acal_core.readers._xpath10 import difference
+    assert (difference(expression) is None) is same
+
+
+# --- an independent semantic check of the swapped higher-order rewrites ------------------------
+#
+# The four two-bag higher-order functions, transcribed from their definitions (XACML 3.0 Annex
+# A.3.12 and ACAL Annex C.3.12 state the same ones): f applied with a value of the first bag
+# first. string-starts-with is swapped: XACML's is true when the *second* string begins with the
+# first; ACAL's when the *first* begins with the second.
+
+_HIGHER_ORDER = {
+    "any-of-any": lambda f, A, B: any(f(a, b) for a in A for b in B),
+    "all-of-all": lambda f, A, B: all(f(a, b) for a in A for b in B),
+    "all-of-any": lambda f, A, B: all(any(f(a, b) for b in B) for a in A),
+    "any-of-all": lambda f, A, B: all(any(f(a, b) for a in A) for b in B),
+}
+_XACML_STARTS_WITH = lambda x, y: y.startswith(x)   # noqa: E731
+_ACAL_STARTS_WITH = lambda x, y: x.startswith(y)    # noqa: E731
+
+
+def _bags():
+    from itertools import combinations
+    values = ["", "a", "ab", "b"]
+    return [list(c) for n in range(3) for c in combinations(values, n)]
+
+
+@pytest.mark.parametrize("outer", sorted(_HIGHER_ORDER))
+def test_swapped_function_under_a_higher_order_function_decides_as_the_source(outer, tmp_path):
+    xacml_fn = {"any-of-any": X3, "all-of-all": X1, "all-of-any": X1, "any-of-all": X1}[outer]
+    bag_a = '<Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-bag"/>'
+    condition = (
+        f'<Condition><Apply FunctionId="{xacml_fn}function:{outer}">'
+        f'<Function FunctionId="{X3}function:string-starts-with"/>'
+        f'{bag_a}<AttributeDesignator AttributeId="urn:example:b" '
+        'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+        'DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="false"/>'
+        '</Apply></Condition>')
+    path = _policy(tmp_path, X3 + "rule-combining-algorithm:deny-overrides", condition)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        apply = load_xacml(str(path))["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    acal_outer = apply["FunctionId"].rsplit(":", 1)[-1]
+    _, first, second = apply["Argument"]
+    # Which source bag the converter put first: the string-bag (A) or the designator (B).
+    a_first = "Apply" in first and "AttributeDesignator" in second
+    for A in _bags():
+        for B in _bags():
+            source = _HIGHER_ORDER[outer](_XACML_STARTS_WITH, A, B)
+            X, Y = (A, B) if a_first else (B, A)
+            converted = _HIGHER_ORDER[acal_outer](_ACAL_STARTS_WITH, X, Y)
+            assert converted == source, (outer, acal_outer, A, B)
+
+
+def test_every_mapping_pairs_an_item_with_its_namesake():
+    """Source-to-target pairing, not only target existence: each redefined or legacy XACML item
+    maps to the ACAL item of the same name, and each XACML 3.0 §10.2.9 replacement keeps its
+    name and changes only its version (or, for the two duration types, XQuery for XSD)."""
+    def name(identifier):
+        return identifier.rsplit(":", 1)[-1].rsplit("#", 1)[-1]
+    for xacml, (acal, _) in REDEFINED.items():
+        assert name(xacml) == name(acal), xacml
+    for xacml, acal in LEGACY.items():
+        assert name(xacml) == name(acal), xacml
+    for old, new in XACML3_REPLACEMENTS.items():
+        assert name(old) == name(new), old
+        if ":function:" in old:
+            assert old.replace(":1.0:function:", ":3.0:function:") == new, old
+        else:
+            assert old.startswith("http://www.w3.org/TR/2002/WD-xquery-operators-20020816#")
+            assert new.startswith("http://www.w3.org/2001/XMLSchema#")
+
+
+def test_redefined_identifier_note_names_every_use(tmp_path):
+    """One note per identifier, naming each place it is used, so a submitter can find them."""
+    t = "http://www.w3.org/2001/XMLSchema#boolean"
+    cond = ('<Condition><Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:or">'
+            f'<AttributeValue DataType="{t}">true</AttributeValue>'
+            f'<AttributeValue DataType="{t}">false</AttributeValue></Apply></Condition>')
+    path = tmp_path / "p.xml"
+    path.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+        'Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:'
+        f'deny-overrides"><Target/><Rule RuleId="a" Effect="Permit">{cond}</Rule>'
+        f'<Rule RuleId="b" Effect="Deny">{cond}</Rule></Policy>', encoding="utf-8")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        load_xacml(str(path))
+    notes = [str(w.message) for w in caught if ":function:or " in str(w.message)]
+    assert len(notes) == 1
+    assert "(2 uses: rule 'a' in policy 'urn:example:p'; rule 'b' in policy 'urn:example:p')" in notes[0]
+
+
+def test_identifier_rewrites_leave_data_in_values_and_content_alone():
+    """A structured value or request content may hold keys named Issuer, Category, AttributeId or
+    PolicyId; they are data, neither rewritten nor counted as identifiers in use."""
+    from acal_core.readers._attribute_ids import qualify_attribute_ids
+    from acal_core.readers._policy_ids import qualify_policy_ids
+    from acal_core.readers._shared_ids import DEFAULT_CATEGORY_BASE, qualify_shared_ids
+    data = {"Issuer": "_x002F_", "Category": "subject",
+            "AttributeDesignator": {"AttributeId": "role"},
+            "Policy": {"PolicyId": "https://github.com/acal-community/tools/id/policy/p"}}
+    doc = {"Policy": {"PolicyId": "p", "Version": "1", "CombinerInput": [{"Rule": {
+        "Id": "r", "Effect": "Permit",
+        "Condition": {"Apply": {"FunctionId": "urn:example:f", "Argument": [
+            {"Value": {"DataType": "urn:example:t", "Value": dict(data)}},
+            {"AttributeDesignator": {"AttributeId": "urn:example:a", "Category": "subject",
+                                     "DataType": "urn:example:t"}}]}}}}]}}
+    import copy
+    original = copy.deepcopy(doc)
+    doc, _ = qualify_shared_ids(doc)
+    doc, _ = qualify_policy_ids(doc)  # the PolicyId in the data is not taken as already in use
+    doc, _ = qualify_attribute_ids(doc, full_uris=True)
+    value = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]
+    assert value == original["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]
+    designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
+    assert designator["AttributeDesignator"]["Category"] == DEFAULT_CATEGORY_BASE + "subject"
+    assert doc["Policy"]["PolicyId"] == "https://github.com/acal-community/tools/id/policy/p"
+
+
+def test_xpath_expression_value_category_is_still_qualified():
+    from acal_core.readers._shared_ids import DEFAULT_CATEGORY_BASE, qualify_shared_ids
+    policy_value = {"Value": {"XPathCategory": "resource", "XPath": "/a"}}
+    request = {"Request": {"RequestEntity": [{"Category": "urn:example:c", "RequestAttribute": [{
+        "AttributeId": "urn:example:x", "Value": [{"XPathCategory": "resource", "XPath": "/a"}]}]}]}}
+    _, mapping = qualify_shared_ids({"Policy": {"X": policy_value}})
+    assert policy_value["Value"]["XPathCategory"] == DEFAULT_CATEGORY_BASE + "resource"
+    qualify_shared_ids(request)
+    assert request["Request"]["RequestEntity"][0]["RequestAttribute"][0]["Value"][0][
+        "XPathCategory"] == DEFAULT_CATEGORY_BASE + "resource"

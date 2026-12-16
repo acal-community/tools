@@ -15,6 +15,7 @@ to avoid silent data loss.
 
 from __future__ import annotations
 
+import functools
 import warnings
 import re
 import xml.etree.ElementTree as ET
@@ -24,7 +25,7 @@ from typing import Any
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
 from ..report import ContentChangeWarning
-from ._xacml_identifiers import classify, optional_datatype, remap_identifier
+from ._xacml_identifiers import RESULTS, classify, optional_datatype, remap_identifier
 
 
 class XACMLVersion(Enum):
@@ -275,7 +276,7 @@ def available() -> bool:
     return True
 
 
-def load(path: str, strict: bool = False) -> dict[str, Any]:
+def load(path: str, strict: bool = False, accept_semantic_changes: bool = False) -> dict[str, Any]:
     """Parse an XACML 2.0, 3.0 or 4.0 file and return a neutral ACAL dict.
 
     If strict=True, deprecated but semantically harmless constructs
@@ -289,7 +290,8 @@ def load(path: str, strict: bool = False) -> dict[str, Any]:
         # (→ xacml4-reader-is-the-writer-inverse).
         from .xacml4 import Reader
         return Reader(in_scope, strict=strict).document(root)
-    converter = _Converter(ns, version, strict=strict, in_scope=in_scope)
+    converter = _Converter(ns, version, strict=strict, in_scope=in_scope,
+                           accept_semantic_changes=accept_semantic_changes)
     doc = converter.convert_root(root)
     converter.report_identifier_notes()
     return _strip_nulls(doc)
@@ -368,6 +370,20 @@ def _strip_nulls(value):
 # ---------------------------------------------------------------------------
 
 
+def _located(kind: str, attribute: str):
+    """Record which policy, policy set or rule is being converted, for the notes."""
+    def decorate(method):
+        @functools.wraps(method)
+        def wrapper(self, elem, *args, **kwargs):
+            self._where.append(f"{kind} {elem.get(attribute)!r}")
+            try:
+                return method(self, elem, *args, **kwargs)
+            finally:
+                self._where.pop()
+        return wrapper
+    return decorate
+
+
 class _Converter:
     def __init__(
         self,
@@ -375,6 +391,7 @@ class _Converter:
         version: XACMLVersion,
         strict: bool = False,
         in_scope: dict[ET.Element, dict[str, str]] | None = None,
+        accept_semantic_changes: bool = False,
     ) -> None:
         self._ns = ns
         self._in_scope = in_scope or {}
@@ -382,8 +399,13 @@ class _Converter:
         self._local_ids: dict[str, str] = {}
         self._version = version
         self._strict = strict
-        # XACML identifier -> what ACAL changed about it; reported once per document.
-        self._identifier_notes: dict[str, str] = {}
+        # Convert constructs whose results differ in normal evaluation (reported each time),
+        # instead of refusing them (→ the tiers in readers/_xacml_identifiers.py).
+        self._accept_semantic_changes = accept_semantic_changes
+        # XACML identifier -> (what ACAL changed about it, where it is used); one note per
+        # identifier, naming every place it occurs.
+        self._identifier_notes: dict[str, tuple[str, list[str]]] = {}
+        self._where: list[str] = []  # the policies and rule around what is being converted
 
     def _t(self, name: str) -> str:
         return f"{{{self._ns}}}{name}"
@@ -399,16 +421,36 @@ class _Converter:
                 f"{'combining algorithm' if 'combining-algorithm' in value else 'function'}, "
                 "so there is nothing to convert it to."
             )
-        if mapping.kind == "legacy" and self._strict:
-            raise XACMLUnsupportedFeatureError(mapping.note)
         if mapping.note:
-            self._identifier_notes.setdefault(value, mapping.note)
+            self._semantic_change(mapping.tier, f"{value}: {mapping.note}")
+            where = " in ".join(reversed(self._where)) or "the document"
+            self._identifier_notes.setdefault(value, (mapping.note, []))[1].append(where)
         return mapping.value
 
+    def _semantic_change(self, tier: str | None, message: str) -> None:
+        """Gate a construct that may decide differently from the source.
+
+        ``errors``: the decision can differ only where evaluation errors; converted, with a
+        note (the caller reports it). ``results``: it can differ in normal evaluation; refused
+        unless semantic changes are accepted. --strict refuses both.
+        """
+        if self._strict:
+            raise XACMLUnsupportedFeatureError(
+                f"{message} Refused under --strict: the converted policy may decide differently.")
+        if tier == RESULTS and not self._accept_semantic_changes:
+            raise XACMLUnsupportedFeatureError(
+                f"{message} The converted policy can decide differently in normal evaluation, so "
+                "it is refused; --accept-semantic-changes converts it and reports the change.")
+
     def report_identifier_notes(self) -> None:
-        """One conversion note per XACML identifier ACAL redefined or removed."""
-        for value, note in self._identifier_notes.items():
-            warnings.warn(f"{value} was converted to its ACAL namesake. {note}",
+        """One conversion note per XACML identifier ACAL redefined or removed, naming each use."""
+        for value, (note, places) in self._identifier_notes.items():
+            counts: dict[str, int] = {}
+            for place in places:
+                counts[place] = counts.get(place, 0) + 1
+            uses = "; ".join(f"{place} (x{n})" if n > 1 else place for place, n in counts.items())
+            warnings.warn(f"{value} was converted to its ACAL namesake ({len(places)} use"
+                          f"{'' if len(places) == 1 else 's'}: {uses}). {note}",
                           UserWarning, stacklevel=3)
 
     def _ident(self, value: str | None) -> str | None:
@@ -516,6 +558,7 @@ class _Converter:
         """
         return elem.get("Version", "1.0")
 
+    @_located("policy", "PolicyId")
     def _policy(self, elem: ET.Element) -> dict:
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicyId")))
@@ -542,6 +585,7 @@ class _Converter:
         return p
 
     # XACML 3.0 PolicySet → ACAL Policy (Policy absorbs PolicySet per ACAL 1.0)
+    @_located("policy set", "PolicySetId")
     def _policyset(self, elem: ET.Element) -> dict:
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicySetId")))
@@ -595,7 +639,8 @@ class _Converter:
             warnings.warn(
                 f"<XPathVersion> {version} (XPath 1.0) was converted to XPath 2.0, which ACAL "
                 "supports and 1.0 is not: every XPath expression it governs is a location path "
-                "that selects the same nodes under XPath 2.0.",
+                "that selects the same nodes under XPath 2.0 on untyped Content (a schema-typed "
+                "Content could compare a string test's values differently).",
                 UserWarning, stacklevel=2,
             )
             return [{"XPathPolicyDefaults": {"XPathVersion": _ACAL_XPATH20}}]
@@ -790,6 +835,7 @@ class _Converter:
         "Obligations", "ObligationExpressions", "AdviceExpressions",
     })
 
+    @_located("rule", "RuleId")
     def _rule(self, elem: ET.Element) -> dict:
         r: dict = {}
         _set_if(r, "Id", self._local_id(elem.get("RuleId"), "RuleId"))
@@ -1104,6 +1150,11 @@ class _Converter:
         """
         from . import _bags
         name = fn_id.rsplit(":", 1)[-1]
+        self._semantic_change(RESULTS, (
+            f"A bag of xpathExpression values is passed straight to {name}, which takes single "
+            "values; ACAL has no xpathExpression-one-and-only, so it can only be lifted "
+            "(any-of-any, or map for xpath-node-count), which decides where the source was a "
+            "type error."))
         warnings.warn(
             f"A bag of xpathExpression values is passed straight to {name}, which takes single "
             "values. ACAL has no xpathExpression-one-and-only, so the call is "
@@ -1369,9 +1420,12 @@ class _Converter:
         Each XACML 3.0 <Attributes> (each XACML 2.0 Subject, Resource, Action or Environment)
         becomes a RequestEntity. An ACAL RequestAttribute has one DataType for all its values
         and is unique by (AttributeId, DataType, Issuer); XACML gave each value its own DataType
-        and allowed the same attribute twice. Values are grouped by that triple, in order. That
-        is exact: a designator selects by AttributeId, DataType and Issuer, so it sees the same
-        bag either way.
+        and allowed the same attribute twice. Values are grouped by that triple, in order. For
+        evaluation that is exact: a designator selects by AttributeId, DataType and Issuer, so it
+        sees the same bag either way. IncludeInResult is not: it is per XACML <Attribute> and per
+        ACAL RequestAttribute, so merged attributes that disagree on it would return values the
+        source did not ask for. That is a results-tier change, refused unless semantic changes are
+        accepted (see _request_entity).
         """
         out: dict = {}
         if _bool_attr(elem, "ReturnPolicyIdList"):
@@ -1410,6 +1464,17 @@ class _Converter:
         groups: dict[tuple, dict] = {}
         for attr in elem.findall(self._t("Attribute")):
             self._request_attribute(attr, groups)
+        for group in groups.values():
+            # IncludeInResult is per XACML <Attribute> element and per ACAL RequestAttribute.
+            # Merged elements that disagree, in either order, return values the source did not.
+            if len(group.pop("_include_flags", set())) > 1:
+                message = (
+                    f"Attribute {group['AttributeId']!r} appears more than once with different "
+                    "IncludeInResult. ACAL has one attribute per AttributeId, DataType and Issuer, "
+                    "so all its values would be returned in the result, including those the "
+                    "source did not ask for.")
+                self._semantic_change(RESULTS, message)
+                warnings.warn(message, UserWarning, stacklevel=2)
         known = {"Attribute", "Content", "ResourceContent"}
         for child in elem:
             if _local(child) not in known:
@@ -1449,13 +1514,9 @@ class _Converter:
                 group["Value"] = []
                 groups[key] = group
             group = groups[key]
-            if include and not group.get("IncludeInResult"):
-                if group["Value"]:
-                    warnings.warn(
-                        f"Attribute {attr.get('AttributeId')!r} appears more than once with "
-                        "different IncludeInResult; ACAL has one attribute per AttributeId, "
-                        "DataType and Issuer, so all its values are returned in the result.",
-                        UserWarning, stacklevel=2)
+            flags = group.setdefault("_include_flags", set())
+            flags.add(include)
+            if include:
                 group["IncludeInResult"] = True
             group["Value"].append(value)
 
@@ -1511,7 +1572,8 @@ class _Converter:
             warnings.warn(
                 f"<XPathVersion> {version} (XPath 1.0) was converted to XPath 2.0: every "
                 "xpathExpression in the request is a location path that selects the same nodes "
-                "under XPath 2.0.", UserWarning, stacklevel=2)
+                "under XPath 2.0 on untyped Content (a schema-typed Content could compare a "
+                "string test's values differently).", UserWarning, stacklevel=2)
             return [{"XPathRequestDefaults": {"XPathVersion": _ACAL_XPATH20}}]
         raise XACMLUnsupportedFeatureError(
             f"<XPathVersion> {version!r} is not an XPath version identifier XACML "

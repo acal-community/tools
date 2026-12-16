@@ -30,10 +30,10 @@ pip install -e .
 After installation, `acal-convert` is on your `PATH`:
 
 ```bash
-# Default (lenient)
+# Default: convert, or refuse anything that could change a decision in normal evaluation
 acal-convert --to jacal my-policy.yaml
 
-# Strict mode (recommended for security policies)
+# Strict: convert only what the specifications list as equivalent
 acal-convert --to jacal --strict my-policy.yaml
 ```
 
@@ -47,9 +47,12 @@ acal-convert [OPTIONS] FILE
 |---|---|
 | `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`. Auto-detected from file content if omitted. |
 | `--to FORMAT` | **Required.** Output format: `yacal`, `jacal` or `xacml` (always XACML 4.0, the hub's XML serialization; 2.0 and 3.0 are never written). |
-| `--strict` / `--no-strict` | Whether to treat non-semantic deprecations (e.g. `IncludeInResult`) as errors. Default: `--no-strict`. |
+| `--strict` / `--no-strict` | Refuse every construct that is not converted exactly: anything with a conversion note, and every content change. Because ACAL lists no XACML combining algorithm as equivalent, this refuses every XACML 2.0/3.0 policy. Default: `--no-strict`. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
+| `--accept-semantic-changes` | Convert XACML constructs whose results ACAL defines differently in normal evaluation, reporting each. Without it they are refused. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
 | `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 2.0/3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
 | `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
+| `--category-base URI` | Base for XACML 2.0/3.0 attribute categories that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/category/`. See [Content changes](#content-changes). |
+| `--notice-id-base URI` | Base for XACML 2.0/3.0 ObligationIds and AdviceIds that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/notice/`. See [Content changes](#content-changes). |
 | `--policy-id-base URI` | Base for policy ids the source names rather than identifies (ALFA). Each policy's dotted name becomes `<base><name>`, and every reference to it the same. Default: `https://github.com/acal-community/tools/id/policy/`. See [Policy ids](#policy-ids). |
 | `-o FILE`, `--output FILE` | Write output to `FILE` (default: stdout) |
 | `--provenance` | Stamp source language, tool version and the conversion report into a `Metadata` property, so fidelity travels with the document. See [Provenance](#provenance). |
@@ -127,14 +130,39 @@ by pattern:
 |---|---|
 | listed as the deprecated identifier of an ACAL item in ACAL's conformance tables, or one of the attribute categories ACAL Annex D.2 names for translation | that ACAL identifier |
 | an XACML 1.0/2.0 identifier XACML 3.0 replaced (§10.2.9), such as the XQuery duration types | the ACAL identifier for its XACML 3.0 replacement |
-| an item ACAL kept the name of but redefined (the combining algorithms, `or`, `and`, `n-of`, the `x500Name` equality functions, `access-permitted`) | its ACAL namesake, with a conversion note saying what changed |
-| one of the 14 functions whose arguments ACAL swapped (`string-starts-with`, `*-regexp-match`, …) or `xpath-node-match` | its ACAL namesake, with the arguments reordered, exactly |
+| an item ACAL kept the name of but redefined so that the decision can differ only where evaluation errors (the combining algorithms, `or`, `and`, `n-of`) | its ACAL namesake, with a conversion note saying what changed; refused under `--strict` |
+| an item ACAL kept the name of but redefined so that results differ in normal evaluation (the `x500Name` equality functions and `x500Name-match`, `access-permitted`) | refused, unless `--accept-semantic-changes`: then its ACAL namesake, with a note |
+| one of the 14 functions whose arguments ACAL swapped (`string-starts-with`, `*-regexp-match`, …) or `xpath-node-match` | its ACAL namesake, with the arguments reordered, exactly; except `x500Name-match`, which ACAL also redefined (row above) |
 | a legacy XACML 1.0/1.1 combining algorithm (`deny-overrides`, `permit-overrides`, `ordered-*`), which ACAL removed | its ACAL namesake, with a note that Indeterminate children combine differently; refused under `--strict` |
 | any other standard function or combining algorithm, such as `only-one-applicable` | refused: ACAL has nothing to convert it to |
 | anything else, such as an attribute id of your own in the XACML namespace | kept exactly as written |
 
 `uri-string-concatenate` (XACML 2.0) has no ACAL function and is written out exactly as
 `anyURI-from-string(string-concatenate(string-from-anyURI(uri), …))`.
+
+### How conversion treats differences in meaning
+
+A conversion either fails or yields a conforming policy, and every difference from the source is
+reported. What it does with a construct ACAL defines differently depends on when the difference
+can show:
+
+| The difference shows… | Constructs | Default | `--accept-semantic-changes` | `--strict` |
+|---|---|---|---|---|
+| never: converted exactly | identifiers ACAL lists as equivalent; the swapped functions, reordered (except `x500Name-match`) | converted | converted | converted |
+| only where a rule, policy or argument evaluates to Indeterminate | the combining algorithms, `or`, `and`, `n-of`, the legacy XACML 1.0/1.1 algorithms | converted, with a note | converted, with a note | refused |
+| in normal evaluation | the `x500Name` equality functions and `x500Name-match`, `access-permitted`, a bag passed to an XACML 3.0 XPath function, a request attribute repeated with different `IncludeInResult` | refused | converted, with a note | refused |
+
+So by default a converted policy decides as its source except where an evaluation error occurs,
+and each such case is in the notes, which name every place it occurs. One assumption qualifies
+this: an XPath 1.0 declaration is upgraded to XPath 2.0 assuming the request Content is untyped
+(see [XPath 1.0](#xpath-10)), and the note says so. `--accept-semantic-changes` is an explicit opt-in for
+migration: it lets results change in normal evaluation, and reports each change. `--strict`
+converts only what the specifications list as equivalent, which no XACML 2.0/3.0 policy is
+entirely, since every policy has a combining algorithm.
+
+A conversion that is refused still prints the notes and content changes it had made before it
+stopped, under `Conversion notes before the refusal:`, so you see everything the source needs, not
+only the first error.
 
 ### Content changes
 
@@ -163,6 +191,12 @@ Conversion notes (how the source's meaning was carried across):
 
 Each is in the conversion report (`content_changes`), and `--provenance` stamps the mappings into
 the document. `--strict` refuses all of them.
+
+No rewrite may land on an identifier the document already uses: if a policy has both `role` and
+`<--id-base>role`, the conversion is refused and asks for another base. One conversion cannot see
+other documents, though, so choose bases that no other source uses. The defaults are under a URL
+this project controls; if your own identifiers already live under a base, pass a different one, and
+pass the same bases to every policy and request you convert together so their values still match.
 
 ### XPath 1.0
 
@@ -433,21 +467,13 @@ When the converter encounters any of the following it **aborts with an error** (
 | Any unrecognised expression element | Inside `<Condition>`, `<Apply>`, etc. | Element name is not a known ACAL expression construct. |
 | Any unrecognised child of `<Policy>` | Direct policy child | Element name is not a recognised child of `<Policy>`. |
 | Any unrecognised child of `<PolicySet>` | Direct policyset child | Element name is not a recognised child of `<PolicySet>`. |
-| `<Attributes>` in XACML 2.0/3.0 `<Request>` | Request body | XACML 2.0/3.0 request body conversion is not yet implemented; use XACML 4.0 `<RequestEntity>` structure. |
-| `<Content>` in XACML 4.0 `<RequestEntity>` | Request body | Request content conversion is not yet implemented. |
-| `xpathExpression` values | Literals, request attributes, assignments | Their `XPathCategory`, version and namespaces would be lost as a plain string. |
-| XACML 3.0 `xpath-node-match` passed as a `<Function>` | Higher-order function argument | ACAL's takes its arguments in the opposite order, which cannot be fixed without seeing them. |
+| `xpathExpression` values in an `<AttributeAssignment>` | Obligation and advice expressions | Their `XPathCategory`, version and namespaces would be lost as a plain string. (Literals and request attributes of this type convert; see [XPath 1.0](#xpath-10).) |
 
-### Warnings (conversion continues)
+### Notes (conversion continues)
 
-The `--strict` / `--no-strict` flag controls behavior for non-semantic deprecations:
-
-- `--strict`: All such cases raise `XACMLUnsupportedFeatureError`
-- `--no-strict` (default): Emit a warning for harmless constructs like `IncludeInResult`
-
-| XACML construct | Behaviour with --no-strict | Behaviour with --strict |
-|---|---|---|
-| `IncludeInResult="true"` on request `<Attribute>` | Warning (ignored — only affects response formatting) | Error |
+Everything a conversion carries across with a difference is a note, and `--strict` refuses all of
+them; see [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning)
+and [Content changes](#content-changes).
 
 See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the full rationale behind these decisions.
 

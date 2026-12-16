@@ -57,6 +57,9 @@ def test_case(case: Case, judge: Judge):
             "what ACAL makes of it and why")
         expected = {"expect": "pass"}
     _check(judge.judge(case), expected)
+    if "accepted" in expected:
+        # Refused by default as a semantic change; with the opt-in it must convert as stated.
+        _check(judge.judge(case, accept_semantic_changes=True), {"expect": expected["accepted"]})
 
 
 @pytest.mark.parametrize("case", REQUEST_CASES, ids=[c.id + "#request" for c in REQUEST_CASES])

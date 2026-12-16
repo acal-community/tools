@@ -10,9 +10,13 @@ An XACML identifier is never moved into ACAL's namespace by pattern. It is class
     XACML 3.0 identifier first.
 ``redefined``
     ACAL keeps an item of the same name but does not list the XACML identifier, because it
-    redefined the item. Mapped to the ACAL item; *note* says what changed, and is reported
-    once per document. The 14 functions whose arguments ACAL swapped (and xpath-node-match)
-    are exact once the reader reorders their arguments, so they carry no note.
+    redefined the item. Mapped to the ACAL item; *note* says what changed. Where the difference
+    shows only when evaluation errors (tier ``errors``: the combining algorithms, or/and/n-of)
+    it is converted with a note; where it shows in normal evaluation (tier ``results``: the
+    x500Name equality family, access-permitted) it is refused unless the conversion accepts
+    semantic changes. Of the 14 functions whose arguments ACAL swapped (and xpath-node-match),
+    the reader's reordering makes all but one exact, so they carry no note; the exception is
+    x500Name-match, which ACAL also redefined through x500Name-equal and which is here.
 ``legacy``
     An XACML 1.0/1.1 combining algorithm that XACML 3.0 kept only for compatibility and ACAL
     removed. Mapped to its ACAL namesake, which combines Indeterminate children differently:
@@ -77,7 +81,8 @@ _ALGORITHM_NOTE = (
 )
 _LOGICAL_NOTE = (
     "ACAL's {name} may evaluate its arguments in any order (ACAL Annex C.3.5), where XACML "
-    "evaluated them first to last; the result can differ where an argument is Indeterminate."
+    "evaluated them first to last: where an argument is Indeterminate the decision can differ "
+    "(XACML or(Indeterminate, true) is Indeterminate; ACAL's is true)."
 )
 _X500_NOTE = (
     "ACAL's x500Name equality compares Relative Distinguished Names by RFC 5280 Section 7.1 "
@@ -98,6 +103,8 @@ _LEGACY_NOTE = (
 # spec lists with no XACML identifier (a test checks), and every XACML identifier one that
 # XACML 3.0 defines.
 REDEFINED: dict[str, tuple[str, str | None]] = {}
+# The redefined items whose results differ in normal evaluation, not only on errors.
+RESULTS_TIER: set[str] = set()
 for _name in ("deny-overrides", "permit-overrides", "ordered-deny-overrides",
               "ordered-permit-overrides", "deny-unless-permit", "permit-unless-deny"):
     for _kind in ("rule", "policy"):
@@ -112,7 +119,9 @@ for _name in ("x500Name-equal", "x500Name-is-in", "x500Name-intersection",
               "x500Name-at-least-one-member-of", "x500Name-union", "x500Name-subset",
               "x500Name-set-equals", "x500Name-match"):
     REDEFINED[f"{_X1}function:{_name}"] = (f"{_ACAL}function:{_name}", _X500_NOTE.format(name=_name))
+    RESULTS_TIER.add(f"{_X1}function:{_name}")
 REDEFINED[f"{_X3}function:access-permitted"] = (f"{_ACAL}function:access-permitted", _ACCESS_PERMITTED_NOTE)
+RESULTS_TIER.add(f"{_X3}function:access-permitted")
 # Swapped arguments: exact once the reader reorders them, so no note.
 for _xacml_id in (
     f"{_X3}function:string-starts-with", f"{_X3}function:anyURI-starts-with",
@@ -141,11 +150,20 @@ LEGACY: dict[str, str] = {
 }
 
 
+# How a redefined or legacy mapping can change a decision:
+#   "errors"  - only where a rule, policy or argument evaluates to Indeterminate (an error);
+#               converted by default, with a note.
+#   "results" - in normal evaluation; refused unless the conversion accepts semantic changes
+#               (acal-convert --accept-semantic-changes), and then reported.
+ERRORS, RESULTS = "errors", "results"
+
+
 @dataclass(frozen=True)
 class Mapping:
     kind: str  # equivalent, redefined, legacy, unsupported, kept, acal
     value: str
     note: str | None = None
+    tier: str | None = None  # ERRORS or RESULTS, for redefined and legacy mappings with a note
 
 
 def _is_standard_operation(identifier: str) -> bool:
@@ -165,11 +183,12 @@ def classify(value: str) -> Mapping:
         return Mapping("equivalent", ANNEX_D2_CATEGORIES[current])
     if current in REDEFINED:
         acal, note = REDEFINED[current]
-        return Mapping("redefined", acal, note)
+        tier = (RESULTS if current in RESULTS_TIER else ERRORS) if note else None
+        return Mapping("redefined", acal, note, tier)
     if value in LEGACY:
         acal = LEGACY[value]
         return Mapping("legacy", acal, _LEGACY_NOTE.format(
-            name=value.rsplit(":", 1)[-1], acal=acal.rsplit(":", 1)[-1]))
+            name=value.rsplit(":", 1)[-1], acal=acal.rsplit(":", 1)[-1]), ERRORS)
     if _is_standard_operation(value):
         return Mapping("unsupported", value)
     return Mapping("kept", value)

@@ -510,3 +510,153 @@ def check_findings_messages(doc, extra_docs):
     out = []
     check_expressions(doc, out, {"extra_docs": extra_docs})
     return [(i.rule_id.split(":", 1)[1], i.message) for i in out]
+
+
+# -- red-team regressions -------------------------------------------------------------------
+
+def rule_ids(doc, **kw):
+    out = []
+    check_expressions(doc, out, {"extra_docs": kw.get("extra_docs") or []})
+    return [i.rule_id for i in out]
+
+
+def _versioned(pid, version, *targets):
+    return {"Policy": {"PolicyId": pid, "Version": version, "CombiningAlgId": "urn:example:alg",
+                       "CombinerInput": [{"PolicyReference": dict(t)} for t in targets]}}
+
+
+def test_reference_to_another_version_of_itself_is_not_a_cycle():
+    p = _versioned("urn:example:p", "1", {"Id": "urn:example:p", "Version": "2"})
+    p2 = _versioned("urn:example:p", "2")
+    assert rule_ids(p, extra_docs=[p2]) == []
+    p["Policy"]["CombinerInput"][0]["PolicyReference"]["Version"] = "1"
+    assert rule_ids(p, extra_docs=[p2]) == ["acal:policy-reference-acyclic"]
+
+
+def test_reference_to_a_version_not_here_is_incomplete_not_a_pass():
+    """No definition here has an acceptable version: the policy may be retrieved from the
+    reference's URL (§8.13), so whether it closes a cycle is not known."""
+    a = _versioned("urn:example:a", "1", {"Id": "urn:example:b", "Version": "2.0"})
+    b = _versioned("urn:example:b", "1.0", {"Id": "urn:example:a"})
+    assert rule_ids(a, extra_docs=[b]) == ["acal-skip:policy-reference-acyclic"]
+
+
+def test_unversioned_reference_follows_the_most_recent_version():
+    """§7.10: where several versions are acceptable the most recent SHOULD be used."""
+    root = _versioned("urn:example:root", "1", {"Id": "urn:example:b"})
+    b1 = _versioned("urn:example:b", "1", {"Id": "urn:example:root"})
+    b2 = _versioned("urn:example:b", "1.10")
+    assert rule_ids(root, extra_docs=[b1, b2]) == []
+    b2["Policy"]["CombinerInput"] = [{"PolicyReference": {"Id": "urn:example:root"}}]
+    b1["Policy"]["CombinerInput"] = []
+    assert rule_ids(root, extra_docs=[b1, b2]) == ["acal:policy-reference-acyclic"]
+
+
+def test_version_pattern_selects_the_definition_followed():
+    root = _versioned("urn:example:root", "1", {"Id": "urn:example:b", "Version": "1.*"})
+    b1 = _versioned("urn:example:b", "1.4", {"Id": "urn:example:root"})
+    b2 = _versioned("urn:example:b", "2.0")
+    assert rule_ids(root, extra_docs=[b1, b2]) == ["acal:policy-reference-acyclic"]
+    root["Policy"]["CombinerInput"][0]["PolicyReference"]["Version"] = "2.+"
+    assert rule_ids(root, extra_docs=[b1, b2]) == []
+
+
+def test_equal_versions_defined_twice_are_incomplete():
+    root = _versioned("urn:example:root", "1", {"Id": "urn:example:b"})
+    b1 = _versioned("urn:example:b", "1", {"Id": "urn:example:root"})
+    b2 = _versioned("urn:example:b", "1.0")
+    assert rule_ids(root, extra_docs=[b1, b2]) == ["acal-skip:policy-reference-acyclic"]
+
+
+@pytest.mark.parametrize("match,version,ok", [
+    ("1.2.3", "1.2.3", True), ("1.*.3", "1.2.3", True), ("1.2.*", "1.2.3", True),
+    ("1.+", "1.2.3", True), ("1", "1", True), ("1", "1.0", True), ("1", "1.0.0.0", True),
+    ("1", "1.1", False), ("1.2.+", "1", False), ("*", "7", True), ("*", "7.1", False),
+    ("1.+", "2", False), ("1.0.+", "1", True),
+])
+def test_version_matches_the_spec_examples(match, version, ok):
+    from acal_rules.expressions import version_matches
+    assert version_matches(match, version) is ok
+
+
+def test_reference_arguments_unchecked_where_the_definition_is_ambiguous():
+    def ref_policy(version):
+        return {"Policy": {"PolicyId": "urn:example:callee", "Version": version,
+                           "CombiningAlgId": "urn:example:alg",
+                           "Parameter": [{"Name": "x", "DataType": "urn:example:t", "IsBag": True}]}}
+    caller = _versioned("urn:example:caller", "1")
+    caller["Policy"]["CombinerInput"] = [{"PolicyReference": {
+        "Id": "urn:example:callee", "Argument": [{"Value": {"DataType": "urn:example:t", "Value": "v"}}]}}]
+    assert "acal:parameter-bag-agreement" in rule_ids(caller, extra_docs=[ref_policy("1")])
+    assert sorted(rule_ids(caller, extra_docs=[ref_policy("1"), ref_policy("1.0")])) == [
+        "acal-skip:parameter-bag-agreement", "acal-skip:policy-reference-acyclic"]
+
+
+def test_structured_values_are_not_searched_for_references():
+    """A Value or Content may hold any keys; a PolicyReference inside one is data."""
+    data = {"Value": {"DataType": "urn:example:t", "PolicyReference": {"Id": "urn:example:a"}}}
+    doc = policy(apply("boolean-equal", data, value(True)))
+    doc["Policy"]["PolicyId"] = "urn:example:a"
+    assert "policy-reference-acyclic" not in rules(doc)
+
+
+def test_parameter_types_resolve_in_the_callee_scope():
+    """Caller and callee bind the same short name to different types: the parameter's DataType
+    is the callee's."""
+    sets = ShortIdSets()
+    sets.add_document({"ShortIdSet": {"Id": "urn:example:caller", "ShortId": [
+        {"Name": "t", "Value": DT + "string"},
+        {"Name": "string-one-and-only", "Value": FN + "string-one-and-only"}]}})
+    sets.add_document({"ShortIdSet": {"Id": "urn:example:callee", "ShortId": [
+        {"Name": "t", "Value": DT + "integer"}]}})
+    doc = {"Bundle": {
+        "SharedVariableDefinition": [{
+            "Id": "urn:example:sv", "Version": "1.0", "ShortIdSetReference": ["urn:example:callee"],
+            "Parameter": [{"Name": "n", "DataType": "{t}"}],
+            "Expression": value(True)}],
+        "Policy": [{**policy({"SharedVariableReference": {"Id": "urn:example:sv", "Argument": [
+            {"Apply": {"FunctionId": "{string-one-and-only}",
+                       "Argument": [typed_designator("string")]}}]}})["Policy"],
+            "ShortIdSetReference": ["urn:example:caller"]}],
+    }}
+    # a string passed where the callee's {t} is integer
+    assert rules(doc, sets=sets) == ["parameter-datatype-agreement"]
+
+
+def test_bare_value_reached_through_a_variable_is_checked():
+    doc = policy(apply("integer-equal", var("x"), typed("1", "integer")),
+                 variables={"x": {"Value": False}})
+    assert rules(doc) == ["value-representation-matches-datatype"]
+    doc = policy(apply("integer-equal", var("y"), typed("1", "integer")),
+                 variables={"y": var("x"), "x": {"Value": 5}})
+    assert rules(doc) == []
+
+
+def _shared(version, expression, sid="urn:example:sv"):
+    return {"SharedVariableDefinition": {"Id": sid, "Version": version, "Expression": expression}}
+
+
+def test_shared_variable_reference_takes_the_selected_versions_kind():
+    """Not the union of every version: a reference selects one definition (§7.26, §7.10)."""
+    use = policy(apply("string-equal", {"SharedVariableReference": {"Id": "urn:example:sv",
+                                                                    "Version": "1"}}, value()))
+    bag_v1, single_v2 = _shared("1", DESIGNATOR), _shared("2", value("x"))
+    assert rules(use, extra_docs=[bag_v1, single_v2]) == ["no-bag-in-single-value-function"]
+    use["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0][
+        "SharedVariableReference"]["Version"] = "2"
+    assert rules(use, extra_docs=[bag_v1, single_v2]) == []
+
+
+def test_bare_value_through_a_shared_variable_takes_its_use_type():
+    use = policy(apply("integer-equal", {"SharedVariableReference": {"Id": "urn:example:sv"}},
+                       {"Value": 1}))
+    assert rules(use, extra_docs=[_shared("1", {"Value": False})]) == [
+        "value-representation-matches-datatype"]
+    assert rules(use, extra_docs=[_shared("1", {"Value": 1})]) == []
+
+
+def test_unresolvable_shared_reference_without_arguments_is_incomplete():
+    use = policy(apply("string-equal", {"SharedVariableReference": {"Id": "urn:example:sv"}},
+                       value()))
+    assert rule_ids(use, extra_docs=[_shared("1", DESIGNATOR), _shared("1.0", DESIGNATOR)]) == [
+        "acal-skip:parameter-bag-agreement"]

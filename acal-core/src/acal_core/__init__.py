@@ -32,6 +32,7 @@ def convert(
     id_base: str | None = None,
     full_uris: bool = False,
     policy_id_base: str | None = None,
+    accept_semantic_changes: bool = False,
 ) -> str:
     """Convert a policy file and return the serialized output as a string.
 
@@ -45,6 +46,8 @@ def convert(
         full_uris: Write those ids out in full instead of as `{attr}<name>`.
         policy_id_base: Base URI for policy ids a spoke names rather than identifies (ALFA).
             None means the project default.
+        accept_semantic_changes: Convert XACML constructs whose results differ in normal
+            evaluation (reported), instead of refusing them.
 
     Returns:
         Serialized policy document as a string.
@@ -58,5 +61,6 @@ def convert(
     kwargs = {"id_base": id_base} if id_base else {}
     if policy_id_base:
         kwargs["policy_id_base"] = policy_id_base
-    data = load(path, fmt, strict=strict, full_uris=full_uris, **kwargs)
+    data = load(path, fmt, strict=strict, full_uris=full_uris,
+                accept_semantic_changes=accept_semantic_changes, **kwargs)
     return write_to_string(data, to_fmt)

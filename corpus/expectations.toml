@@ -13,6 +13,8 @@
 #   xacml_rules = where XACML 4.0 reports differently (its XSD's identity constraints run first)
 #   reason    = for "refused", text the reader's refusal must contain
 #   reference = for a defect in a referenced policy: {file, rules}
+#   accepted  = for a case refused by default as a semantic change: what it must give when
+#               converted with --accept-semantic-changes
 #   why       = the justification, citing the ACAL specification where it decides
 
 # --- invalid, and ACAL's validators say so ----------------------------------------------------
@@ -183,3 +185,77 @@ why = "An AuthzForce extension algorithm in the XACML namespace; ACAL defines no
 expect = "refused"
 reason = "dnsName-value-equal has no ACAL equivalent"
 why = "An AuthzForce extension function in the XACML namespace; ACAL defines no such function."
+
+# --- refused by default: ACAL changed the result in normal evaluation ------------------------
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIB014"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-equal. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIB015"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-equal. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC040"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-equal. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC041"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-equal. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC084"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-match. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC085"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-match. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC159"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-is-in. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC211"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-intersection. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC212"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-at-least-one-member-of. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC213"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-union. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC214"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-subset. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."
+
+["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC215"]
+expect = "refused"
+reason = "--accept-semantic-changes"
+accepted = "pass"
+why = "Uses x500Name-set-equals. ACAL compares x500Names by RFC 5280/4514 (Annex C.3.1), so results can differ for the same names; converted only with --accept-semantic-changes."

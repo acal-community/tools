@@ -92,9 +92,11 @@ def load(
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
     category_base: str = DEFAULT_CATEGORY_BASE,
     notice_id_base: str = DEFAULT_NOTICE_ID_BASE,
+    accept_semantic_changes: bool = False,
 ) -> dict:
     doc = _load_source(
-        path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+        path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed,
+        accept_semantic_changes=accept_semantic_changes,
     )
     doc, _, _, _ = _qualify(
         doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,
@@ -197,6 +199,7 @@ def _load_source(
     include: tuple[str, ...] = (),
     debug: bool = False,
     fail_closed: bool = False,
+    accept_semantic_changes: bool = False,
 ) -> dict:
     if fmt not in READ_FORMATS:
         raise ValueError(
@@ -204,7 +207,7 @@ def _load_source(
         )
     if fmt == "xacml":
         from . import xacml
-        return xacml.load(path, strict=strict)
+        return xacml.load(path, strict=strict, accept_semantic_changes=accept_semantic_changes)
     if fmt == "yacal":
         from . import yacal
         return yacal.load(path)
@@ -230,6 +233,7 @@ def load_with_report(
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
     category_base: str = DEFAULT_CATEGORY_BASE,
     notice_id_base: str = DEFAULT_NOTICE_ID_BASE,
+    accept_semantic_changes: bool = False,
 ) -> tuple[dict, ConversionReport]:
     """Load a policy and report what the reader had to compromise on.
 
@@ -249,12 +253,18 @@ def load_with_report(
                 path, fmt, report, strict=strict, include=include, debug=debug,
                 fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
                 policy_id_base=policy_id_base, category_base=category_base,
-                notice_id_base=notice_id_base,
+                notice_id_base=notice_id_base, accept_semantic_changes=accept_semantic_changes,
             )
-    except Exception:
+    except Exception as exc:
         # The conversion failed partway: what it noted before failing must not vanish with it.
+        # The notes travel on the exception, for the caller to show beside the refusal; any
+        # other warning is re-emitted.
+        exc.conversion_notes = [str(e.message) for e in caught  # type: ignore[attr-defined]
+                                if issubclass(e.category, UserWarning)]
         for entry in caught:
-            warnings.warn_explicit(entry.message, entry.category, entry.filename, entry.lineno)
+            if not issubclass(entry.category, UserWarning):
+                warnings.warn_explicit(entry.message, entry.category, entry.filename,
+                                       entry.lineno)
         raise
 
     for entry in caught:
@@ -276,7 +286,7 @@ def load_with_report(
 def _read_and_qualify(
     path: str, fmt: str, report: ConversionReport, *, strict: bool, include: tuple[str, ...],
     debug: bool, fail_closed: bool, id_base: str, full_uris: bool, policy_id_base: str,
-    category_base: str, notice_id_base: str,
+    category_base: str, notice_id_base: str, accept_semantic_changes: bool = False,
 ) -> dict:
     """Read the source and give its identifiers ACAL forms, filling in *report*'s mappings."""
     if fmt == "alfa":
@@ -289,7 +299,8 @@ def _read_and_qualify(
         )
     else:
         doc = _load_source(
-            path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed
+            path, fmt, strict=strict, include=include, debug=debug, fail_closed=fail_closed,
+            accept_semantic_changes=accept_semantic_changes,
         )
     doc, report.attribute_ids, report.policy_ids, shared = _qualify(
         doc, path, fmt, strict=strict, id_base=id_base, full_uris=full_uris,

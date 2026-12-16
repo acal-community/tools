@@ -4,6 +4,50 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2 (December 16, 2026)
+
+An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
+of a foreign language (ALFA, Cedar, XACML 2.0 and 3.0) that emits such a function over a bag
+bridges the two explicitly, through one shared module (`acal_core/readers/_bags.py`):
+
+| Case | Encoding |
+|---|---|
+| Neither operand a bag | the function, directly |
+| Equality, exactly one bag | `<type>-is-in(single, bag)` |
+| Two bags, or a non-equality Boolean function against a bag | `any-of-any(function, a, b)`, argument order kept |
+| A bag passed to a function that is not lifted | `<type>-one-and-only(bag)` |
+
+Lifting is for infix sugar whose bag behaviour is existential: ALFA's and Cedar's `==` and
+orderings, Cedar's `like`, and an XACML 2.0/3.0 `<Match>`. Reduction is for everything that names
+a function taking single values (ALFA named calls, Cedar method calls, arithmetic, the logical
+operators on a bare Boolean attribute). Whether an expression is a bag, and whether a position
+takes a single value, come from the validators' function-signature table.
+
+**XACML 3.0 XPath functions handed a bag are lifted only on request.** XACML 3.0 policies
+commonly hand an xpathExpression designator straight to `xpath-node-match`, `xpath-node-equal`
+or `xpath-node-count`, which take single values, and ACAL has no `xpathExpression-one-and-only`.
+The source is a type error, so any lift decides where the source could not: it is a results-tier
+change (→ xacml-semantic-changes-are-tiered), refused by default. With
+`--accept-semantic-changes` the comparisons become `any-of-any(function, a, b)`, as the ACAL
+XPath profile's own examples write them, keeping `xpath-node-match`'s swapped argument order;
+`xpath-node-count` becomes `integer-one-and-only(map(xpath-node-count, bag))`. By bag size: an
+empty bag makes a comparison false and a count Indeterminate; a singleton gives the function's
+own result; several values make a comparison true if any holds, and a count Indeterminate. In a
+mixed call the literal is a single value, which `any-of-any` treats as a one-value bag, so the
+existential ranges over the bag argument only. A test evaluates the converter's actual output
+over bags of each size. Any other XACML 2.0/3.0 Condition is converted as the source wrote it.
+
+The XACML 4.0 reader never bridges. XACML 4.0 is the hub, read faithfully; a bag passed to a
+single-value function there is the document's own error, which the validators report. A sweep
+test checks that no reader's output for any fixture passes a bag to a single-value function.
+
+**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, yet it is
+structurally well-formed. The bridge is mandatory, so it is the reader's job. Infix operators are
+lifted because their bag behaviour is existential; a written-out function names a signature that
+takes single values, so it is reduced. Converting the XPath call as written left those XACML 3.0
+policies with output that fails validation; lifting with `any-of-any` is what the profile itself
+shows, but it gives meaning to a source type error, so it needs the submitter's consent. One module keeps every reader's bridging identical.
+
 ## expression-checks-come-from-one-function-signature-table (December 15, 2026)
 
 Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
@@ -67,45 +111,6 @@ passed to `integer-add`, circular and undefined references, all passing every va
 also showed why types must come from the table rather than from the value's form alone: XACML 4.0
 writes every value as text, so an untyped `<Value>5</Value>` under `integer-add` is the integer 5,
 and reading it as a string made valid XACML 4.0 fail and its JACAL conversion invalid.
-
-## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions (December 15, 2026)
-
-An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
-of a foreign language (ALFA, Cedar, XACML 2.0 and 3.0) that emits such a function over a bag
-bridges the two explicitly, through one shared module (`acal_core/readers/_bags.py`):
-
-| Case | Encoding |
-|---|---|
-| Neither operand a bag | the function, directly |
-| Equality, exactly one bag | `<type>-is-in(single, bag)` |
-| Two bags, or a non-equality Boolean function against a bag | `any-of-any(function, a, b)`, argument order kept |
-| A bag passed to a function that is not lifted | `<type>-one-and-only(bag)` |
-
-Lifting is for infix sugar whose bag behaviour is existential: ALFA's and Cedar's `==` and
-orderings, Cedar's `like`, and an XACML 2.0/3.0 `<Match>`. Reduction is for everything that names
-a function taking single values (ALFA named calls, Cedar method calls, arithmetic, the logical
-operators on a bare Boolean attribute). Whether an expression is a bag, and whether a position
-takes a single value, come from the validators' function-signature table.
-
-**XACML 3.0 XPath functions are lifted where a bag reaches them.** XACML 3.0 policies commonly
-hand an xpathExpression designator straight to `xpath-node-match`, `xpath-node-equal` or
-`xpath-node-count`, and ACAL has no `xpathExpression-one-and-only`. The comparisons become
-`any-of-any(function, a, b)`, as the ACAL XPath profile's own examples write them, keeping
-`xpath-node-match`'s swapped argument order. `xpath-node-count` is not Boolean, so it becomes
-`integer-one-and-only(map(xpath-node-count, bag))`: Indeterminate unless the bag holds one
-expression, as `one-and-only` would be. Each lift is a conversion note. Any other XACML 2.0/3.0
-Condition is converted as the source wrote it.
-
-The XACML 4.0 reader never bridges. XACML 4.0 is the hub, read faithfully; a bag passed to a
-single-value function there is the document's own error, which the validators report. A sweep
-test checks that no reader's output for any fixture passes a bag to a single-value function.
-
-**Why:** Passing a bag straight into `string-equal` is a type error no PDP can evaluate, yet it is
-structurally well-formed. The bridge is mandatory, so it is the reader's job. Infix operators are
-lifted because their bag behaviour is existential; a written-out function names a signature that
-takes single values, so it is reduced. Converting the XPath call as written left those XACML 3.0
-policies with output that fails validation and no form the author could reach for; lifting with
-`any-of-any` is what the profile itself shows. One module keeps every reader's bridging identical.
 
 ## constraint-coverage-is-always-reported (December 12, 2026)
 
@@ -1067,16 +1072,18 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
-- [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across](records/decisions/conversions-report-content-changes-apart.md)
+- [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across; a refusal shows everything noted before it](records/decisions/conversions-report-content-changes-apart-2.md)
+- [The validators resolve a policy or shared-variable reference as the spec does (version match, most recent acceptable); where that cannot be decided the check is a skip and the run INCOMPLETE](records/decisions/references-resolve-by-version-match.md)
+- [An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, every issuer is encoded as an XML Name, rewrites never land on an id in use or reach into data, others refused](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3.md)
+- [XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome; cases refused by default because they change results are judged again with --accept-semantic-changes](records/decisions/xacml-conversion-is-tested-against-the-authzforce-corpus-2.md)
+- [XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes by tier with a note naming every use, legacy algorithms with a loss note, other standard operations refused, everything else kept](records/decisions/xacml-identifiers-convert-by-the-spec-tables-2.md)
+- [XACML 2.0/3.0 requests convert to ACAL requests; values group by (AttributeId, DataType, Issuer); disagreeing IncludeInResult is a results-tier change; shared values follow the policies' rules; request attribute ids are written in full](records/decisions/xacml-requests-convert-grouped-by-attribute-key-2.md)
+- [XACML constructs ACAL defines differently are tiered: error-case differences convert with a note, normal-evaluation differences are refused unless --accept-semantic-changes, --strict refuses both](records/decisions/xacml-semantic-changes-are-tiered.md)
+- [Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression is in a location-path subset that means the same under stated preconditions, and fails otherwise; validation always fails an unsupported declaration](records/decisions/xpath-declarations-are-judged-by-the-output-3.md)
 - [A JSON Schema failure is reported where it happens, with a short reason, by following the alternative the document meant; never as the whole document at $](records/decisions/schema-errors-are-explained-at-their-cause.md)
-- [An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, issuers encoded as XML Names, others refused](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2.md)
 - [ALFA policy names and relative XACML 2.0/3.0 PolicyIds become <policy-id-base><name> URIs, references alike; the XACML rewrite is reported; anonymous ALFA rules are rule_<n>](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
-- [XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome](records/decisions/xacml-conversion-is-tested-against-the-authzforce-corpus.md)
-- [XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes with a note, legacy algorithms with a loss note, other standard operations refused, everything else kept](records/decisions/xacml-identifiers-convert-by-the-spec-tables.md)
 - [The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route; all-of-any and any-of-all exchange with their bags](records/decisions/xacml-reader-reorders-functions-acal-swapped-2.md)
-- [XACML 2.0/3.0 requests convert to ACAL requests; values group by (AttributeId, DataType, Issuer); shared values follow the policies' rules; request attribute ids are written in full](records/decisions/xacml-requests-convert-grouped-by-attribute-key.md)
 - [An untyped XACML 4.0 <Value> in a function argument is read as that argument's type; the writer states DataType String where a string sits under an Integer, Double or Boolean argument](records/decisions/xacml4-untyped-values-take-their-argument-type.md)
-- [Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression means the same, and fails otherwise; validation always fails an unsupported declaration](records/decisions/xpath-declarations-are-judged-by-the-output-2.md)
 - [The YACAL writer never wraps long strings: ruamel.yaml's wrapping could change a string's content](records/decisions/yacal-writer-never-wraps-lines.md)
 - [An ALFA file that declares no policy raises ALFANoPolicyError naming --include, instead of converting to {}](records/decisions/alfa-declaration-libraries-are-refused-as-policies.md)
 - [Every validator checks URI-typed properties against the readers' own identifier-URI rule, which lives once in acal-rules](records/decisions/uri-values-must-be-valid-identifier-uris.md)
@@ -1095,7 +1102,14 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 Superseded or retired: history and what did not work, never current rules.
 
 - Supplementary checks enforce typing and resolve short identifiers strictly; bag versus single value is decided from one function-signature table that the readers' bridging also uses — superseded by [expression-checks-come-from-one-function-signature-table](records/decisions/expression-checks-come-from-one-function-signature-table.md)
+- A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across — superseded by [conversions-report-content-changes-apart-2](records/decisions/conversions-report-content-changes-apart-2.md)
+- Foreign readers bridge bags to single-value functions through one module; XACML 3.0 XPath functions handed a bag are lifted; the XACML 4.0 hub reader never bridges — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2.md)
+- An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, issuers encoded as XML Names, others refused — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3.md)
+- XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome — superseded by [xacml-conversion-is-tested-against-the-authzforce-corpus-2](records/decisions/xacml-conversion-is-tested-against-the-authzforce-corpus-2.md)
+- XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes with a note, legacy algorithms with a loss note, other standard operations refused, everything else kept — superseded by [xacml-identifiers-convert-by-the-spec-tables-2](records/decisions/xacml-identifiers-convert-by-the-spec-tables-2.md)
 - The XACML 2.0/3.0 reader reorders the arguments of the 14 functions (and xpath-node-match) whose arguments ACAL swapped, on every route a function is applied by — superseded by [xacml-reader-reorders-functions-acal-swapped-2](records/decisions/xacml-reader-reorders-functions-acal-swapped-2.md)
+- XACML 2.0/3.0 requests convert to ACAL requests; values group by (AttributeId, DataType, Issuer); shared values follow the policies' rules; request attribute ids are written in full — superseded by [xacml-requests-convert-grouped-by-attribute-key-2](records/decisions/xacml-requests-convert-grouped-by-attribute-key-2.md)
+- Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression means the same, and fails otherwise; validation always fails an unsupported declaration — superseded by [xpath-declarations-are-judged-by-the-output-3](records/decisions/xpath-declarations-are-judged-by-the-output-3.md)
 - ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n> — superseded by [spoke-policy-ids-are-qualified-with-a-base](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
 - Readers of foreign languages bridge bags to single-value functions through one shared module; the XACML 4.0 hub reader never does — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions.md)
 - Supplementary checks may enforce typing and resolve short identifiers strictly; written once, shared by every validator — superseded by [bag-checks-come-from-one-function-signature-table](records/decisions/bag-checks-come-from-one-function-signature-table.md)

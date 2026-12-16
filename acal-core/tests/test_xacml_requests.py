@@ -115,3 +115,19 @@ def test_request_content_changes_match_the_policies(tmp_path):
     assert attribute["Issuer"] == "http:_x002F__x002F_ca.example_x002F_x"
     kinds = {kind for kind, _, _ in report.content_changes()}
     assert {"attribute id", "issuer"} <= kinds
+
+
+@pytest.mark.parametrize("first, second", [("true", "false"), ("false", "true")])
+def test_disagreeing_include_in_result_is_refused_by_default_in_either_order(first, second, tmp_path):
+    """Merging would return values the source did not ask for: a semantic change."""
+    path = _request(tmp_path, (
+        f'<Attributes Category="{SUBJECT}">'
+        f'<Attribute AttributeId="urn:example:a" IncludeInResult="{first}">'
+        f'<AttributeValue DataType="{XS}string">s1</AttributeValue></Attribute>'
+        f'<Attribute AttributeId="urn:example:a" IncludeInResult="{second}">'
+        f'<AttributeValue DataType="{XS}string">s2</AttributeValue></Attribute></Attributes>'))
+    with pytest.raises(XACMLUnsupportedFeatureError, match="--accept-semantic-changes"):
+        load(str(path), "xacml")
+    with pytest.warns(UserWarning, match="different IncludeInResult"):
+        request = load(str(path), "xacml", accept_semantic_changes=True)["Request"]
+    assert request["RequestEntity"][0]["RequestAttribute"][0]["IncludeInResult"] is True

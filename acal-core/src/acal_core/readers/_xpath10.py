@@ -1,11 +1,21 @@
 """Which XPath 1.0 expressions mean the same thing under XPath 2.0.
 
 ACAL's XPath profile supports XPath 2.0, 3.0 and 3.1, not 1.0. XPath 2.0 was designed to be
-largely backwards compatible, and the differences it lists (XPath 2.0, Appendix I) all come from
-its type system: numeric and Boolean conversions, arithmetic, function results, comparisons with
-numbers. A location path built only from steps, name and node-type tests, positional predicates,
-and existence or string-literal equality tests uses none of them, and on untyped XML (which is
-what a request's Content is) it selects the same nodes under both versions.
+largely backwards compatible. Of the incompatibilities it lists (XPath 2.0, Appendix I), those
+that bear on a location path come from its type system (numeric and Boolean conversions,
+arithmetic, function results, comparisons with numbers, typed node values) or from its static
+context (a default element namespace). The subset accepted here is built only
+from steps, name and node-type tests, positional predicates, and existence or string-literal
+equality tests, and it selects the same nodes under both versions given these preconditions:
+
+- the Content is untyped (not schema-validated). Neither XACML nor ACAL's XPath profile types
+  it, so this is an assumption, stated in each conversion note; on typed Content a string test
+  may compare typed values differently;
+- the same tree, context node and namespace bindings, with no default element namespace
+  (XACML 3.0 gave unprefixed names none, and the converter carries none);
+- codepoint string comparison, the default collation of both;
+- a positional predicate written in ASCII digits and within 1 .. 2**53 - 1, where XPath 1.0's
+  double and XPath 2.0's integer agree.
 
 `difference(expression)` returns None for an expression in that subset, and otherwise a short
 description of the first construct outside it. The reader converts the first kind and refuses
@@ -22,7 +32,7 @@ _NODE_TYPES = {"text", "node", "comment"}
 _TOKEN = re.compile(r"""
     \s*(?:
       (?P<literal>"[^"]*"|'[^']*')
-    | (?P<number>\d+(?:\.\d*)?|\.\d+)
+    | (?P<number>[0-9]+(?:\.[0-9]*)?|\.[0-9]+)
     | (?P<op>//|::|!=|<=|>=|\.\.|[/\[\]()@,|=<>.*:+\-])
     | (?P<name>[A-Za-z_][\w.\-]*)
     | (?P<other>\S)
@@ -119,7 +129,9 @@ class _Parser:
         self.expect("[")
         kind, text = self.peek() or ("", "")
         if kind == "number" and self.peek(1) is not None and self.peek(1)[1] == "]":
-            if not text.isdigit() or int(text) < 1:
+            # XPath 1.0 reads the literal as a double, XPath 2.0 as an exact integer; they agree
+            # up to 2**53 - 1. ASCII digits only: Python's isdigit admits others.
+            if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= 2**53 - 1:
                 raise _Outside(f"the positional predicate [{text}]")
             self.next()
         else:

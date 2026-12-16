@@ -35,6 +35,8 @@ from urllib.parse import quote
 # The identifier-URI rule is shared with the validators (acal-rules), so both apply one rule.
 from acal_rules.uris import is_absolute_uri, is_valid_identifier_uri  # noqa: F401
 
+from ._names import OPAQUE
+
 DEFAULT_ATTRIBUTE_ID_BASE = "https://github.com/acal-community/tools/id/attribute/"
 
 # The short identifier name the generated set defines for the base.
@@ -86,6 +88,22 @@ def qualify_attribute_ids(
         full_uris = True
 
     mapping: dict[str, str] = {}
+    existing = set()
+
+    def collect(node, parent_key=None):
+        if isinstance(node, dict):
+            if parent_key in _ATTRIBUTE_ID_HOLDERS and isinstance(node.get("AttributeId"), str) \
+                    and is_valid_identifier_uri(node["AttributeId"]):
+                existing.add(node["AttributeId"])
+            for key, child in node.items():
+                if key in OPAQUE:
+                    continue  # data, which may hold any keys at all
+                collect(child, key)
+        elif isinstance(node, list):
+            for item in node:
+                collect(item, parent_key)
+
+    collect(doc)
 
     def rewrite(node, parent_key=None):
         if isinstance(node, dict):
@@ -93,11 +111,17 @@ def qualify_attribute_ids(
                 value = node.get("AttributeId")
                 if isinstance(value, str) and not is_valid_identifier_uri(value):
                     encoded = encode_name(value)
+                    if base + encoded in existing:
+                        raise ValueError(
+                            f"Attribute id {value!r} would become {base + encoded!r}, which the "
+                            "document already uses for another attribute; choose another --id-base.")
                     mapping[value] = base + encoded
                     node["AttributeId"] = (
                         base + encoded if full_uris else f"{{{SHORT_ID_NAME}}}{encoded}"
                     )
             for key, child in node.items():
+                if key in OPAQUE:
+                    continue  # data, which may hold any keys at all
                 rewrite(child, key)
         elif isinstance(node, list):
             for item in node:

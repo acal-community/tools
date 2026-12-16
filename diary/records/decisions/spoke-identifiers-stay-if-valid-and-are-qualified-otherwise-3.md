@@ -1,0 +1,57 @@
+---
+{
+  "date": "2026-12-16",
+  "id": "spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3",
+  "index": "An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, every issuer is encoded as an XML Name, rewrites never land on an id in use or reach into data, others refused",
+  "kind": "decision",
+  "level": "detail",
+  "supersedes": [
+    "spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2"
+  ]
+}
+---
+## spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3 (December 16, 2026)
+
+An identifier in converted output stays exactly as the source or the reader wrote it if it is
+valid: an absolute URI (RFC 3986) and, for the `urn` scheme, one whose namespace identifier has
+RFC 8141 syntax and a non-empty namespace-specific string. Registration is not checked. Only an
+identifier that fails is modified.
+
+So the readers' own `urn:cedar:…` and `urn:custom:…` identifiers stay. An unknown ALFA
+combining algorithm becomes `urn:custom:combining-algorithm:<name>`, as an unknown ALFA function
+already became `urn:custom:function:<name>`, with a warning (an error under `--strict`).
+
+A value an XACML 2.0/3.0 policy shares with requests, PEPs or other documents, in a form ACAL does
+not allow, is rewritten so the output conforms, as a content change (reported old → new, refused
+under `--strict`):
+
+- AttributeId: `<id-base><name>` (→ attribute-ids-are-qualified-with-a-base);
+- PolicyId and policy references: `<policy-id-base><name>`
+  (→ spoke-policy-ids-are-qualified-with-a-base);
+- Category and XPathCategory: `<category-base><name>`, default
+  `https://github.com/acal-community/tools/id/category/`;
+- ObligationId and AdviceId (a NoticeExpression's Id): `<notice-id-base><name>`, default
+  `https://github.com/acal-community/tools/id/notice/`;
+- Issuer (an XML Name in ACAL, any string in XACML): **every** issuer is encoded, not only those
+  that are not Names. Each character a Name forbids at its position becomes `_xHHHH_` (eight
+  digits above U+FFFF), and an `_` that would begin such a sequence is itself encoded; a plain
+  Name encodes to itself. An empty Issuer is refused (`readers/_shared_ids.py`).
+
+Two limits on every rewrite:
+
+- **No rewrite lands on an identifier already in use.** Each qualify step collects the absolute
+  identifiers the document already uses in that domain and refuses a rewrite equal to one,
+  naming the option to change. One conversion cannot see other documents, so bases must be ones
+  no other source uses; documents converted together take the same bases.
+- **Data is not identifiers.** The walks stop at `Value` and `Content`, which may hold any keys,
+  except to qualify the `XPathCategory` of an xpathExpression value.
+
+Names are percent-encoded as for attribute ids. A relative `DataType` or `FunctionId` is still
+refused: there is no request-side value to keep in step with, and no conforming rewrite means
+the same.
+
+**Why:** identifiers that pass may already be in use elsewhere and must not change underneath
+their users. For a value the outside world shares, only a one-to-one rewrite applied identically
+to requests keeps decisions unchanged. Encoding only non-Name issuers was not one-to-one (`/` and
+a literal `_x002F_` both became `_x002F_`); a rewrite onto an id already present merged two
+identifiers; and walking into structured values rewrote, or refused because of, data.

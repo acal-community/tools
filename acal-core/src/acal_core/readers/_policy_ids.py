@@ -26,6 +26,7 @@ from __future__ import annotations
 from acal_rules.uris import is_valid_identifier_uri
 
 from ._attribute_ids import encode_name
+from ._names import OPAQUE
 
 DEFAULT_POLICY_ID_BASE = "https://github.com/acal-community/tools/id/policy/"
 
@@ -41,6 +42,23 @@ def qualify_policy_ids(
         raise ValueError(f"The policy id base {base!r} is not a valid absolute URI.")
 
     mapping: dict[str, str] = {}
+    existing: set[str] = set()
+
+    def collect(node, parent_key=None):
+        if isinstance(node, dict):
+            prop = _POLICY_ID_HOLDERS.get(parent_key or "")
+            if prop is not None and isinstance(node.get(prop), str) \
+                    and is_valid_identifier_uri(node[prop]):
+                existing.add(node[prop])
+            for key, child in node.items():
+                if key in OPAQUE:
+                    continue  # data, which may hold any keys at all
+                collect(child, key)
+        elif isinstance(node, list):
+            for item in node:
+                collect(item, parent_key)
+
+    collect(doc)
 
     def rewrite(node, parent_key=None):
         if isinstance(node, dict):
@@ -48,8 +66,15 @@ def qualify_policy_ids(
             if prop is not None:
                 value = node.get(prop)
                 if isinstance(value, str) and not is_valid_identifier_uri(value):
-                    mapping[value] = node[prop] = base + encode_name(value)
+                    new = base + encode_name(value)
+                    if new in existing:
+                        raise ValueError(
+                            f"Policy id {value!r} would become {new!r}, which the document already "
+                            "uses for another policy; choose another --policy-id-base.")
+                    mapping[value] = node[prop] = new
             for key, child in node.items():
+                if key in OPAQUE:
+                    continue  # data, which may hold any keys at all
                 rewrite(child, key)
         elif isinstance(node, list):
             for item in node:

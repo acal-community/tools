@@ -26,6 +26,7 @@ finding is a definite contradiction of the specification, never a guess.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from .functions import BAG, EITHER, FUNCTION, SINGLE, Signature, local_name, signature
@@ -98,7 +99,8 @@ class _Checker:
         self._memo: dict[int, Kind] = {}
         self._type_memo: dict[int, str | None] = {}
         self._type_resolving: set[int] = set()
-        self._enclosing: list[Any] = []  # PolicyIds of the policies around the current node
+        self._enclosing: list[Any] = []  # the policies around the current node
+        self._skips: set[tuple[str, str]] = set()
 
     # -- indexes ------------------------------------------------------------------------
 
@@ -110,7 +112,8 @@ class _Checker:
             if parent_key == "Policy" and isinstance(node.get("PolicyId"), str):
                 self.policies.setdefault(node["PolicyId"], []).append(node)
             for key, value in node.items():
-                self._index(value, key)
+                if key not in _OPAQUE:  # data, which may hold any keys at all
+                    self._index(value, key)
         elif isinstance(node, list):
             for item in node:
                 self._index(item, parent_key)
@@ -157,8 +160,8 @@ class _Checker:
             def_expr, def_env, def_refs = what
             return self._memoised(def_expr, lambda: self.kind(def_expr, def_env, def_refs))
         if key == "SharedVariableReference" and isinstance(body, dict):
-            kinds = {self._shared_kind(d, r) for d, r in self.shared.get(body.get("Id"), [])}
-            return kinds.pop() if len(kinds) == 1 else None
+            chosen = self._shared_definition(body)
+            return self._shared_kind(*chosen) if chosen else None
         return None
 
     def _memoised(self, expr: Any, compute: Callable[[], Kind]) -> Kind:
@@ -240,14 +243,25 @@ class _Checker:
             def_expr, def_env, def_refs = found[1]
             return self._type_memoised(def_expr, lambda: self.dtype(def_expr, def_env, def_refs))
         if key == "SharedVariableReference" and isinstance(body, dict):
-            types = set()
-            for definition, def_refs in self.shared.get(body.get("Id"), []):
-                d_env = self._parameter_env(definition, None, refs=def_refs)
-                d_expr = definition.get("Expression")
-                types.add(self._type_memoised(
-                    d_expr, lambda: self.dtype(d_expr, d_env, def_refs)))
-            return types.pop() if len(types) == 1 else None
+            chosen = self._shared_definition(body)
+            if chosen is None:
+                return None
+            definition, def_refs = chosen
+            d_env = self._parameter_env(definition, None, refs=def_refs)
+            d_expr = definition.get("Expression")
+            return self._type_memoised(d_expr, lambda: self.dtype(d_expr, d_env, def_refs))
         return None
+
+    def _shared_definition(self, ref: dict) -> tuple[dict, Any] | None:
+        """The shared variable definition a reference selects (§7.26, by version match and
+        recency as for policies), with its own short-identifier scope; None where it cannot be
+        told here (the reference-argument check then makes the result incomplete)."""
+        entries = self.shared.get(ref.get("Id"), [])
+        definition, _ = self._select([d for d, _ in entries], ref.get("Version"),
+                                     f"shared variable {ref.get('Id')!r}")
+        if definition is None:
+            return None
+        return definition, next(r for d, r in entries if d is definition)
 
     def _type_memoised(self, expr: Any, compute: Callable[[], str | None]) -> str | None:
         key = id(expr)
@@ -279,7 +293,7 @@ class _Checker:
         return inner
 
     def expect_representation(self, expr: Any, expected: str | None, path: str,
-                              what: str) -> None:
+                              what: str, env: "_Env | None" = None) -> None:
         """A bare value must be writable as the type it takes from its context.
 
         A function argument, a quantified Iterant and a parameter's argument each inherit an
@@ -288,6 +302,25 @@ class _Checker:
         else. (Where the catalog names the parent DataType, the same rule runs over the
         catalog's locations instead.)
         """
+        # A variable takes its definition's value: follow references to it, and to the shared
+        # variable definition a SharedVariableReference selects, with a guard.
+        seen: set[int] = set()
+        while isinstance(expr, dict) and len(expr) == 1 and id(expr) not in seen:
+            seen.add(id(expr))
+            if isinstance(expr.get("VariableReference"), dict) and env is not None:
+                found = env.lookup(expr["VariableReference"].get("VariableId"))
+                if found is None or found[0] != "defined":
+                    return
+                expr, env, _ = found[1]
+            elif isinstance(expr.get("SharedVariableReference"), dict):
+                chosen = self._shared_definition(expr["SharedVariableReference"])
+                if chosen is None:
+                    return
+                definition, def_refs = chosen
+                env = self._parameter_env(definition, None, refs=def_refs)
+                expr = definition.get("Expression")
+            else:
+                break
         if expected is None or not isinstance(expr, dict) or set(expr) != {"Value"}:
             return
         value = expr["Value"]
@@ -354,6 +387,16 @@ class _Checker:
         self.out.append(ValidationIssue(
             severity=Severity.ERROR, message=message, path=path,
             rule_id=f"acal:{rule}", spec_ref=spec,
+        ))
+
+    def skip(self, path: str, rule: str, message: str, spec: str) -> None:
+        """A check this run could not complete: the result is incomplete, never a pass."""
+        if (rule, message) in self._skips:
+            return
+        self._skips.add((rule, message))
+        self.out.append(ValidationIssue(
+            severity=Severity.WARNING, message=message, path=path,
+            rule_id=f"acal-skip:{rule}", spec_ref=spec,
         ))
 
     def expect(self, actual: Kind, expected: str, path: str, what: str, spec: str) -> None:
@@ -430,7 +473,7 @@ class _Checker:
                                 f"enclosing Rule or Policy, no parameter, and no quantified "
                                 f"variable whose Iterant contains it.", _SPEC_VARIABLES)
             if key == "Policy" and isinstance(value, dict):
-                self._enclosing.append(value.get("PolicyId"))
+                self._enclosing.append(value)
                 try:
                     self.walk(value, child, env, refs, key)
                 finally:
@@ -438,7 +481,7 @@ class _Checker:
                 continue
             if key == "Policy" and isinstance(value, list):
                 for i, item in enumerate(value):
-                    self._enclosing.append(item.get("PolicyId") if isinstance(item, dict) else None)
+                    self._enclosing.append(item)
                     try:
                         self.walk(item, f"{child}[{i}]", env, refs, key)
                     finally:
@@ -451,53 +494,97 @@ class _Checker:
 
         Evaluating the reference follows it into the cycle and never returns (§8.13), whether
         the cycle passes back through the policy holding the reference or lies wholly among
-        the policies it references. Followed through the document and its includes; a policy
-        id with several versions is not followed, since which one is meant is not known here.
+        the policies it references. Each reference is followed to the definition it selects
+        (§7.10), through the document and its includes. Where a reference reached on the way
+        cannot be resolved here, the check is incomplete for this reference, never a pass.
         """
         target = ref.get("Id")
         if not isinstance(target, str):
             return
-        enclosing = [p for p in self._enclosing if isinstance(p, str)]
-        cycle = self._reference_cycle(target, enclosing)
+        enclosing = [p for p in self._enclosing if isinstance(p, dict)]
+        cycle, unresolved = self._reference_cycle(target, ref.get("Version"), enclosing)
         if cycle:
             self.report(path, "policy-reference-acyclic",
                         f"PolicyReference {target!r} leads into a cycle of policy references "
                         f"({' -> '.join(cycle)}); circular policy references are invalid.",
                         _SPEC_POLICY_REFERENCES)
+        elif unresolved:
+            self.skip(path, "policy-reference-acyclic",
+                      f"Whether PolicyReference {target!r} leads into a cycle was not checked: "
+                      f"{unresolved}.", _SPEC_POLICY_REFERENCES)
 
-    def _reference_cycle(self, start: str, enclosing: list[str]) -> list[str] | None:
-        """The first cycle reachable from *start*, as the ids around it, or None.
+    def _reference_cycle(self, start: str, start_version: Any,
+                         enclosing: list[dict]) -> tuple[list[str] | None, str | None]:
+        """The first cycle reachable from *start* (as the ids around it), and the first
+        reference on the way that could not be resolved here (as a reason), either or both None.
 
-        The policies enclosing the reference count as already on the path, so a reference back
-        to one of them is a cycle too.
+        The policies enclosing the reference are already on the path, so a reference that
+        selects one of them is a cycle too. Definitions are compared by identity, so another
+        version of the same policy id is a different node.
         """
-        path: list[str] = list(enclosing)
-        on_path = set(path)
-        done: set[str] = set()
+        path: list[dict] = list(enclosing)
+        on_path = {id(p) for p in path}
+        done: set[int] = set()
+        unresolved: list[str] = []
 
-        def visit(node: str) -> list[str] | None:
-            if node in on_path:
-                return path[path.index(node):] + [node]
-            if node in done:
+        def visit(node: str, match: Any) -> list[str] | None:
+            definition, reason = self._select(self.policies.get(node, []), match,
+                                              f"policy {node!r}")
+            if definition is None:
+                if reason:
+                    unresolved.append(reason)
                 return None
-            definitions = self.policies.get(node, [])
-            if len(definitions) != 1:
-                done.add(node)
+            if id(definition) in on_path:
+                i = next(k for k, p in enumerate(path) if p is definition)
+                return [str(p.get("PolicyId")) for p in path[i:]] + [node]
+            if id(definition) in done:
                 return None
-            path.append(node)
-            on_path.add(node)
+            path.append(definition)
+            on_path.add(id(definition))
             try:
-                for nxt in _policy_references(definitions[0]):
-                    found = visit(nxt)
+                for nxt, nxt_version in _policy_references(definition):
+                    found = visit(nxt, nxt_version)
                     if found:
                         return found
             finally:
                 path.pop()
-                on_path.discard(node)
-            done.add(node)
+                on_path.discard(id(definition))
+            done.add(id(definition))
             return None
 
-        return visit(start)
+        cycle = visit(start, start_version)
+        return cycle, (None if cycle or not unresolved else unresolved[0])
+
+    @staticmethod
+    def _select(definitions: list[dict], match: Any, what: str) -> tuple[dict | None, str | None]:
+        """The definition a reference with version match *match* selects (§7.10, §8.13).
+
+        Returns (definition, None); (None, None) where nothing has the id (the catalog's
+        reference rules report that); or (None, reason) where the choice cannot be made here:
+        no definition with that id has an acceptable version (it may be retrieved from the
+        reference's URL), a version is malformed, or the most recent acceptable versions tie.
+        Where several versions are acceptable, the most recent, which §7.10 says SHOULD be
+        used, is the one followed.
+        """
+        if not definitions:
+            return None, None
+        if match is not None and not (isinstance(match, str) and _VERSION_MATCH.match(match)):
+            return None, f"its version match {match!r} is malformed"
+        keys = []
+        for definition in definitions:
+            key = _version_parts(definition.get("Version"))
+            if key is None:
+                return None, f"{what} has a malformed or missing Version"
+            if match is None or version_matches(match, definition.get("Version")):
+                keys.append((key, definition))
+        if not keys:
+            return None, (f"no definition of {what} here has a version matching {match!r}, "
+                          "so it may come from elsewhere")
+        latest = max(k for k, _ in keys)
+        chosen = [d for k, d in keys if k == latest]
+        if len(chosen) > 1:
+            return None, f"{what} is defined more than once with the same version"
+        return chosen[0], None
 
     def _check_apply(self, apply_: dict, path: str, env: _Env, refs: Any) -> None:
         full, sig = self._signature(apply_, refs)
@@ -532,7 +619,7 @@ class _Checker:
             self.expect_type(self.dtype(argument, env, refs), expected_type,
                              f"{path}.Argument[{index}]", f"Argument {index} of '{name}'")
             self.expect_representation(argument, expected_type, f"{path}.Argument[{index}]",
-                                       f"Argument {index} of '{name}'")
+                                       f"Argument {index} of '{name}'", env)
         if applied is not None and local_name(full) != "map" and applied.return_type \
                 and applied.return_type != "boolean":
             self.report(f"{path}.Argument[0]", "function-argument-datatype",
@@ -590,7 +677,7 @@ class _Checker:
                              f"The Iterant of {key}", rule="boolean-expression-datatype")
         if key != "Map":
             self.expect_representation(iterant, "boolean", f"{path}.Iterant",
-                                       f"The Iterant of {key}")
+                                       f"The Iterant of {key}", inner)
         self.walk(body.get("Iterant"), f"{path}.Iterant", inner, refs, "Iterant")
 
     def _check_parameter_defaults(self, owner: dict, path: str, env: _Env, refs: Any) -> None:
@@ -612,15 +699,26 @@ class _Checker:
                                    refs: Any) -> None:
         arguments = ref.get("Argument")
         if not isinstance(arguments, list):
-            return
+            if key == "PolicyReference":
+                return  # nothing to check; the cycle check resolves the reference
+            arguments = []  # still resolved, so an unresolvable one makes the result incomplete
         if key == "SharedVariableReference":
-            definitions = [d for d, _ in self.shared.get(ref.get("Id"), [])]
+            candidates = [d for d, _ in self.shared.get(ref.get("Id"), [])]
         else:
-            definitions = self.policies.get(ref.get("Id"), [])
-        param_lists = [d.get("Parameter") or [] for d in definitions]
-        if len(param_lists) != 1:
-            return  # unknown, or several versions that may differ
-        params = [p for p in param_lists[0] if isinstance(p, dict)]
+            candidates = self.policies.get(ref.get("Id"), [])
+        definition, unresolved = self._select(candidates, ref.get("Version"),
+                                              f"{ref.get('Id')!r}")
+        if definition is None:
+            if unresolved:
+                self.skip(path, "parameter-bag-agreement",
+                          f"{key} {ref.get('Id')!r} was not checked (its arguments against its "
+                          f"parameters, and its value where it is used): {unresolved}.",
+                          _SPEC_PARAMETER)
+            return
+        callee_refs = definition.get("ShortIdSetReference") or []
+        # A parameter's DataType is the callee's: resolved in the callee's short identifier
+        # scope. The argument expression is the caller's, in the caller's scope.
+        params = [p for p in (definition.get("Parameter") or []) if isinstance(p, dict)]
         by_name = {p.get("Name"): p for p in params}
         for i, argument in enumerate(arguments):
             if isinstance(argument, dict) and "NamedArgument" in argument:
@@ -636,13 +734,13 @@ class _Checker:
                                    f"The argument for parameter {param.get('Name')!r}")
             expression = argument.get("NamedArgument", {}).get("Expression") \
                 if isinstance(argument, dict) and "NamedArgument" in argument else argument
-            self.expect_representation(expression, self._parameter_type(param, refs),
+            self.expect_representation(expression, self._parameter_type(param, callee_refs),
                                        f"{path}.Argument[{i}]",
-                                       f"The argument for parameter {param.get('Name')!r}")
+                                       f"The argument for parameter {param.get('Name')!r}", env)
             # A Value argument's DataType is the catalog's argument-datatype-agreement rules.
             if not (isinstance(expression, dict) and "Value" in expression):
                 self.expect_type(self.dtype(argument, env, refs),
-                                 self._parameter_type(param, refs), f"{path}.Argument[{i}]",
+                                 self._parameter_type(param, callee_refs), f"{path}.Argument[{i}]",
                                  f"The argument for parameter {param.get('Name')!r}",
                                  rule="parameter-datatype-agreement")
 
@@ -678,15 +776,52 @@ def _variable_references(expr: Any) -> list[str]:
     return found
 
 
-def _policy_references(policy: dict) -> list[str]:
-    """The Ids of every PolicyReference inside a policy, nested policies included."""
-    found: list[str] = []
+# ACAL Core 7.1.2.3.4 (VersionType) and 7.1.2.3.5 (VersionMatchType).
+_VERSION = re.compile(r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$")
+_VERSION_MATCH = re.compile(r"^(0|[1-9][0-9]*|\*)(\.(0|[1-9][0-9]*|\*)){0,2}"
+                            r"(\.(0|[1-9][0-9]*|\*|\+))?$")
+
+
+def _version_parts(version: Any) -> tuple[int, ...] | None:
+    """A version as numbers, trailing zeros dropped (a missing component is 0), or None."""
+    if not (isinstance(version, str) and _VERSION.match(version)):
+        return None
+    parts = [int(p) for p in version.split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def version_matches(match: str, version: str) -> bool:
+    """Whether *version* satisfies the version match *match* (ACAL Core 7.1.2.3.5).
+
+    Component by component, a component missing from either being 0: a number is satisfied
+    by an equal component, ``*`` by any, and a final ``+`` by its own component and every
+    one after it.
+    """
+    pattern = match.split(".")
+    parts = [int(p) for p in version.split(".")]
+    if pattern[-1] == "+":
+        pattern = pattern[:-1]
+        width = len(pattern)
+    else:
+        width = max(len(pattern), len(parts))
+    pattern += ["0"] * (width - len(pattern))
+    parts += [0] * (width - len(parts))
+    return all(p == "*" or int(p) == v for p, v in zip(pattern, parts))
+
+
+def _policy_references(policy: dict) -> list[tuple[str, Any]]:
+    """(Id, Version) of every PolicyReference inside a policy, nested policies included."""
+    found: list[tuple[str, Any]] = []
     def visit(node: Any) -> None:
         if isinstance(node, dict):
             for key, value in node.items():
+                if key in _OPAQUE:
+                    continue  # data, which may hold any keys at all
                 if key == "PolicyReference" and isinstance(value, dict) \
                         and isinstance(value.get("Id"), str):
-                    found.append(value["Id"])
+                    found.append((value["Id"], value.get("Version")))
                 visit(value)
         elif isinstance(node, list):
             for item in node:

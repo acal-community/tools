@@ -35,13 +35,15 @@ from acal_core.writers import write
     "--strict",
     is_flag=True,
     default=False,
-    help="Fail on any non-semantic construct (e.g. IncludeInResult). Use --no-strict to allow warnings.",
+    help=("Refuse every construct that is not converted exactly: anything with a conversion "
+          "note, and every content change. ACAL lists no XACML combining algorithm as "
+          "equivalent, so this refuses every XACML 2.0/3.0 policy."),
 )
 @click.option(
     "--no-strict",
     is_flag=True,
     default=False,
-    help="Allow warnings for non-semantic deprecated constructs (default).",
+    help="Convert with notes where the source cannot be carried across exactly (default).",
 )
 @click.option(
     "--include",
@@ -108,6 +110,18 @@ from acal_core.writers import write
     ),
 )
 @click.option(
+    "--accept-semantic-changes",
+    is_flag=True,
+    default=False,
+    help=(
+        "Convert XACML constructs whose results ACAL defines differently in normal evaluation "
+        "(the x500Name equality functions, access-permitted, a bag passed to an XPath "
+        "function, an attribute repeated with different IncludeInResult), reporting each. "
+        "Without it they are refused. Constructs that differ only where evaluation errors "
+        "(the combining algorithms, or/and/n-of) are converted with a note unless --strict."
+    ),
+)
+@click.option(
     "--full-uris",
     is_flag=True,
     default=False,
@@ -145,8 +159,8 @@ from acal_core.writers import write
     ),
 )
 def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, include_files, debug,
-         fail_closed, id_base, policy_id_base, category_base, notice_id_base, full_uris,
-         provenance):
+         fail_closed, id_base, policy_id_base, category_base, notice_id_base,
+         accept_semantic_changes, full_uris, provenance):
     if no_strict:
         strict = False
     """Convert ACAL policy documents between formats.
@@ -196,11 +210,16 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
             input_file, fmt, strict=strict, include=include_files,
             debug=debug, fail_closed=fail_closed, id_base=id_base, full_uris=full_uris,
             policy_id_base=policy_id_base, category_base=category_base,
-            notice_id_base=notice_id_base,
+            notice_id_base=notice_id_base, accept_semantic_changes=accept_semantic_changes,
         )
         if provenance:
             acal_metadata.stamp_provenance(data, report, tool=_tool_identity())
     except Exception as exc:
+        notes = getattr(exc, "conversion_notes", None)
+        if notes:
+            click.echo("Conversion notes before the refusal:", err=True)
+            for note in notes:
+                click.echo(f"  - {note}", err=True)
         raise click.ClickException(str(exc)) from exc
     _print_report(report)
 

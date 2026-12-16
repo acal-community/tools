@@ -393,7 +393,7 @@ def test_xacml3_foreign_default_namespace_on_a_selector_warns(tmp_path):
     f.write_text(src)
     with pytest.warns(UserWarning, match="default namespace 'urn:example:med:default'"):
         load_xacml(str(f))
-    with pytest.raises(XACMLUnsupportedFeatureError, match="default namespace"):
+    with pytest.raises(XACMLUnsupportedFeatureError, match="default namespace|Refused under --strict"):
         load_xacml(str(f), strict=True)
 
 
@@ -484,7 +484,7 @@ def test_xacml3_urn_rule_and_variable_ids_are_rewritten_to_local_identifiers(tmp
 
 def test_xacml3_id_rewrite_raises_under_strict(tmp_path):
     """The rewrite is reported as lossy; --strict admits nothing lossy (as for Cedar @id)."""
-    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid ACAL local identifier"):
+    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid ACAL local identifier|Refused under --strict"):
         load_xacml(str(_urn_ids_policy(tmp_path)), strict=True)
 
 
@@ -2841,7 +2841,7 @@ def test_xacml3_relative_attribute_id_is_qualified_and_reported(tmp_path):
     assert "{attr}role" in _designator_ids(doc)
     assert report.attribute_ids == {"role": DEFAULT_ATTRIBUTE_ID_BASE + "role"}
     assert any("XACML attribute id 'role'" in n.message for n in report.notes)
-    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid absolute URI"):
+    with pytest.raises(XACMLUnsupportedFeatureError, match="not a valid absolute URI|Refused under --strict"):
         load(str(f), "xacml", strict=True)
 
 
@@ -2871,7 +2871,7 @@ def test_xacml3_relative_policy_id_is_qualified_with_its_references(tmp_path):
     assert refs == [base + "child", "urn:example:absolute"]
     assert report.policy_ids == {"root": base + "root", "child": base + "child"}
     assert any("XACML policy id 'root'" in n.message for n in report.notes)
-    with pytest.raises(XACMLUnsupportedFeatureError, match="policy id 'root'"):
+    with pytest.raises(XACMLUnsupportedFeatureError, match="policy id 'root'|Refused under --strict"):
         load(str(f), "xacml", strict=True)
 
 
@@ -3249,7 +3249,7 @@ def test_xacml3_issuer_that_is_not_an_xml_name_is_encoded_as_a_content_change(is
     assert designator["AttributeDesignator"]["Issuer"] == encoded
     assert decode_issuer(encoded) == issuer
     assert ("issuer", issuer, encoded) in report.content_changes()
-    with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer"):
+    with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer|Refused under --strict"):
         load(str(path), "xacml", strict=True)
 
 
@@ -3268,7 +3268,8 @@ def test_xacml3_issuer_that_is_an_xml_name_is_kept(issuer, tmp_path):
 
 def test_xacml3_xpath_node_match_on_bags_is_lifted_with_any_of_any():
     with pytest.warns(UserWarning, match="any-of-any"):
-        doc = load_xacml(str(Path(__file__).parent / "fixtures" / "xacml3" / "xpath-node-match.xml"))
+        doc = load_xacml(str(Path(__file__).parent / "fixtures" / "xacml3" / "xpath-node-match.xml"),
+                         accept_semantic_changes=True)
     cond = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
     assert cond["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:any-of-any"
     fn, first, second = cond["Argument"]
@@ -3293,13 +3294,86 @@ def test_xacml3_xpath_node_count_on_a_bag_maps_and_takes_the_single_count(tmp_pa
     path = tmp_path / "p.xml"
     path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
     with pytest.warns(UserWarning, match="mapped over the bag"):
-        doc = load_xacml(str(path))
+        doc = load_xacml(str(path), accept_semantic_changes=True)
     count = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]["Apply"]
     assert count["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:integer-one-and-only"
     mapped = count["Argument"][0]["Apply"]
     assert mapped["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:map"
     assert mapped["Argument"][0] == {
         "Function": {"Id": "urn:oasis:names:tc:acal:1.0:function:xpath-node-count"}}
+
+
+_INDETERMINATE = object()
+
+
+def _evaluate_lift(expr, bag):
+    """Evaluate a lifted XPath call as ACAL defines the functions it uses: any-of-any over its
+    arguments, a single value counting as a one-value bag (C.3.12); map over its one bag;
+    integer-one-and-only Indeterminate unless the bag holds exactly one value. The designator
+    is *bag*; the XPath functions are stubbed (equal compares text, count is the text's length)."""
+    def ev(e):
+        if "AttributeDesignator" in e:
+            return list(bag)
+        if "Value" in e:
+            return json.dumps(e["Value"], sort_keys=True)  # a structured value, compared whole
+        apply_ = e["Apply"]
+        name = apply_["FunctionId"].rsplit(":", 1)[-1]
+        fn, *rest = apply_["Argument"]
+        if name == "integer-one-and-only":
+            values = ev(fn)
+            return values[0] if len(values) == 1 else _INDETERMINATE
+        applied = fn["Function"]["Id"].rsplit(":", 1)[-1]
+        stub = {"xpath-node-equal": lambda a, b: a == b, "xpath-node-count": len}[applied]
+        bags = [v if isinstance(v, list) else [v] for v in map(ev, rest)]
+        if name == "map":
+            return [stub(x) for x in bags[0]]
+        assert name == "any-of-any"
+        import itertools
+        return any(stub(*combo) for combo in itertools.product(*bags))
+    return ev(expr)
+
+
+def test_xpath_lift_outcome_for_each_bag_size(tmp_path):
+    """What the opt-in lift decides, by bag size, for a mixed call (designator and literal): the
+    literal is a single value, so the existential ranges over the bag only. XACML 3.0 had no
+    meaning for any of these (a bag where a single value is required): this is the semantic
+    change --accept-semantic-changes accepts, pinned here so it cannot drift."""
+    xpath_dt = "urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+    category = "urn:oasis:names:tc:xacml:3.0:attribute-category:resource"
+    designator = (f'<AttributeDesignator AttributeId="urn:example:a" Category="{category}" '
+                  f'DataType="{xpath_dt}" MustBePresent="false"/>')
+    literal = (f'<AttributeValue DataType="{xpath_dt}" XPathCategory="{category}">'
+               '/r/a</AttributeValue>')
+    inner = ('<Rule RuleId="r" Effect="Permit"><Condition>'
+             '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-equal">'
+             f'{designator}{literal}</Apply></Condition></Rule>')
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
+    with pytest.warns(UserWarning):
+        doc = load_xacml(str(path), accept_semantic_changes=True)
+    cond = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]
+    literal_value = cond["Apply"]["Argument"][2]
+    assert "AttributeDesignator" in cond["Apply"]["Argument"][1]
+    assert "Value" in literal_value  # a single value, not a bag
+    target = json.dumps(literal_value["Value"], sort_keys=True)
+    assert _evaluate_lift(cond, []) is False                      # empty: false
+    assert _evaluate_lift(cond, [target]) is True                 # singleton: the test itself
+    assert _evaluate_lift(cond, ["/other"]) is False
+    assert _evaluate_lift(cond, ["/other", target]) is True       # several: true if any holds
+
+    count_inner = ('<Rule RuleId="r" Effect="Permit"><Condition>'
+                   '<Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:integer-equal">'
+                   '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:xpath-node-count">'
+                   f'{designator}</Apply>'
+                   '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#integer">1'
+                   '</AttributeValue></Apply></Condition></Rule>')
+    path.write_text(_XACML3_POLICY.format(inner=count_inner), encoding="utf-8")
+    with pytest.warns(UserWarning):
+        doc = load_xacml(str(path), accept_semantic_changes=True)
+    count = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][0]
+    assert _evaluate_lift(count, []) is _INDETERMINATE            # empty: Indeterminate
+    assert _evaluate_lift(count, ["/r/a"]) == len("/r/a")         # singleton: its count
+    assert _evaluate_lift(count, ["/a", "/b"]) is _INDETERMINATE  # several: Indeterminate
 
 
 # ---------------------------------------------------------------------------
@@ -3523,3 +3597,20 @@ def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_pat
         encoding="utf-8")
     body = load_xacml(str(path))["Request"]["RequestEntity"][0]["Content"]["Body"]
     assert body == '<a:root xmlns:a="urn:a"><b:leaf xmlns:b="urn:b">x</b:leaf></a:root>'
+
+
+def test_xacml3_xpath_function_on_a_bag_is_refused_by_default():
+    """Lifting decides where the source was a type error: a semantic change, opt-in only."""
+    with pytest.raises(XACMLUnsupportedFeatureError, match="--accept-semantic-changes"):
+        load_xacml(str(XACML3 / "xpath-node-match.xml"))
+
+
+def test_strict_refuses_every_mapping_that_may_decide_differently(tmp_path):
+    """The combining algorithms ACAL redefined differ only where a child errors: converted with
+    a note by default, refused under --strict."""
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner='<Rule RuleId="r" Effect="Permit"/>'), encoding="utf-8")
+    with pytest.warns(UserWarning, match="Annex E"):
+        load_xacml(str(path))
+    with pytest.raises(XACMLUnsupportedFeatureError, match="Refused under --strict"):
+        load_xacml(str(path), strict=True)

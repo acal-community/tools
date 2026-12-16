@@ -21,3 +21,16 @@ _NAME = re.compile(f"[{_START}][{_REST}]*")
 
 def is_xml_name(value: str) -> bool:
     return _NAME.fullmatch(value) is not None
+
+
+# Properties whose contents are data, not policy structure: a structured value or request content
+# may hold any keys at all, including "Issuer" or "Category". The identifier rewrites never look
+# inside them, except at the XPathCategory of an xpathExpression value (below).
+OPAQUE = frozenset({"Value", "Content"})
+
+
+def xpath_values(value):
+    """The xpathExpression values (XPath Profile: XPath and XPathCategory) held directly by a
+    Value property: the value itself, or the items of a request attribute's list of values."""
+    items = value if isinstance(value, list) else [value]
+    return [v for v in items if isinstance(v, dict) and "XPath" in v and "XPathCategory" in v]
