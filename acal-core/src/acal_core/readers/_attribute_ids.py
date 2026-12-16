@@ -43,6 +43,7 @@ SHORT_ID_NAME = "attr"
 # Objects whose AttributeId is an attribute's identifier, by the key that holds them.
 _ATTRIBUTE_ID_HOLDERS = frozenset({
     "AttributeDesignator", "AttributeAssignment", "AttributeAssignmentExpression",
+    "RequestAttribute", "MissingAttributeDetail",
 })
 
 # Objects that scope short identifier references (ACAL Core: the nearest containing one of
@@ -79,6 +80,10 @@ def qualify_attribute_ids(
     """
     if not is_valid_identifier_uri(base):
         raise ValueError(f"The attribute id base {base!r} is not a valid absolute URI.")
+    if "Request" in doc or "Response" in doc:
+        # A request or response cannot hold the short identifier set, so its ids are written
+        # in full: the same URIs a converted policy's {attr}<name> expands to.
+        full_uris = True
 
     mapping: dict[str, str] = {}
 

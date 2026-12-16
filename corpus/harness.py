@@ -32,11 +32,14 @@ class Case:
     """One test case: its id (path under the resources), root policy and referenced ones."""
 
     id: str
-    root: Path
+    root: Path | None  # None for a request-syntax case, whose policy the suite does not use
     references: tuple[Path, ...]
     # The suite's own verdict on the policy: True if it expects the policy to be rejected
     # (Request.xml.ignore, or no request at all), False if it evaluates a request against it.
     suite_expects_invalid: bool
+    request: Path | None = None
+    # The suite expects the request itself rejected (its policy is Policy.xml.ignore).
+    suite_expects_invalid_request: bool = False
 
 
 @dataclass
@@ -72,22 +75,26 @@ def cases(resources: Path) -> list[Case]:
         case = directory.parent if directory.name.lower() == "policies" else directory
         if case in seen:
             continue
+        names = {p.name for p in case.iterdir()}
+        request = next((case / n for n in ("Request.xml", "request.xml") if (case / n).is_file()), None)
         policy_dir = next((case / n for n in ("policies", "Policies") if (case / n).is_dir()), None)
         candidates = [case / "Policy.xml", case / "policy.xml"]
         if policy_dir:
             candidates += [policy_dir / n for n in ("Policy.xml", "policy.xml", "root-policy.xml")]
         root = next((c for c in candidates if c.is_file()), None)
-        if root is None:
+        request_syntax_case = "Policy.xml.ignore" in names
+        if root is None and not (request_syntax_case and request):
             continue
         seen.add(case)
-        names = {p.name for p in case.iterdir()}
-        if "Policy.xml.ignore" in names:
-            continue
+        if request_syntax_case:
+            root = None
         # samefile: on a case-insensitive filesystem Policy.xml and policy.xml are one file.
         references = tuple(sorted(
-            p for p in (policy_dir.glob("*.xml") if policy_dir else []) if not p.samefile(root)))
-        invalid = "Request.xml.ignore" in names or not ({"Request.xml", "request.xml"} & names)
-        found.append(Case(str(case.relative_to(resources)), root, references, invalid))
+            p for p in (policy_dir.glob("*.xml") if policy_dir else [])
+            if root is None or not p.samefile(root))) if root else ()
+        invalid = "Request.xml.ignore" in names or request is None
+        found.append(Case(str(case.relative_to(resources)), root, references, invalid,
+                          request, request_syntax_case))
     return found
 
 
@@ -135,11 +142,19 @@ class Judge:
         return ("INCOMPLETE", skipped) if skipped else ("PASS", [])
 
     def judge(self, case: Case) -> Outcome:
+        """The case's policy, with its references."""
+        return self._judge(case.root, case.references)
+
+    def judge_request(self, case: Case) -> Outcome:
+        """The case's request, on its own."""
+        return self._judge(case.request, ())
+
+    def _judge(self, source: Path, references: tuple[Path, ...]) -> Outcome:
         outcome = Outcome()
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                document = load(str(case.root), "xacml")
+                document = load(str(source), "xacml")
         except ValueError as exc:
             outcome.refused = f"{type(exc).__name__}: {exc}"
             return outcome
@@ -149,7 +164,7 @@ class Judge:
             out = self.out / f"{self.count}{ext}"
             out.write_text(write_to_string(document, fmt), encoding="utf-8")
             includes = []
-            for j, ref in enumerate(case.references):
+            for j, ref in enumerate(references):
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     ref_path = self.out / f"{self.count}-ref{j}{ext}"

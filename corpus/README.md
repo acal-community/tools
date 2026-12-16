@@ -25,7 +25,8 @@ For every case, `harness.py`:
    other and with what was read from the source.
 
 By default a case must convert, pass all three validators, and read back the same everywhere.
-That holds for every case the suite evaluates a request against.
+That holds for every case the suite evaluates a request against. Each case's request is judged
+the same way, on its own, as `<case>#request`.
 
 ## Expectations
 

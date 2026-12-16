@@ -426,6 +426,7 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
 
     def write(node: ET.Element, parts: list[str], declare: dict[str, str]) -> None:
         node_scope = in_scope.get(node, scope)
+        # A binding first declared below the root is declared where it comes into scope.
         attrs = "".join(
             f' {"xmlns" if not p else "xmlns:" + p}="{_esc_attr(u)}"' for p, u in sorted(declare.items())
         )
@@ -437,7 +438,9 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
         parts.append(_esc_text(node.text or ""))
         for child in node:
             if isinstance(child.tag, str):
-                write(child, parts, {})
+                child_scope = in_scope.get(child, node_scope)
+                write(child, parts, {p: u for p, u in child_scope.items()
+                                     if p != "xml" and node_scope.get(p) != u})
             parts.append(_esc_text(child.tail or ""))
         parts.append(f"</{tag}>")
 

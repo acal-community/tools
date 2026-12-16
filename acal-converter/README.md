@@ -103,6 +103,21 @@ Those are qualified the same way, `<base>root`, with every `PolicyIdReference` a
 separately with the same `--policy-id-base` gets the same id. The author chose the id, so each
 rewrite is a conversion note, and `--strict` refuses it.
 
+### XACML requests
+
+An XACML 2.0 or 3.0 `<Request>` converts to an ACAL Request. Each XACML 3.0 `<Attributes>`, and
+each XACML 2.0 `Subject`, `Resource`, `Action` or `Environment`, becomes a `RequestEntity` of its
+category (ACAL Annex D.2). XACML gave every value its own DataType and let an attribute appear
+more than once; an ACAL `RequestAttribute` has one DataType and is unique by AttributeId,
+DataType and Issuer, so values are grouped by those three, in order. A designator selects by the
+same three, so it sees the same values. `IncludeInResult`, `ReturnPolicyIdList`,
+`CombinedDecision`, `xml:id`, `MultiRequests` and `<Content>` (`<ResourceContent>` in XACML 2.0)
+carry across; XACML 2.0's `IssueInstant` has no ACAL counterpart and is dropped with a note. The
+values a request shares with its policies (attribute ids, categories, issuers) are rewritten by
+the same rules as in the policies, so a converted request still matches its converted policy.
+A request cannot hold a short identifier set, so a qualified attribute id is written in full:
+the URI a converted policy's `{attr}<name>` expands to.
+
 ### XACML identifiers
 
 An XACML 1.0, 2.0 or 3.0 identifier converts by what the ACAL specifications say about it, never

@@ -40,11 +40,15 @@ def test_corpus_is_fetched():
 def test_every_listed_case_exists():
     if not CASES:
         pytest.skip("corpus not fetched")
-    ids = {c.id for c in CASES}
+    ids = {c.id for c in POLICY_CASES} | {c.id + "#request" for c in REQUEST_CASES}
     assert sorted(set(EXPECTATIONS) - ids) == []
 
 
-@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
+POLICY_CASES = [c for c in CASES if c.root is not None]
+REQUEST_CASES = [c for c in CASES if c.request is not None]
+
+
+@pytest.mark.parametrize("case", POLICY_CASES, ids=[c.id for c in POLICY_CASES])
 def test_case(case: Case, judge: Judge):
     expected = EXPECTATIONS.get(case.id)
     if expected is None:
@@ -52,7 +56,22 @@ def test_case(case: Case, judge: Judge):
             "the suite expects this policy to be rejected: list it in expectations.toml with "
             "what ACAL makes of it and why")
         expected = {"expect": "pass"}
-    outcome = judge.judge(case)
+    _check(judge.judge(case), expected)
+
+
+@pytest.mark.parametrize("case", REQUEST_CASES, ids=[c.id + "#request" for c in REQUEST_CASES])
+def test_request(case: Case, judge: Judge):
+    """The case's request converts to XACML 4.0, JACAL and YACAL too, losslessly."""
+    expected = EXPECTATIONS.get(case.id + "#request")
+    if expected is None:
+        assert not case.suite_expects_invalid_request, (
+            "the suite expects this request to be rejected: list it in expectations.toml as "
+            "'<case>#request' with what ACAL makes of it and why")
+        expected = {"expect": "pass"}
+    _check(judge.judge_request(case), expected)
+
+
+def _check(outcome, expected: dict) -> None:
     detail = outcome.describe()
 
     if expected["expect"] == "refused":

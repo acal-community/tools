@@ -113,26 +113,14 @@ def test_cli_xacml_combiner_parameters_exits_nonzero(runner):
     assert "CombinerParameters" in result.output
 
 
-def test_cli_xacml_strict_flag(runner):
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+def test_cli_xacml_request_converts(runner):
+    """An XACML 3.0 request converts, IncludeInResult and all, under --strict too."""
+    for flag in ("--no-strict", "--strict"):
         result = runner.invoke(main, [
-            "--from", "xacml",
-            "--to", "jacal",
-            "--no-strict",
-            str(XACML3 / "include-in-result.xml"),
-        ])
-        assert result.exit_code != 0
-        assert "IncludeInResult" in result.output or any("IncludeInResult" in str(w.message) for w in caught)
-
-    result = runner.invoke(main, [
-        "--from", "xacml",
-        "--to", "jacal",
-        "--strict",
-        str(XACML3 / "include-in-result.xml"),
-    ])
-    assert result.exit_code != 0
-    assert "IncludeInResult" in result.output
+            "--from", "xacml", "--to", "jacal", flag, str(XACML3 / "include-in-result.xml")])
+        assert result.exit_code == 0, result.output
+        request = json.loads(result.stdout)["Request"]
+        assert request["RequestEntity"][0]["RequestAttribute"][0]["IncludeInResult"] is True
 
 
 # ---------------------------------------------------------------------------

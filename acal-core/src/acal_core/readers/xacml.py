@@ -1364,22 +1364,157 @@ class _Converter:
     # -----------------------------------------------------------------------
 
     def _request(self, elem: ET.Element) -> dict:
-        # XACML 2.0/3.0 use <Attributes Category="..."><Attribute ...> nesting, which is not
-        # converted yet. IncludeInResult is removed from ACAL 1.0: warn if it is set first.
-        for attrs_elem in elem.findall(self._t("Attributes")):
-            for attr in attrs_elem.findall(self._t("Attribute")):
-                if _bool_attr(attr, "IncludeInResult"):
-                    attr_id = attr.get("AttributeId", "(unknown)")
-                    msg = (
-                        f"IncludeInResult=\"true\" on attribute '{attr_id}' is no longer "
-                        "supported in ACAL 1.0 and has been ignored."
-                    )
-                    if self._strict:
-                        raise XACMLUnsupportedFeatureError(msg)
-                    warnings.warn(msg, UserWarning, stacklevel=2)
+        """An XACML 2.0/3.0 <Request> as an ACAL Request.
+
+        Each XACML 3.0 <Attributes> (each XACML 2.0 Subject, Resource, Action or Environment)
+        becomes a RequestEntity. An ACAL RequestAttribute has one DataType for all its values
+        and is unique by (AttributeId, DataType, Issuer); XACML gave each value its own DataType
+        and allowed the same attribute twice. Values are grouped by that triple, in order. That
+        is exact: a designator selects by AttributeId, DataType and Issuer, so it sees the same
+        bag either way.
+        """
+        out: dict = {}
+        if _bool_attr(elem, "ReturnPolicyIdList"):
+            out["ReturnPolicyIdList"] = True
+        if _bool_attr(elem, "CombinedDecision"):
+            out["CombinedDecision"] = True
+        if self._version == XACMLVersion.V2_0:
+            entities = self._request_sections_xacml2(elem)
+        else:
+            entities = [self._request_entity(a) for a in elem.findall(self._t("Attributes"))]
+            known = {"Attributes", "RequestDefaults", "MultiRequests"}
+            for child in elem:
+                if _local(child) not in known:
+                    raise XACMLUnsupportedFeatureError(
+                        f"<{_local(child)}> is not a recognised child of <Request>.")
+        defaults = self._request_defaults(elem)
+        _set_if(out, "RequestDefaults", defaults)
+        out["RequestEntity"] = entities
+        multi = elem.find(self._t("MultiRequests"))
+        if multi is not None:
+            out["MultiRequests"] = {"RequestReference": [
+                {"RequestEntityReference": [
+                    self._local_id(r.get("ReferenceId"), "AttributesReference")
+                    for r in ref.findall(self._t("AttributesReference"))]}
+                for ref in multi.findall(self._t("RequestReference"))]}
+        return out
+
+    def _request_entity(self, elem: ET.Element, category: str | None = None) -> dict:
+        """An <Attributes> element (or an XACML 2.0 section) as a RequestEntity."""
+        entity: dict = {"Category": category or self._shared(elem.get("Category"))}
+        xml_id = elem.get("{http://www.w3.org/XML/1998/namespace}id")
+        _set_if(entity, "Id", self._local_id(xml_id, "Attributes xml:id") if xml_id else None)
+        content = next((c for c in elem if _local(c) in ("Content", "ResourceContent")), None)
+        if content is not None:
+            entity["Content"] = self._request_content(content)
+        groups: dict[tuple, dict] = {}
+        for attr in elem.findall(self._t("Attribute")):
+            self._request_attribute(attr, groups)
+        known = {"Attribute", "Content", "ResourceContent"}
+        for child in elem:
+            if _local(child) not in known:
+                raise XACMLUnsupportedFeatureError(
+                    f"<{_local(child)}> is not a recognised child of <{_local(elem)}>.")
+        _set_if(entity, "RequestAttribute", list(groups.values()) or None)
+        return entity
+
+    def _request_attribute(self, attr: ET.Element, groups: dict[tuple, dict]) -> None:
+        attribute_id = self._attribute_id(attr.get("AttributeId"))
+        issuer = self._issuer(attr.get("Issuer"), "An <Attribute>")
+        include = _bool_attr(attr, "IncludeInResult")
+        if attr.get("IssueInstant") is not None:
+            msg = (f"The IssueInstant of attribute {attr.get('AttributeId')!r} was dropped: ACAL "
+                   "attributes have no issue instant, and no policy can test it.")
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=2)
+        values = attr.findall(self._t("AttributeValue"))
+        if not values:
+            raise XACMLUnsupportedFeatureError(
+                f"Attribute {attr.get('AttributeId')!r} has no <AttributeValue>.")
+        for av in values:
+            # XACML 2.0 puts the DataType on the Attribute, XACML 3.0 on each value.
+            raw_dt = av.get("DataType") or attr.get("DataType")
+            data_type = self._value_datatype(raw_dt) or _DT_STRING
+            if data_type == _ACAL_XPATH_EXPRESSION_DT:
+                value = self._xpath_expression_value(av)
+            else:
+                value = _literal(av.text or "", data_type, inherited=True)
+            key = (attribute_id, data_type, issuer)
+            if key not in groups:
+                group: dict = {"AttributeId": attribute_id}
+                if data_type != _DT_STRING:
+                    group["DataType"] = data_type
+                _set_if(group, "Issuer", issuer)
+                group["Value"] = []
+                groups[key] = group
+            group = groups[key]
+            if include and not group.get("IncludeInResult"):
+                if group["Value"]:
+                    warnings.warn(
+                        f"Attribute {attr.get('AttributeId')!r} appears more than once with "
+                        "different IncludeInResult; ACAL has one attribute per AttributeId, "
+                        "DataType and Issuer, so all its values are returned in the result.",
+                        UserWarning, stacklevel=2)
+                group["IncludeInResult"] = True
+            group["Value"].append(value)
+
+    def _request_content(self, elem: ET.Element) -> dict:
+        """<Content> (XACML 3.0) or <ResourceContent> (XACML 2.0): one XML element, kept as
+        canonical XML text, its in-scope namespace bindings carried with it."""
+        from .xacml4 import _canonical_xml
+
+        children = [c for c in elem if isinstance(c.tag, str)]
+        if len(children) != 1:
+            raise XACMLUnsupportedFeatureError(
+                f"<{_local(elem)}> holds {len(children)} elements; ACAL content is one document.")
+        return {"MediaType": "application/xml", "Body": _canonical_xml(children[0], self._in_scope)}
+
+    def _request_sections_xacml2(self, elem: ET.Element) -> list:
+        """XACML 2.0's fixed sections, each as a RequestEntity of its category (ACAL Annex D.2)."""
+        sections = {"Subject": None, "Resource": f"{_ACAL_CAT_BASE}:resource",
+                    "Action": f"{_ACAL_CAT_BASE}:action",
+                    "Environment": f"{_ACAL_CAT_BASE}:environment"}
+        entities = []
+        for child in elem:
+            name = _local(child)
+            if name not in sections:
+                raise XACMLUnsupportedFeatureError(
+                    f"<{name}> is not a recognised child of an XACML 2.0 <Request>.")
+            category = sections[name] or self._shared(
+                child.get("SubjectCategory", _XACML2_SUBJECT_DEFAULT))
+            entities.append(self._request_entity(child, category))
+        return entities
+
+    def _request_defaults(self, elem: ET.Element) -> list | None:
+        """<RequestDefaults>: the XPath version for xpathExpression values in the request,
+        judged as a policy's declaration is (readers/_xpath10.py for XPath 1.0)."""
+        defaults = elem.find(self._t("RequestDefaults"))
+        if defaults is None:
+            return None
+        version = self._text(defaults, "XPathVersion")
+        values = [av for av in elem.iter(self._t("AttributeValue"))
+                  if (av.get("DataType") or "").endswith("xpathExpression")]
+        if version is None or not values:
+            return None  # governs nothing
+        if version == _XACML_XPATH20:
+            return [{"XPathRequestDefaults": {"XPathVersion": _ACAL_XPATH20}}]
+        if version == _XPATH10:
+            from ._xpath10 import difference
+            for av in values:
+                found = difference((av.text or "").strip())
+                if found:
+                    raise XACMLUnsupportedFeatureError(
+                        f"The request declares XPath 1.0, and the xpathExpression "
+                        f"{(av.text or '').strip()!r} uses {found}, which XPath 2.0 (the oldest "
+                        "version ACAL supports) may evaluate differently.")
+            warnings.warn(
+                f"<XPathVersion> {version} (XPath 1.0) was converted to XPath 2.0: every "
+                "xpathExpression in the request is a location path that selects the same nodes "
+                "under XPath 2.0.", UserWarning, stacklevel=2)
+            return [{"XPathRequestDefaults": {"XPathVersion": _ACAL_XPATH20}}]
         raise XACMLUnsupportedFeatureError(
-            f"XACML {self._version.value} <Request> bodies using <Attributes> elements "
-            "are not yet implemented in acal-convert."
-        )
+            f"<XPathVersion> {version!r} is not an XPath version identifier XACML "
+            f"{self._version.value} defines.")
 
     # enforcement requirement the PEP will never see. They raise until implemented.

@@ -516,19 +516,6 @@ def test_xacml4_xpath_profile_elements_pass_through():
     assert "" not in sel["Namespaces"], "the default (XACML) namespace is not carried"
 
 
-def test_xacml_include_in_result_warns():
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        with pytest.raises(XACMLUnsupportedFeatureError, match="Attributes"):
-            load_xacml(str(XACML3 / "include-in-result.xml"), strict=False)
-    messages = [str(w.message) for w in caught]
-    assert any("IncludeInResult" in m for m in messages), \
-        f"Expected IncludeInResult warning, got: {messages}"
-
-
-def test_xacml_include_in_result_strict():
-    with pytest.raises(XACMLUnsupportedFeatureError, match="IncludeInResult"):
-        load_xacml(str(XACML3 / "include-in-result.xml"), strict=True)
 
 
 def test_xacml_unsupported_feature_error_is_value_error():
@@ -550,9 +537,10 @@ def test_xacml_unknown_policy_child_raises():
         load_xacml(str(XACML3 / "unknown-policy-child.xml"))
 
 
-def test_xacml3_request_with_attributes_raises():
-    with pytest.raises(XACMLUnsupportedFeatureError, match="Attributes"):
-        load_xacml(str(XACML3 / "request-attributes.xml"))
+def test_xacml3_request_with_attributes_converts():
+    """Requests convert (more in test_xacml_requests.py)."""
+    request = load_xacml(str(XACML3 / "request-attributes.xml"))["Request"]
+    assert request["RequestEntity"] and all("Category" in e for e in request["RequestEntity"])
 
 
 # ---------------------------------------------------------------------------
@@ -3522,3 +3510,16 @@ def test_issuer_encoding_is_one_to_one():
         assert is_xml_name(encoded), (value, encoded)
         assert decode_issuer(encoded) == value
     assert encode_issuer("a/b") != encode_issuer("a_x002F_b")
+
+
+def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_path):
+    """Canonical XML declares a prefix where it is first used; reading must carry it there."""
+    path = tmp_path / "r.xml"
+    path.write_text(
+        '<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity '
+        'Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource">'
+        '<Content MediaType="application/xml"><Body><a:root xmlns:a="urn:a">'
+        '<b:leaf xmlns:b="urn:b">x</b:leaf></a:root></Body></Content></RequestEntity></Request>',
+        encoding="utf-8")
+    body = load_xacml(str(path))["Request"]["RequestEntity"][0]["Content"]["Body"]
+    assert body == '<a:root xmlns:a="urn:a"><b:leaf xmlns:b="urn:b">x</b:leaf></a:root>'
