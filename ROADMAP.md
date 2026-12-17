@@ -49,8 +49,7 @@ The rationale for a deterministic converter instead of a model-based one is in
 [`docs/design/why-a-deterministic-converter.md`](docs/design/why-a-deterministic-converter.md):
 three working assessments, reviewed by models from other labs and aggregated into one document.
 Its limits section lists what is still to do: a decision oracle, policy-level consequence in the
-notes, an explicit acceptance gate, and reconciling the "superset"
-wording elsewhere in the documentation.
+notes, and an explicit acceptance gate.
 
 ## Next: an ACAL PDP and a decision harness
 
@@ -121,7 +120,7 @@ rather than from one example.
 
 **Tracking: [#10](https://github.com/acal-community/tools/issues/10)**
 
-Every **foreign** language is input-only: ACAL is a superset of the languages we read, so
+Every **foreign** language is input-only: ACAL can say things the languages we read cannot, so
 emitting a policy *into* one of them means deciding what to discard — and discarding
 access-control semantics silently is dangerous.
 

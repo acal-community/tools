@@ -25,9 +25,10 @@ XACML 2.0 and 3.0, ALFA, Cedar, and whatever comes next — is a *spoke* that im
 hub. Conversion between hub serializations is lossless; conversion from a spoke is not, and
 that asymmetry shapes everything else. **([ADR-0001](0001-acal-is-a-hub.md))**
 
-Because ACAL is a superset of the languages it reads, importing from a spoke means the source
-cannot say everything ACAL can, and exporting to one means ACAL can say things the target
-cannot. The toolchain's core commitment is to **never lose or change policy meaning silently**,
+ACAL is not a superset of the languages it reads: it can say much they cannot, but it also
+removed some of their constructs and redefined others. So importing from a spoke means a
+construct may have no ACAL form, or one that means something different, and exporting to one
+means ACAL can say things the target cannot. The toolchain's core commitment is to **never lose or change policy meaning silently**,
 because the artifact is access-control policy: a converted policy that quietly drops a
 constraint or flips a decision can grant access the original denied. This produces four
 structural rules:

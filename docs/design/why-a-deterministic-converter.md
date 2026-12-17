@@ -277,9 +277,6 @@ it decides as the module did.
   error-case acceptance saved as a replayable profile, and named in the report.
 - **Stated assumptions remain assumptions:** untyped request content for the XPath upgrade, and
   foreign XML only inside the resource content for a descendant path.
-- **Documentation to reconcile:** the project's design overview and language-expressiveness notes
-  call ACAL a superset of the languages it reads, which the removed and redefined constructs above
-  contradict.
 - **A normative migration table** from XACML to ACAL, published with the specifications, would let
   tools like this one be checked against the specifications rather than against one reading of
   them.

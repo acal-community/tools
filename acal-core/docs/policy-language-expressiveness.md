@@ -9,12 +9,21 @@ add a section following the template below.
 
 ## The core principle
 
-**ACAL is a superset.** It was designed to capture everything that XACML 3.0 and
-4.0 can express, while also addressing gaps and inconsistencies those languages
-accumulated over time. As a result, any policy language that is less expressive
-than XACML can represent only a subset of ACAL concepts. Converting *to* such a
-language means deciding what to discard — and discarding policy semantics silently
-is dangerous.
+**ACAL is not a superset of the languages it reads.** It can say much that they
+cannot: shared variables, bundles, profile-defined selectors, one combining
+algorithm for rules and policies alike. But it also removed some XACML constructs
+(`CombinerParameters`, version ranges on policy references, `only-one-applicable`)
+and redefined others (every combining algorithm, the `x500Name` comparisons,
+`access-permitted`), and some languages can say things ACAL cannot at all (Rego's
+general recursion, below). So conversion runs into gaps in both directions:
+
+- **Into ACAL**, a construct may have no ACAL form, or one that means something
+  different. The converter refuses the first and reports the second, construct by
+  construct (see
+  [why the converter is a deterministic tool](../../docs/design/why-a-deterministic-converter.md)).
+- **Out of ACAL**, a less expressive language can represent only part of what ACAL
+  says. Converting *to* such a language means deciding what to discard, and
+  discarding policy semantics silently is dangerous.
 
 The `acal-convert` tool therefore expresses this asymmetry directly:
 
