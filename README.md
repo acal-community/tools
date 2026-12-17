@@ -5,9 +5,12 @@ policy languages into them, and explaining what a policy does.
 
 ACAL 1.0 is a neutral access-control model with three serializations — **XACML 4.0** (XML),
 **YACAL** (YAML), and **JACAL** (JSON). These are the *hub*. Every other policy language —
-XACML 2.0 and 3.0, ALFA, Cedar, and more to come — is a *spoke* that imports into the hub. That
+XACML 1.0 to 3.0, ALFA, Cedar, and more to come — is a *spoke* that imports into the hub. That
 framing is the spine of the whole toolchain; if you read one thing first, read
 **[the design overview](docs/design/README.md)**.
+
+**Using the tools?** The **[user guide](docs/guide/README.md)** covers installing them,
+validating XACML 4.0, JACAL and YACAL policies, and converting XACML 1.0–3.0 into all three.
 
 ## Packages
 
@@ -24,7 +27,7 @@ framing is the spine of the whole toolchain; if you read one thing first, read
 
 Each package installs on its own (`pip install -e ./<package>`) and has its own tests. Packages share code within this repo where the logic is the same for all of them, as `acal-core` does for the readers and writers.
 
-[`corpus/`](corpus/) runs about 500 real XACML 3.0 policies, AuthzForce's test resources fetched at a pinned commit, through conversion to XACML 4.0, JACAL and YACAL and all three validators, against a table of expected outcomes.
+[`corpus/`](corpus/) runs real XACML policies through conversion to XACML 4.0, JACAL and YACAL and all three validators, against tables of expected outcomes: AuthzForce's XACML 3.0 test resources and the OASIS conformance tests for XACML 1.0/1.1 and 2.0, each fetched at a pinned commit.
 
 ## Other tools
 

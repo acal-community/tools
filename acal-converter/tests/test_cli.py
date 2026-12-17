@@ -581,3 +581,23 @@ def test_cli_accept_semantic_changes_converts_and_reports(runner, tmp_path):
                                   "--accept-semantic-changes", str(src)])
     assert result.exit_code == 0, result.output
     assert "x500Name-equal" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# The user guide's examples (docs/guide/examples) convert as the guide shows
+# ---------------------------------------------------------------------------
+
+_GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guide" / "examples"
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in _GUIDE.glob("*.xml")))
+@pytest.mark.parametrize("to", ["xacml", "jacal", "yacal"])
+def test_user_guide_example_converts(runner, tmp_path, name, to):
+    result = runner.invoke(main, [str(_GUIDE / name), "--to", to, "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0, result.output
+    if "xacml2" in name:
+        # The guide's content-change example: the issuer URL becomes an XML Name.
+        assert ("issuer  'https://directory.hospital.example'  ->  "
+                "'https:_x002F__x002F_directory.hospital.example'") in result.stderr
+    if "policy" in name:
+        assert "deny-overrides was converted to its ACAL namesake" in result.stderr

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An XACML 2.0 request written for this guide: a doctor, as the hospital's directory says,
+     with clearance 4, reads a patient record. -->
+<Request xmlns="urn:oasis:names:tc:xacml:2.0:context:schema:os">
+  <Subject>
+    <Attribute AttributeId="urn:example:attribute:role"
+        DataType="http://www.w3.org/2001/XMLSchema#string"
+        Issuer="https://directory.hospital.example">
+      <AttributeValue>doctor</AttributeValue>
+    </Attribute>
+    <Attribute AttributeId="urn:example:attribute:clearance"
+        DataType="http://www.w3.org/2001/XMLSchema#integer">
+      <AttributeValue>4</AttributeValue>
+    </Attribute>
+  </Subject>
+  <Resource>
+    <Attribute AttributeId="urn:example:attribute:resource-type"
+        DataType="http://www.w3.org/2001/XMLSchema#string">
+      <AttributeValue>patient-record</AttributeValue>
+    </Attribute>
+  </Resource>
+  <Action>
+    <Attribute AttributeId="urn:oasis:names:tc:xacml:1.0:action:action-id"
+        DataType="http://www.w3.org/2001/XMLSchema#string">
+      <AttributeValue>read</AttributeValue>
+    </Attribute>
+  </Action>
+  <Environment/>
+</Request>

@@ -16,6 +16,61 @@ file is the 30-second overview and the reasoning that issues are too small to ho
 | `acal-convert` | CLI over `acal-core`. Converts any readable source language to YACAL, JACAL or XACML 4.0. Conversion between the three hub serializations is lossless in every direction. |
 | `acal-explain` | Plain-English explanation of any readable source language, with import-fidelity reporting. |
 
+## Next: user documentation for the first release
+
+Short, task-first documentation a new user can follow without reading the code or the spec. A
+first version is in [`docs/guide/`](docs/guide/README.md), with its examples tested by the
+converter's suite; it is to be revised as the conversion logic is finalized. It covers, with a
+copy-paste command and what its output means for each:
+
+1. **Set up locally**: what is needed (Python version, the conda/pip route, which packages to
+   install) and how to check the install worked.
+2. **Validate an ACAL policy**: `acal-validate FILE` for XACML 4.0, JACAL 1.0 and YACAL 1.0. The
+   serialization is detected from the file's content (XML, JSON and YAML differ structurally),
+   with `--format` and the per-serialization commands (`xacml-validate`, `jacal-validate`,
+   `yacal-validate`) for when you want to name it. How to read the result: PASS, FAIL and
+   INCOMPLETE, and the exit codes.
+3. **Convert XACML 2.0/3.0 to XACML 4.0.**
+4. **Convert XACML 2.0/3.0 to JACAL 1.0.**
+5. **Convert XACML 2.0/3.0 to YACAL 1.0.**
+   For 3 to 5: the notes and content changes a conversion reports and what a submitter must do
+   about each, what is refused and why, and `--strict` and `--accept-semantic-changes`.
+6. **Use cases**: end-to-end walk-throughs that combine 3 to 5 with conversion between the hub
+   serializations (XACML 4.0 ↔ JACAL 1.0 ↔ YACAL 1.0, lossless in every direction), for example
+   converting a legacy XACML 3.0 policy to YACAL for editing, then to XACML 4.0 for a PDP, then
+   validating each.
+
+The pages should say that conversion **from** other policy languages (ALFA, Cedar and those
+below) into ACAL is work in progress.
+
+## Next: why this is a deterministic tool (the last step of the first release)
+
+The rationale for building a deterministic converter instead of a model-based one is currently
+several working assessments, side by side in [`diary/docs/rationale/`](diary/docs/rationale/).
+The last step of the first release reviews them all with a red-team pass by models from other
+labs, then aggregates, refines and summarizes them into one tracked document. That document
+explains why the tool exists and why conversion is not simply "model based": the differences
+between XACML and ACAL form a closed, specified set; each is converted exactly, converted and
+reported, or refused, never silently; and a model's place is explaining the change report, not
+writing the policy.
+
+## Next: an ACAL PDP and a decision harness
+
+Today the evidence that a conversion is right is validity, agreement between the three hub
+serializations, and a complete report of every difference from the source. Nothing yet shows that
+a converted policy *decides* as its source. That needs:
+
+- **an ACAL PDP**: an evaluator for ACAL policies and requests, following the specification's
+  evaluation rules (combining algorithms, Indeterminate handling, notices, references);
+- **a decision harness** that runs the source policy under an XACML 3.0 PDP and the converted policy
+  under the ACAL PDP against the same requests, and compares decisions, obligations and advice. It
+  must exercise the hard paths as well as the successful ones: missing attributes, type errors,
+  conflicting effects, Indeterminate children, notices, and reference failures.
+
+With it, "every difference is reported" becomes "the decisions were shown to match, except where
+reported". It also measures the error-case differences of the redefined combining algorithms
+instead of only describing them, and gives the corpus a real verdict per request.
+
 ## Next: more imports
 
 The strategy is **import first, export later**. Import is well-understood and each new
