@@ -52,6 +52,20 @@ For PEP implementations using XACML (XML) format, the [`acal-core-xml-pdp-api-sc
   ```
   `acal-core-xml-v4.0-schema.xsd` here is the full standard XACML schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-xml-v4.0-pdp-api-schema.xsd` is the output (minimal PDP API) XML schema to be used.
 
+  **Python alternative (no Java).** [`acal-core-xml-pdp-api-schema-filter.py`](acal-core-xml-pdp-api-schema-filter.py) applies the same filter, keeping the same declarations, using only the Python standard library (3.9 or later):
+  ```console
+  $ python3 acal-core-xml-pdp-api-schema-filter.py acal-core-xml-v4.0-schema.xsd -o acal-core-xml-v4.0-pdp-api-schema.xsd --check
+  ```
+  `--check` reports any declaration the output still refers to but no longer contains, and fails if there is one.
+
+#### Keeping the filters current
+
+Both filters keep a fixed list of names from the full schemas, so they must be updated when those
+schemas change between specification drafts. The XML filters' lists are tested to be identical,
+and tests in `xacml-validator` and `jacal-validator` run both filters against the current
+specification and check that the result refers to nothing it dropped, accepts a request and
+rejects a policy.
+
 ## Design
 
 The **structural decisions** that define how conversion works — and, just as importantly, what

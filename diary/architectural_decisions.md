@@ -1072,6 +1072,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [The PDP API schema filters (jq, XSLT) stay as PEP helpers outside the core, with a standard-library Python alternative to the XSLT; tests run them against the current specification so their kept names cannot drift unnoticed](records/decisions/pdp-api-schema-filters-are-kept-current-by-tests.md)
 - [Every reader of a language that writes the 14 swapped functions (and xpath-node-match) in XACML's order reorders their arguments, on every route: XACML 1.x-3.0, ALFA's named calls, Cedar's like; one shared list](records/decisions/readers-reorder-the-functions-acal-swapped.md)
 - [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across; a refusal shows everything noted before it](records/decisions/conversions-report-content-changes-apart-2.md)
 - [A model may suggest a repair only in a refusal notice, labelled unverified, if the user configured one; the tool never applies, converts or validates a suggestion, records no acceptance, and conversion stays deterministic (design, not built)](records/decisions/model-repair-suggestions-only-in-refusal-notices.md)
