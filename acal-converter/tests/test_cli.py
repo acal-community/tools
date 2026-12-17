@@ -313,7 +313,7 @@ def test_cli_include_warns_for_non_alfa(runner, tmp_path):
         "--include", str(ALFA / "acal-attributes.alfa"),
         str(yacal_file),
     ])
-    assert "--include is only meaningful for Axiomatics PDP 7.x ALFA dialect" in result.output
+    assert "--include is only meaningful for an input that reads declarations" in result.output
 
 
 # ---------------------------------------------------------------------------

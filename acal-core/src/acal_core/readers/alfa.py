@@ -49,6 +49,10 @@ class ALFAUnsupportedFeatureError(ValueError):
     """Raised when a syntactically valid ALFA construct has no ACAL 1.0 equivalent."""
 
 
+
+# The refusal error under the name every reader gives it (readers/__init__.py looks it up).
+UnsupportedFeatureError = ALFAUnsupportedFeatureError
+
 class ALFANoPolicyError(ValueError):
     """Raised when an ALFA file declares no policy: a declaration library, not a policy.
 

@@ -146,6 +146,10 @@ class XACMLUnsupportedFeatureError(ValueError):
     """Raised when an XACML construct has no ACAL 1.0 equivalent."""
 
 
+
+# The refusal error under the name every reader gives it (readers/__init__.py looks it up).
+UnsupportedFeatureError = XACMLUnsupportedFeatureError
+
 class XACML4ConformanceError(ValueError):
     """Raised when an XACML 4.0 document uses an element that XACML 4.0 does not have.
 

@@ -1072,6 +1072,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [Readers of languages outside the XACML family and ACAL (ALFA, Cedar) are optional importers: registered once, loaded only when used, never imported by the core; a test runs the core with their modules absent](records/decisions/optional-importers-are-separable-from-the-core.md)
 - [The PDP API schema filters (jq, XSLT) stay as PEP helpers outside the core, with a standard-library Python alternative to the XSLT; tests run them against the current specification so their kept names cannot drift unnoticed](records/decisions/pdp-api-schema-filters-are-kept-current-by-tests.md)
 - [Every reader of a language that writes the 14 swapped functions (and xpath-node-match) in XACML's order reorders their arguments, on every route: XACML 1.x-3.0, ALFA's named calls, Cedar's like; one shared list](records/decisions/readers-reorder-the-functions-acal-swapped.md)
 - [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across; a refusal shows everything noted before it](records/decisions/conversions-report-content-changes-apart-2.md)

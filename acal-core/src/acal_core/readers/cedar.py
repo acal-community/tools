@@ -62,6 +62,10 @@ class CedarUnsupportedFeatureError(ValueError):
     or when a disposition-(b) construct is met under strict mode."""
 
 
+
+# The refusal error under the name every reader gives it (readers/__init__.py looks it up).
+UnsupportedFeatureError = CedarUnsupportedFeatureError
+
 def load(path: str, strict: bool = False, fail_closed: bool = False) -> dict:
     """Parse a Cedar file and return a neutral ACAL dict.
 

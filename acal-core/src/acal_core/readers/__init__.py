@@ -1,7 +1,10 @@
 import warnings
 from pathlib import Path
 
-from ..languages import EXT_TO_FORMAT, READ_FORMATS, detect_dialect
+import importlib
+import inspect
+
+from ..languages import EXT_TO_FORMAT, LANGUAGES, READ_FORMATS, available, detect_dialect, get, get_dialect
 from ..report import CONTENT, LOSSY, ContentChangeWarning, ConversionReport
 from ._attribute_ids import DEFAULT_ATTRIBUTE_ID_BASE, qualify_attribute_ids
 from ._policy_ids import DEFAULT_POLICY_ID_BASE, qualify_policy_ids
@@ -10,12 +13,25 @@ from ._shared_ids import DEFAULT_CATEGORY_BASE, DEFAULT_NOTICE_ID_BASE, qualify_
 # Re-export language-specific errors so callers can catch them by name.
 from .xacml import XACMLUnsupportedFeatureError as XACMLUnsupportedFeatureError  # noqa: E402
 from .xacml import XACML4ConformanceError as XACML4ConformanceError  # noqa: E402
-from .alfa import ALFAUnsupportedFeatureError as ALFAUnsupportedFeatureError  # noqa: E402
-from .alfa import ALFANoPolicyError as ALFANoPolicyError  # noqa: E402
-from .cedar import (  # noqa: E402
-    CedarSyntaxError as CedarSyntaxError,
-    CedarUnsupportedFeatureError as CedarUnsupportedFeatureError,
-)
+
+# The optional importers' errors are re-exported lazily, so that nothing here imports an
+# optional importer: the core reads XACML and ACAL with those modules absent.
+_OPTIONAL_ERRORS = {
+    "ALFAUnsupportedFeatureError": "alfa", "ALFANoPolicyError": "alfa",
+    "CedarSyntaxError": "cedar", "CedarUnsupportedFeatureError": "cedar",
+}
+
+
+def __getattr__(name: str):
+    module = _OPTIONAL_ERRORS.get(name)
+    if module is None or not available(module):
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(importlib.import_module(f"{__name__}.{module}"), name)
+
+
+def _reader(language: str):
+    """The reader module for a language, imported when first needed."""
+    return importlib.import_module(f"{__name__}.{get(language).reader}")
 
 # UTF-8 BOM that some editors prepend; strip before inspecting the first byte.
 _UTF8_BOM = b"\xef\xbb\xbf"
@@ -44,15 +60,13 @@ def detect_format_from_bytes(chunk: bytes) -> str | None:
         return "xacml"
     if first == "{":
         return "jacal"
-    # Cedar opens with permit / forbid / @annotation — none of which collide with YACAL's
-    # capitalized root keys or ALFA's namespace/import.
-    from .cedar import looks_like_cedar
-    if looks_like_cedar(chunk[:256]):
-        return "cedar"
-    # ALFA check — use the longer chunk (up to 256 bytes) for comment stripping.
-    from .alfa import _looks_like_alfa
-    if _looks_like_alfa(chunk[:256]):
-        return "alfa"
+    # A language told apart by content beyond XML/JSON/YAML says so through its registered
+    # sniffer (Cedar opens with permit / forbid / @annotation, ALFA with namespace / import;
+    # none collides with YACAL's capitalized root keys). Only present readers are asked.
+    for lang in LANGUAGES:
+        if lang.sniff and available(lang.name):
+            if getattr(_reader(lang.name), lang.sniff)(chunk[:256]):
+                return lang.name
     return "yacal"
 
 
@@ -106,21 +120,6 @@ def load(
     return doc
 
 
-# Spokes whose attribute ids may not be valid identifier URIs, and how a rewrite is reported:
-# True means the source author chose the id (and requests sent it), so the rewrite is a loss;
-# False means the reader made the id up, so it is not.
-_QUALIFIED_SPOKES = {"cedar": False, "alfa": True,
-                     "xacml-1.x": True, "xacml-2.0": True, "xacml-3.0": True}
-
-# Spokes whose policies have names, not URIs, so the reader makes the PolicyId up: qualifying
-# it is not a loss.
-_POLICY_NAMED_SPOKES = frozenset({"alfa"})
-# Spokes whose author chose the PolicyId, possibly a relative one (XACML typed it xs:anyURI):
-# qualifying it is reported, and refused under --strict. No request carries a policy id, so it
-# changes no decision; what changes is how other documents and responses name the policy.
-_POLICY_ID_SPOKES = frozenset({"xacml-1.x", "xacml-2.0", "xacml-3.0"})
-
-
 def _qualify(
     doc: dict, path: str, fmt: str, *, strict: bool, id_base: str, full_uris: bool,
     policy_id_base: str = DEFAULT_POLICY_ID_BASE,
@@ -139,18 +138,16 @@ def _qualify(
     lose: the reader made the id up, so the mapping is returned (for the conversion report)
     but not reported as a loss. Hub input (XACML 4.0, YACAL, JACAL) is never rewritten.
     """
-    key = fmt
-    if fmt == "xacml":
-        try:
-            key = detect_dialect(path, fmt)
-        except (ValueError, OSError):
-            return doc, {}, {}, {}
-    if key not in _QUALIFIED_SPOKES:
+    try:
+        dialect = get_dialect(detect_dialect(path, fmt))
+    except (ValueError, OSError):
+        return doc, {}, {}, {}
+    if dialect.attribute_ids is None:
         return doc, {}, {}, {}
     policy_mapping: dict[str, str] = {}
-    if key in _POLICY_NAMED_SPOKES or key in _POLICY_ID_SPOKES:
+    if dialect.policy_ids is not None:
         doc, policy_mapping = qualify_policy_ids(doc, base=policy_id_base)
-    if key in _POLICY_ID_SPOKES:
+    if dialect.policy_ids == "authored":
         for source, uri in policy_mapping.items():
             msg = (
                 f"XACML policy id {source!r} is not a valid absolute URI; it was qualified as "
@@ -162,7 +159,7 @@ def _qualify(
                 raise XACMLUnsupportedFeatureError(msg)
             warnings.warn(msg, ContentChangeWarning, stacklevel=3)
     shared: dict[str, dict[str, str]] = {}
-    if key in _POLICY_ID_SPOKES:
+    if dialect.shared_ids:
         doc, shared = qualify_shared_ids(doc, category_base=category_base,
                                          notice_id_base=notice_id_base)
         what = {"Issuer": "Issuer", "Category": "category", "NoticeId": "notice id"}
@@ -179,9 +176,9 @@ def _qualify(
                     raise XACMLUnsupportedFeatureError(msg)
                 warnings.warn(msg, ContentChangeWarning, stacklevel=3)
     doc, mapping = qualify_attribute_ids(doc, base=id_base, full_uris=full_uris)
-    if _QUALIFIED_SPOKES[key]:
-        error = XACMLUnsupportedFeatureError if fmt == "xacml" else ALFAUnsupportedFeatureError
-        language = "XACML" if fmt == "xacml" else "ALFA"
+    if dialect.attribute_ids == "authored":
+        error = _reader(fmt).UnsupportedFeatureError
+        language = get(fmt).label.split(" (")[0]
         for source, uri in mapping.items():
             msg = (
                 f"{language} attribute id {source!r} is not a valid absolute URI; it was "
@@ -212,14 +209,14 @@ def _load_source(
     if fmt == "yacal":
         from . import yacal
         return yacal.load(path)
-    if fmt == "alfa":
-        from . import alfa
-        return alfa.load(path, strict=strict, include=include, debug=debug, fail_closed=fail_closed)
-    if fmt == "cedar":
-        from . import cedar
-        return cedar.load(path, strict=strict, fail_closed=fail_closed)
-    from . import jacal
-    return jacal.load(path)
+    if fmt == "jacal":
+        from . import jacal
+        return jacal.load(path)
+    # An optional importer: passed the options its load() takes.
+    load_fn = _reader(fmt).load
+    options = {"strict": strict, "include": include, "debug": debug, "fail_closed": fail_closed}
+    accepted = inspect.signature(load_fn).parameters
+    return load_fn(path, **{k: v for k, v in options.items() if k in accepted})
 
 
 def load_with_report(
@@ -290,12 +287,11 @@ def _read_and_qualify(
     category_base: str, notice_id_base: str, accept_semantic_changes: bool = False,
 ) -> dict:
     """Read the source and give its identifiers ACAL forms, filling in *report*'s mappings."""
-    if fmt == "alfa":
-        # ALFA is the one reader that consumes declarations the document cannot hold.
-        # Collecting them needs a wider return type, so it gets its own entry point
-        # rather than distorting `load` for every other format.
-        from . import alfa
-        doc, report.source_symbols = alfa.load_with_symbols(
+    reader = _reader(fmt) if get(fmt).optional else None
+    if reader is not None and hasattr(reader, "load_with_symbols"):
+        # An importer that consumes declarations the document cannot hold (ALFA) returns them
+        # through its own entry point, rather than distorting `load` for every other format.
+        doc, report.source_symbols = reader.load_with_symbols(
             path, strict=strict, include=include, debug=debug, fail_closed=fail_closed
         )
     else:

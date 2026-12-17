@@ -5,11 +5,19 @@ from pathlib import Path
 import click
 
 from acal_core import metadata as acal_metadata
-from acal_core.languages import READ_FORMATS, WRITE_FORMATS
+from acal_core.languages import READ_FORMATS, WRITE_FORMATS, importer_options, takes_option
 from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load_with_report
 from acal_core.readers._shared_ids import DEFAULT_CATEGORY_BASE, DEFAULT_NOTICE_ID_BASE
 from acal_core.report import CONTENT
 from acal_core.writers import write
+
+
+def _importer_option(option: str, *param_decls, **attrs):
+    """A click option for a loader option only optional importers take, offered only while a
+    present importer takes it (acal_core.languages.importer_options)."""
+    if option not in importer_options():
+        return lambda f: f
+    return click.option(*param_decls, **attrs)
 
 
 @click.command()
@@ -45,7 +53,8 @@ from acal_core.writers import write
     default=False,
     help="Convert with notes where the source cannot be carried across exactly (default).",
 )
-@click.option(
+@_importer_option(
+    "include",
     "--include",
     "include_files",
     multiple=True,
@@ -57,7 +66,8 @@ from acal_core.writers import write
         "attribute shorthand names and obligation/advice URNs in the main policy file."
     ),
 )
-@click.option(
+@_importer_option(
+    "fail_closed",
     "--fail-closed",
     is_flag=True,
     default=False,
@@ -149,7 +159,8 @@ from acal_core.writers import write
     default=False,
     help="Validate the output with the appropriate ACAL validator.",
 )
-@click.option(
+@_importer_option(
+    "debug",
     "--debug",
     is_flag=True,
     default=False,
@@ -158,9 +169,9 @@ from acal_core.writers import write
         "to stderr before converting. Useful for debugging shorthand resolution."
     ),
 )
-def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, include_files, debug,
-         fail_closed, id_base, policy_id_base, category_base, notice_id_base,
-         accept_semantic_changes, full_uris, provenance):
+def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_base,
+         policy_id_base, category_base, notice_id_base, accept_semantic_changes, full_uris,
+         provenance, include_files=(), debug=False, fail_closed=False):
     if no_strict:
         strict = False
     """Convert ACAL policy documents between formats.
@@ -178,9 +189,10 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, incl
     """
     fmt = from_fmt or detect_format(input_file)
 
-    if include_files and fmt and fmt != "alfa":
+    if include_files and fmt and not takes_option(fmt, "include"):
         click.echo(
-            f"Warning: --include is only meaningful for Axiomatics PDP 7.x ALFA dialect input (got --from {fmt!r}). "
+            f"Warning: --include is only meaningful for an input that reads declarations from "
+            f"other files, such as ALFA (got --from {fmt!r}). "
             "The included files will be ignored.",
             err=True,
         )

@@ -2,8 +2,8 @@
 
 ACAL 1.0 is a hub, not a dialect of XACML. The hub has three serializations of the same
 neutral model — XACML 4.0 (XML), YACAL (YAML), and JACAL (JSON) — and every other policy
-language is a spoke that imports into it: XACML 2.0, XACML 3.0, ALFA, and in future Cedar,
-AWS IAM, Rego.
+language is a spoke that imports into it: XACML 1.0 to 3.0, and, as optional importers outside
+the XACML family, ALFA and Cedar.
 
 Two tables, because a *format* and a *dialect* are different things:
 
@@ -20,10 +20,17 @@ Two tables, because a *format* and a *dialect* are different things:
 
 Registering here is the only step needed to make a language visible everywhere; nothing
 downstream keeps its own format list.
+
+An optional importer (``optional=True``) is self-contained, and the core never imports it: its
+reader module (``readers/<name>.py``), its capability matrix, its fixtures and tests
+(``tests/fixtures/<name>/``, ``tests/test_<name>*.py``), and its two entries here. The test
+``test_optional_importers_are_separable`` checks that XACML and ACAL work with every optional
+importer's module absent.
 """
 from __future__ import annotations
 
 import functools
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +47,17 @@ class Language:
     extensions: tuple[str, ...]
     can_read: bool
     can_write: bool
+    # The module under acal_core.readers that reads it.
+    reader: str = ""
+    # For a language told apart by content beyond XML/JSON/YAML: the reader module's function
+    # that says whether the first bytes of a file look like this language.
+    sniff: str | None = None
+    # An optional importer: a language outside the XACML family and ACAL, read by a
+    # self-contained module the core never needs. Present only if its module is.
+    optional: bool = False
+    # Loader options an optional importer takes beyond the core's ("include", "debug",
+    # "fail_closed"). The CLIs offer an option only while a present importer takes it.
+    options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -56,16 +74,30 @@ class Dialect:
     # Matrix filename under acal-core/capabilities/. Required for foreign dialects,
     # meaningless for native ones.
     capabilities: str | None = None
+    # How a converted document's identifiers are given ACAL forms (readers/__init__.py):
+    #   attribute_ids: "authored" (the source author chose them and requests send them, so a
+    #     rewrite is reported, and refused under --strict), "invented" (the reader made them
+    #     up: the mapping is kept, not reported as a loss), or None (never rewritten);
+    #   policy_ids: the same, for policy ids;
+    #   shared_ids: issuers, categories and notice ids are rewritten as content changes.
+    attribute_ids: str | None = None
+    policy_ids: str | None = None
+    shared_ids: bool = False
 
 
 LANGUAGES: tuple[Language, ...] = (
     # Reads XACML 1.0/1.1, 2.0, 3.0 and 4.0; writes XACML 4.0 only, the hub's XML serialization.
     # The earlier versions are spokes, never written.
-    Language("xacml", "XACML (reads 1.x, 2.0, 3.0, 4.0; writes 4.0)", (".xml",), can_read=True, can_write=True),
-    Language("yacal", "YACAL (YAML)", (".yaml", ".yml"), can_read=True, can_write=True),
-    Language("jacal", "JACAL (JSON)", (".json",), can_read=True, can_write=True),
-    Language("alfa", "ALFA (Axiomatics PDP 7.x dialect)", (".alfa",), can_read=True, can_write=False),
-    Language("cedar", "Cedar (AWS)", (".cedar",), can_read=True, can_write=False),
+    Language("xacml", "XACML (reads 1.x, 2.0, 3.0, 4.0; writes 4.0)", (".xml",), can_read=True, can_write=True,
+             reader="xacml"),
+    Language("yacal", "YACAL (YAML)", (".yaml", ".yml"), can_read=True, can_write=True, reader="yacal"),
+    Language("jacal", "JACAL (JSON)", (".json",), can_read=True, can_write=True, reader="jacal"),
+    # --- Optional importers: languages outside the XACML family and ACAL ---
+    Language("alfa", "ALFA (Axiomatics PDP 7.x dialect)", (".alfa",), can_read=True, can_write=False,
+             reader="alfa", sniff="_looks_like_alfa", optional=True,
+             options=("include", "debug", "fail_closed")),
+    Language("cedar", "Cedar (AWS)", (".cedar",), can_read=True, can_write=False,
+             reader="cedar", sniff="looks_like_cedar", optional=True, options=("fail_closed",)),
 )
 
 DIALECTS: tuple[Dialect, ...] = (
@@ -75,21 +107,62 @@ DIALECTS: tuple[Dialect, ...] = (
     Dialect("jacal-1.0", "jacal", "JACAL 1.0 (JSON)", native=True),
 
     # --- Spokes: foreign dialects, import-only ---
-    Dialect("xacml-1.x", "xacml", "XACML 1.0 and 1.1", native=False, capabilities="xacml-1.x.yaml"),
-    Dialect("xacml-2.0", "xacml", "XACML 2.0", native=False, capabilities="xacml-2.0.yaml"),
-    Dialect("xacml-3.0", "xacml", "XACML 3.0", native=False, capabilities="xacml-3.0.yaml"),
-    Dialect("alfa", "alfa", "ALFA (Axiomatics PDP 7.x)", native=False, capabilities="alfa.yaml"),
-    Dialect("cedar", "cedar", "Cedar (AWS)", native=False, capabilities="cedar.yaml"),
+    Dialect("xacml-1.x", "xacml", "XACML 1.0 and 1.1", native=False, capabilities="xacml-1.x.yaml",
+            attribute_ids="authored", policy_ids="authored", shared_ids=True),
+    Dialect("xacml-2.0", "xacml", "XACML 2.0", native=False, capabilities="xacml-2.0.yaml",
+            attribute_ids="authored", policy_ids="authored", shared_ids=True),
+    Dialect("xacml-3.0", "xacml", "XACML 3.0", native=False, capabilities="xacml-3.0.yaml",
+            attribute_ids="authored", policy_ids="authored", shared_ids=True),
+    # Optional importers (their languages above).
+    Dialect("alfa", "alfa", "ALFA (Axiomatics PDP 7.x)", native=False, capabilities="alfa.yaml",
+            attribute_ids="authored", policy_ids="invented"),
+    Dialect("cedar", "cedar", "Cedar (AWS)", native=False, capabilities="cedar.yaml",
+            attribute_ids="invented"),
 )
 
 _BY_NAME: dict[str, Language] = {lang.name: lang for lang in LANGUAGES}
 _BY_DIALECT: dict[str, Dialect] = {d.id: d for d in DIALECTS}
 
-READ_FORMATS: tuple[str, ...] = tuple(l.name for l in LANGUAGES if l.can_read)
+
+_READERS_DIR = Path(__file__).resolve().parent / "readers"
+
+
+def _present(lang: Language) -> bool:
+    """Whether a language's reader module is there, found without importing anything.
+
+    (Importing would be circular: the readers package imports this registry.) A module set to
+    None in sys.modules, as the separability test does, counts as absent.
+    """
+    if not lang.optional:
+        return True
+    module = f"acal_core.readers.{lang.reader}"
+    if module in sys.modules and sys.modules[module] is None:
+        return False
+    return (_READERS_DIR / f"{lang.reader}.py").is_file()
+
+
+def available(name: str) -> bool:
+    """Whether a language is known and its reader is present."""
+    lang = _BY_NAME.get(name)
+    return lang is not None and _present(lang)
+
+
+def importer_options() -> frozenset[str]:
+    """The loader options some present optional importer takes."""
+    return frozenset(o for lang in LANGUAGES if lang.optional and _present(lang) for o in lang.options)
+
+
+def takes_option(name: str, option: str) -> bool:
+    """Whether the reader for language *name* takes loader option *option*."""
+    lang = _BY_NAME.get(name)
+    return lang is not None and option in lang.options
+
+
+READ_FORMATS: tuple[str, ...] = tuple(l.name for l in LANGUAGES if l.can_read and _present(l))
 WRITE_FORMATS: tuple[str, ...] = tuple(l.name for l in LANGUAGES if l.can_write)
 
 EXT_TO_FORMAT: dict[str, str] = {
-    ext: lang.name for lang in LANGUAGES for ext in lang.extensions
+    ext: lang.name for lang in LANGUAGES if _present(lang) for ext in lang.extensions
 }
 
 

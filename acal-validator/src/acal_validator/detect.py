@@ -7,13 +7,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from acal_core.languages import EXT_TO_FORMAT
+from acal_core.languages import EXT_TO_FORMAT, LANGUAGES, available
 from acal_core.readers import detect_format_from_bytes
 
 SERIALIZATIONS = ("yacal", "jacal", "xacml")
 
-# Languages acal-core can recognise that are not ACAL serializations.
-_FOREIGN = {"cedar": "Cedar", "alfa": "ALFA"}
+# Languages acal-core can recognise that are not ACAL serializations: the registry's optional
+# importers that are present, by their short names (ALFA, Cedar).
+_FOREIGN = {lang.name: lang.label.split(" (")[0] for lang in LANGUAGES
+            if lang.name not in SERIALIZATIONS and available(lang.name)}
 
 
 _BOM = b"\xef\xbb\xbf"

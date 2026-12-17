@@ -6,13 +6,21 @@ from pathlib import Path
 
 import click
 
-from acal_core.languages import DIALECTS, READ_FORMATS
+from acal_core.languages import DIALECTS, READ_FORMATS, importer_options, takes_option
 from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load_with_report
 
 from .analyzer import analyze
 from .config import Config
 from .llm import explain
 from .output import render
+
+
+def _importer_option(option: str, *param_decls, **attrs):
+    """A click option for a loader option only optional importers take, offered only while a
+    present importer takes it (acal_core.languages.importer_options)."""
+    if option not in importer_options():
+        return lambda f: f
+    return click.option(*param_decls, **attrs)
 
 
 @click.command()
@@ -37,7 +45,8 @@ from .output import render
     default="-",
     help="Output file path for the explanation. Defaults to stdout.",
 )
-@click.option(
+@_importer_option(
+    "include",
     "--include",
     "include_files",
     multiple=True,
@@ -65,7 +74,8 @@ from .output import render
         "(the combining algorithms, or/and/n-of) are converted with a note unless --strict."
     ),
 )
-@click.option(
+@_importer_option(
+    "fail_closed",
     "--fail-closed",
     is_flag=True,
     default=False,
@@ -126,15 +136,15 @@ def main(
     from_fmt: str | None,
     output_fmt: str | None,
     output: str,
-    include_files: tuple[str, ...],
     strict: bool,
     accept_semantic_changes: bool,
-    fail_closed: bool,
     id_base: str,
     policy_id_base: str,
     full_uris: bool,
     export_targets: tuple[str, ...],
     model: str | None,
+    include_files: tuple[str, ...] = (),
+    fail_closed: bool = False,
 ) -> None:
     """Explain what an ACAL policy does in plain English.
 
@@ -163,9 +173,10 @@ def main(
             f"Use --from [{choices}] to specify."
         )
 
-    if include_files and fmt != "alfa":
+    if include_files and not takes_option(fmt, "include"):
         click.echo(
-            f"Warning: --include is only meaningful for ALFA input (got {fmt!r}). "
+            f"Warning: --include is only meaningful for an input that reads declarations from "
+            f"other files, such as ALFA (got {fmt!r}). "
             "The included files will be ignored.",
             err=True,
         )
