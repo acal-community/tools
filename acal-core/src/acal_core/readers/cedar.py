@@ -628,9 +628,10 @@ class _Converter:
     def _like(self, val: dict) -> dict:
         pattern = val.get("pattern")
         regex = _glob_to_regex(pattern)
-        # `like` on an attribute holds if any of its values matches.
+        # `like` on an attribute holds if any of its values matches. ACAL's string-regexp-match
+        # takes the string first and the regular expression second (ACAL Core, Annex C).
         return _bags.lift(f"{_FN}:string-regexp-match", "string",
-                          {"Value": regex}, self._expr(val["left"]), equality=False)
+                          self._expr(val["left"]), {"Value": regex}, equality=False)
 
     def _if_then_else(self, val: dict) -> dict:
         cond = _bags.reduce(self._expr(val["if"]), "boolean")

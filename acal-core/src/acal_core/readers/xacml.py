@@ -25,6 +25,7 @@ from typing import Any
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
 from ..report import ContentChangeWarning
+from ._swapped import SWAPPED_FUNCTIONS
 from ._xacml_identifiers import RESULTS, classify, optional_datatype, remap_identifier
 
 
@@ -79,14 +80,8 @@ _EXTENSION_NOTE = (
     "XACML; nothing in the conversion checks that."
 )
 
-_SWAPPED_FUNCTIONS = frozenset(
-    f"urn:oasis:names:tc:acal:1.0:function:{name}" for name in (
-        "string-starts-with", "anyURI-starts-with", "string-ends-with", "anyURI-ends-with",
-        "string-contains", "anyURI-contains", "x500Name-match", "rfc822Name-match",
-        "string-regexp-match", "anyURI-regexp-match", "ipAddress-regexp-match",
-        "dnsName-regexp-match", "rfc822Name-regexp-match", "x500Name-regexp-match",
-    )
-)
+# The list is shared with the other readers that write these functions in XACML's order.
+_SWAPPED_FUNCTIONS = SWAPPED_FUNCTIONS
 # Higher-order functions that treat their two value arguments symmetrically: swapping the
 # arguments of the function they apply is the same as swapping their own two value
 # arguments. all-of-any and any-of-all are not symmetric.

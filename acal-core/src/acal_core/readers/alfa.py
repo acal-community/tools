@@ -34,6 +34,7 @@ from lark.exceptions import VisitError
 from acal_rules.functions import SINGLE, signature
 
 from . import _bags
+from ._swapped import swapped
 
 # ---------------------------------------------------------------------------
 # Exception types
@@ -1428,6 +1429,10 @@ class AlfaTransformer(Transformer):
                 f"Unknown ALFA function {name!r}. Mapping to {fn_id!r}. "
                 "Add to _NAMED_FUNCTION_MAP if an ACAL equivalent exists."
             )
+        if swapped(fn_id) and len(args) == 2:
+            # ALFA writes these in XACML's order, pattern first (system.alfa declares
+            # anyURIStartsWith : string anyURI); ACAL takes the candidate first.
+            args = [args[1], args[0]]
         apply: dict = {"FunctionId": fn_id}
         if args:
             apply["Argument"] = [

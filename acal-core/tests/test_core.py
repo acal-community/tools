@@ -726,10 +726,11 @@ def _alfa_text(tmp_path, body):
 
 def test_alfa_named_call_reduces_a_bag_by_the_function_signature(tmp_path):
     """Every function taking single values reduces a bag argument, not only the comparisons
-    a hand-kept list once named: string-starts-with was passed a bag before."""
+    a hand-kept list once named: string-starts-with was passed a bag before. ALFA writes the
+    prefix first (XACML's order); ACAL takes the string first, so the reader swaps them."""
     doc = _alfa_text(tmp_path, """    rule R {
       permit
-      condition stringStartsWith(Attributes.subject.role, "adm")
+      condition stringStartsWith("adm", Attributes.subject.role)
     }""")
     first, second = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"]
     assert first["Apply"]["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-one-and-only"
@@ -741,7 +742,7 @@ def test_alfa_named_call_reduces_a_bag_held_in_a_variable(tmp_path):
     doc = _alfa_text(tmp_path, """    var r = Attributes.subject.role;
     rule R {
       permit
-      condition stringStartsWith(variable(r), "adm")
+      condition stringStartsWith("adm", variable(r))
     }""")
     first, _ = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"]
     assert first["Apply"]["FunctionId"] == "urn:oasis:names:tc:acal:1.0:function:string-one-and-only"
