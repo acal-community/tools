@@ -70,6 +70,12 @@ The knowledge that drives all of this is not scattered through code — it is **
 | [0006](0006-decisions-as-data.md) | Conversion decisions are data, not flags |
 | [0007](0007-inert-facts-never-ride-evaluated-constructs.md) | Inert facts never ride evaluated constructs |
 
+## Rationale
+
+- **[Why the ACAL converter is a deterministic tool, not a model](why-a-deterministic-converter.md)**
+  — why conversion is done by explicit rules rather than a language model, what a conversion
+  promises and what it does not yet show, and where a model does belong.
+
 ## Related
 
 - [`../../acal-core/docs/policy-language-expressiveness.md`](../../acal-core/docs/policy-language-expressiveness.md) — the per-language gap analyses these principles produce.

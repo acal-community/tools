@@ -43,16 +43,14 @@ copy-paste command and what its output means for each:
 The pages should say that conversion **from** other policy languages (ALFA, Cedar and those
 below) into ACAL is work in progress.
 
-## Next: why this is a deterministic tool (the last step of the first release)
+## Done: why this is a deterministic tool
 
-The rationale for building a deterministic converter instead of a model-based one is currently
-several working assessments, side by side in [`diary/docs/rationale/`](diary/docs/rationale/).
-The last step of the first release reviews them all with a red-team pass by models from other
-labs, then aggregates, refines and summarizes them into one tracked document. That document
-explains why the tool exists and why conversion is not simply "model based": the differences
-between XACML and ACAL form a closed, specified set; each is converted exactly, converted and
-reported, or refused, never silently; and a model's place is explaining the change report, not
-writing the policy.
+The rationale for a deterministic converter instead of a model-based one is in
+[`docs/design/why-a-deterministic-converter.md`](docs/design/why-a-deterministic-converter.md):
+three working assessments, reviewed by models from other labs and aggregated into one document.
+Its limits section lists what is still to do: a decision oracle, policy-level consequence in the
+notes, an explicit acceptance gate, a note for vendor extensions, and reconciling the "superset"
+wording elsewhere in the documentation.
 
 ## Next: an ACAL PDP and a decision harness
 

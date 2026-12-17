@@ -6,8 +6,8 @@ commit into `corpus/.cache/` (git-ignored).
 | Source | What | From | Licence of the repository |
 |---|---|---|---|
 | `authzforce` | about 500 XACML 3.0 policies: most are the XACML 2.0 conformance tests upgraded to XACML 3.0 by AuthzForce, whose README credits AT&T's XACML test project (MIT License) for the originals; the rest test optional and custom features | [authzforce/core](https://github.com/authzforce/core), `pdp-testutils/src/test/resources` | Apache License 2.0 |
-| `oasis-xacml1` | the OASIS Conformance Tests for XACML 1.0 and 1.1, in the 1.0 namespaces: 372 tests, each a policy (with any policies it references), a request and the expected response | [apache/casbin-xacml-to-casbin-translator](https://github.com/apache/casbin-xacml-to-casbin-translator), `ConformanceTests` | Apache License 2.0 |
-| `oasis-xacml2` | the OASIS XACML 2.0 conformance tests, in the 2.0 namespaces: the same 372 tests | [policy4j/xacml4j](https://github.com/policy4j/xacml4j), `xacml-conformance-tests/src/test/resources/oasis-xacml20-compat-test` | GNU LGPL 3.0 |
+| `oasis-xacml1` | the OASIS Conformance Tests for XACML 1.0 and 1.1, in the 1.0 namespaces: 374 tests, each a policy (or, for two, a pair of initial policies) with any policies it references, a request and the expected response | [apache/casbin-xacml-to-casbin-translator](https://github.com/apache/casbin-xacml-to-casbin-translator), `ConformanceTests` | Apache License 2.0 |
+| `oasis-xacml2` | the OASIS XACML 2.0 conformance tests, in the 2.0 namespaces: the same 374 tests | [policy4j/xacml4j](https://github.com/policy4j/xacml4j), `xacml-conformance-tests/src/test/resources/oasis-xacml20-compat-test` | GNU LGPL 3.0 |
 
 ```bash
 python corpus/fetch.py                  # every source; or name some: python corpus/fetch.py oasis-xacml2
