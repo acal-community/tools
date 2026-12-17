@@ -105,9 +105,10 @@ acal_features:
     note: >
       XACML 3.0 selectors are XPath, but XACML 3.0 names only XPath 1.0 and 2.0, so a policy
       whose XPathPolicyDefaults declare XPath 3.0 or 3.1 cannot be expressed. On import the
-      XPath 2.0 identifier is translated, XPath 1.0 is a hard error where XPath is used (an
-      unused declaration is dropped), xpath-node-match's
-      arguments are reordered, and xpathExpression literals are not yet converted.
+      XPath 2.0 identifier is translated; XPath 1.0 converts to XPath 2.0, with a note, when
+      every expression it governs is a location path that selects the same nodes under both
+      (under stated preconditions), and is refused otherwise; an unused declaration is
+      dropped; xpath-node-match's arguments are reordered; xpathExpression literals convert.
 
   JSONPathAttributeSelector:
     exportable: false

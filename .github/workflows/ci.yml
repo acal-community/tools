@@ -42,8 +42,8 @@ jobs:
 
       # acal-convert and acal-explain declare `acal-core` as a dependency by name, so acal-core
       # must be installed (editable) first or pip would try to fetch it from PyPI. The [dev]
-      # extra of acal-core pulls cedarpy (Cedar's parser), so the Cedar reader tests actually
-      # run instead of skipping.
+      # extra of acal-core pulls the optional importers' parsers (cedarpy for Cedar, lark for
+      # ALFA), so their tests actually run instead of skipping or failing.
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
@@ -57,8 +57,8 @@ jobs:
           pip install -e ./xacml-validator
           pip install -e ./acal-validator[dev]
 
-      - name: Guard — Cedar parser must be importable (or Cedar tests silently skip)
-        run: python -c "import cedarpy; print('cedarpy', getattr(cedarpy, '__version__', '?'))"
+      - name: Guard — Cedar and ALFA parsers must be importable (or their tests skip or fail)
+        run: python -c "import cedarpy, lark; print('cedarpy', getattr(cedarpy, '__version__', '?'), 'lark', lark.__version__)"
 
       # Each package runs as its own step (their tests/test_fixtures.py modules share a
       # basename, which pytest cannot collect in a single invocation). `if: !cancelled()`

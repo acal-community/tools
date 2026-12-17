@@ -60,7 +60,9 @@ _SCRIPT = textwrap.dedent('''
     runner = CliRunner()
     try:
         from acal_converter.cli import main as convert
-    except ImportError:
+    except ModuleNotFoundError as exc:
+        if exc.name != "acal_converter":
+            raise
         convert = None
     if convert is not None:
         help_text = runner.invoke(convert, ["--help"]).output
@@ -71,13 +73,17 @@ _SCRIPT = textwrap.dedent('''
         assert result.exit_code == 0, result.output
     try:
         from acal_explain.cli import main as explain
-    except ImportError:
+    except ModuleNotFoundError as exc:
+        if exc.name != "acal_explain":
+            raise
         explain = None
     if explain is not None:
         assert runner.invoke(explain, ["--help"]).exit_code == 0
     try:
         from acal_validator.cli import main as validate
-    except ImportError:
+    except ModuleNotFoundError as exc:
+        if exc.name != "acal_validator":
+            raise
         validate = None
     if validate is not None:
         assert runner.invoke(validate, ["--help"]).exit_code == 0
@@ -90,6 +96,64 @@ _SCRIPT = textwrap.dedent('''
 
 def test_core_works_with_the_optional_importers_absent():
     script = _SCRIPT.format(optional=OPTIONAL, fixtures=str(FIXTURES))
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert result.stdout.strip().endswith("ok")
+
+
+_NO_PARSERS = textwrap.dedent('''
+    import sys, os
+    for package in ("lark", "cedarpy"):
+        sys.modules[package] = None
+
+    from acal_core.languages import READ_FORMATS
+    assert "alfa" in READ_FORMATS and "cedar" in READ_FORMATS, READ_FORMATS
+
+    from acal_core.readers import detect_format, load, ALFAUnsupportedFeatureError
+    fixtures = {fixtures!r}
+    alfa_file = os.path.join(fixtures, "alfa", "api.alfa")
+    assert detect_format(alfa_file) == "alfa"
+    assert load(os.path.join(fixtures, "ex01-simple-permit.yaml"), "yacal")
+    try:
+        load(alfa_file, "alfa")
+    except ALFAUnsupportedFeatureError as exc:
+        assert "acal-core[alfa]" in str(exc), exc
+    else:
+        raise AssertionError("an ALFA file loaded without lark")
+
+    from acal_core.readers import CedarUnsupportedFeatureError
+    cedar_file = os.path.join(fixtures, "cedar", {cedar!r})
+    assert detect_format(cedar_file) == "cedar"
+    try:
+        load(cedar_file, "cedar")
+    except CedarUnsupportedFeatureError as exc:
+        assert "acal-core[cedar]" in str(exc), exc
+    else:
+        raise AssertionError("a Cedar file loaded without cedarpy")
+
+    from click.testing import CliRunner
+    runner = CliRunner()
+    try:
+        from acal_converter.cli import main as convert
+    except ModuleNotFoundError as exc:
+        if exc.name != "acal_converter":
+            raise
+        convert = None
+    if convert is not None:
+        result = runner.invoke(convert, [alfa_file, "--to", "yacal"])
+        assert result.exit_code == 1, (result.exit_code, result.output)
+        assert "acal-core[alfa]" in result.output, result.output
+        result = runner.invoke(convert, [os.path.join(fixtures, "xacml3/simple-policy.xml"),
+                                         "--to", "yacal"])
+        assert result.exit_code == 0, result.output
+    print("ok")
+''')
+
+
+def test_an_optional_importer_without_its_parser_refuses_with_an_install_hint():
+    """Without its extra installed, an importer still recognises its files and says what to install."""
+    cedar = sorted(p.name for p in (FIXTURES / "cedar").glob("*.cedar"))[0]
+    script = _NO_PARSERS.format(fixtures=str(FIXTURES), cedar=cedar)
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-3000:]
     assert result.stdout.strip().endswith("ok")

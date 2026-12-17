@@ -1,33 +1,51 @@
 # ACAL tools
 
-Tools for working with **ACAL 1.0** access-control policies: validating them, converting other
-policy languages into them, and explaining what a policy does.
+Tools for **ACAL 1.0** access-control policies: validate any ACAL document, and migrate
+policies written in earlier versions of XACML into ACAL.
 
-ACAL 1.0 is a neutral access-control model with three serializations — **XACML 4.0** (XML),
-**YACAL** (YAML), and **JACAL** (JSON). These are the *hub*. Every other policy language —
-XACML 1.0 to 3.0, ALFA, Cedar, and more to come — is a *spoke* that imports into the hub. That
-framing is the spine of the whole toolchain; if you read one thing first, read
-**[the design overview](docs/design/README.md)**.
+ACAL 1.0 has three serializations of one policy model: **XACML 4.0** (XML), **JACAL 1.0**
+(JSON) and **YACAL 1.0** (YAML). The tools:
 
-**Using the tools?** The **[user guide](docs/guide/README.md)** covers installing them,
-validating XACML 4.0, JACAL and YACAL policies, and converting XACML 1.0–3.0 into all three.
+- **validate** XACML 4.0, JACAL and YACAL policies and requests against the full
+  specification, not only its schemas;
+- **convert** XACML 1.0, 1.1, 2.0 and 3.0 policies and requests into XACML 4.0, JACAL and
+  YACAL, reporting every difference from the source that the converter knows of, and
+  refusing what has no ACAL equivalent;
+- **convert between** XACML 4.0, JACAL and YACAL, losslessly.
+
+**Using the tools?** Start with the **[user guide](docs/guide/README.md)**: installing them,
+validating, and migrating XACML. **Why it works this way?** See
+**[the design overview](docs/design/README.md)** and
+**[why the converter is a deterministic tool](docs/design/why-a-deterministic-converter.md)**.
 
 ## Packages
 
 | Package | What it does |
 |---|---|
-| [`acal-core`](acal-core/) | The shared library: readers (XACML, YACAL, JACAL, ALFA, Cedar), writers (YACAL, JACAL), the language registry, and the per-dialect capability matrices. |
-| [`acal-convert`](acal-converter/) | CLI: convert any readable source language to YACAL, JACAL or XACML 4.0. |
-| [`acal-explain`](acal-explain/) | CLI: explain what a policy does in plain English, and report what its source language could not express faithfully in ACAL. |
+| [`acal-validator`](acal-validator/) | `acal-validate`: validates a policy or request in any ACAL serialization, telling XACML 4.0, JACAL and YACAL apart by content. |
+| [`xacml-validator`](xacml-validator/) | `xacml-validate`, for XACML 4.0 (XML): the published XSD 1.1 schemas, assertions included, then the ACAL constraint catalog and model checks. |
+| [`jacal-validator`](jacal-validator/) | `jacal-validate`, for JACAL (JSON). |
+| [`yacal-validator`](yacal-validator/) | `yacal-validate`, for YACAL (YAML). |
 | [`acal-rules`](acal-rules/) | The ACAL model rules every validator shares: the constraint-catalog engine, short-identifier resolution and the supplementary checks. No command line of its own. |
-| [`yacal-validator`](yacal-validator/) | Gold-standard validator for YACAL (YAML) policies. |
-| [`jacal-validator`](jacal-validator/) | Validator for JACAL (JSON) policies. |
-| [`xacml-validator`](xacml-validator/) | Validator for XACML 4.0 (XML) policies: the published XSD 1.1 schemas, assertions included, then the ACAL constraint catalog and model checks. |
-| [`acal-validator`](acal-validator/) | `acal-validate`: one command that validates a policy in any serialization (YACAL, JACAL, XACML 4.0), detected from the file's content, and does nothing else to it. |
+| [`acal-convert`](acal-converter/) | `acal-convert`: converts XACML 1.0–3.0 into XACML 4.0, JACAL or YACAL, and between the three. |
+| [`acal-core`](acal-core/) | The library behind conversion: readers, writers, the language registry, and the capability matrices. |
+| [`acal-explain`](acal-explain/) | `acal-explain`: describes in plain English what a policy does, and what its conversion changed, using a language model you configure. Optional. |
 
-Each package installs on its own (`pip install -e ./<package>`) and has its own tests. Packages share code within this repo where the logic is the same for all of them, as `acal-core` does for the readers and writers.
+The packages install from source, in dependency order (`acal-rules` first, then `acal-core`);
+the [user guide](docs/guide/1-setup.md) gives the commands. Each package has its own tests.
 
-[`corpus/`](corpus/) runs real XACML policies through conversion to XACML 4.0, JACAL and YACAL and all three validators, against tables of expected outcomes: AuthzForce's XACML 3.0 test resources and the OASIS conformance tests for XACML 1.0/1.1 and 2.0, each fetched at a pinned commit.
+[`corpus/`](corpus/) runs real XACML policies through conversion to XACML 4.0, JACAL and YACAL
+and all three validators, against tables of expected outcomes: the OASIS conformance tests for
+XACML 1.0/1.1 and 2.0, and AuthzForce's XACML 3.0 test resources, each fetched at a pinned commit.
+
+### Other policy languages
+
+`acal-core` also has importers for two languages outside the XACML family, ALFA and Cedar. They
+are optional, separate from the core and not needed for anything above, and they are
+**alpha**: they are tested, but they rest on many decisions about how those languages map to
+ACAL that implementers of those languages may not accept, and they need further discovery before
+they count as supported. Support for further policy languages is being considered for the
+future.
 
 ## Other tools
 
@@ -72,7 +90,8 @@ The **structural decisions** that define how conversion works — and, just as i
 they commit us to — are documented as Architecture Decision Records:
 
 - **[Design overview and ADR index](docs/design/README.md)** — start here.
-- Per-language gap analyses: [`acal-core/docs/policy-language-expressiveness.md`](acal-core/docs/policy-language-expressiveness.md).
+- **[Why the converter is a deterministic tool, not a model](docs/design/why-a-deterministic-converter.md)**.
+- What each XACML version can and cannot say in ACAL: [`acal-core/docs/policy-language-expressiveness.md`](acal-core/docs/policy-language-expressiveness.md).
 - The machine-readable capability matrices: [`acal-core/capabilities/`](acal-core/capabilities/).
 
 The load-bearing commitment across all of it: the artifact is access-control policy, so the
@@ -81,14 +100,14 @@ does not quietly convert a policy into a different one.
 
 ## Roadmap
 
-See [`ROADMAP.md`](ROADMAP.md): an XACML 4.0 writer, an ACAL export tool, interactive
-conversion (`acal-decisions` + `acal-web`), and further language imports.
+See [`ROADMAP.md`](ROADMAP.md): next, a policy decision point for ACAL and a harness that
+compares a converted policy's decisions with its source's; an explicit acceptance step for
+conversions that change meaning; and, being considered for the future, further policy languages.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). New source languages are added with the
-`/import-model` process; readers live in `acal-core` and every language is registered once in
-`acal-core/src/acal_core/languages.py`.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Readers live in `acal-core`, and every language is
+registered once in `acal-core/src/acal_core/languages.py`.
 
 ## License
 

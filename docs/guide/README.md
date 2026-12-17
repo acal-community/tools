@@ -18,8 +18,11 @@ The files the examples use are in [`examples/`](examples/), written for this gui
 
 ## What a conversion promises
 
-A conversion either produces a valid ACAL document or refuses, and it never changes a policy
-silently. Every difference from the source is reported:
+A conversion either produces a valid ACAL document or refuses, and it makes no change it knows
+of without reporting it: every difference from the source that the converter knows of is
+reported. That is
+not yet proof that a converted policy decides as its source; nothing yet compares their
+decisions (see the [roadmap](../../ROADMAP.md)). The report has three parts:
 
 - **content changes**: values the policy shares with requests and enforcement points (an
   issuer, an attribute id) that had to change so the output is valid ACAL. You must make the
@@ -29,8 +32,11 @@ silently. Every difference from the source is reported:
 - **refusals**: constructs ACAL has nothing equivalent for, or that would change decisions
   unless you opt in.
 
-## Work in progress
+## Other policy languages
 
-Converting **from other policy languages** into ACAL (ALFA, Cedar, and others on the
-[roadmap](../../ROADMAP.md)) is work in progress. The readers exist, but this guide covers XACML
-only. Converting ACAL **out** to other languages is not built yet.
+Optional importers for ALFA and Cedar are included, but they are not part of the core migration
+path, and this guide covers XACML only. They are **alpha**: they are tested, but they rest on
+many decisions about how those languages map to ACAL that implementers of those languages may
+not accept, and they need further discovery before they count as supported. Support for further
+languages is being considered for the future (see the [roadmap](../../ROADMAP.md)).
+Converting ACAL **out** to other languages is not built yet.

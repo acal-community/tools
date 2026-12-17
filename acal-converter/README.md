@@ -1,6 +1,7 @@
 # acal-converter
 
-Converts policy documents between ACAL serialization formats, and reads legacy XACML policies into ACAL.
+Migrates XACML 1.0, 1.1, 2.0 and 3.0 policies and requests into ACAL, and converts between the ACAL
+serializations: XACML 4.0, JACAL and YACAL.
 
 ## Supported conversions
 
@@ -9,11 +10,13 @@ Converts policy documents between ACAL serialization formats, and reads legacy X
 | YACAL (`.yaml`) | JACAL (`.json`) | ↔ bidirectional | Lossless round-trip |
 | JACAL (`.json`) | YACAL (`.yaml`) | ↔ bidirectional | Lossless round-trip |
 | XACML 1.0, 1.1, 2.0, 3.0 and 4.0 (`.xml`) | YACAL, JACAL or XACML 4.0 | ↔ XACML 4.0 is also an output | Version detected from namespace (`XACMLVersion` enum; 1.0 and 1.1 share one); earlier identifiers convert as [XACML identifiers](#xacml-identifiers) describes |
-| Axiomatics PDP 7.x ALFA dialect (`.alfa`) | YACAL or JACAL | → input only | See [ALFA input](#alfa-input) |
 
 YACAL and JACAL represent the same ACAL data model — one in YAML, one in JSON. Conversion between them is always lossless.
 
-XACML 1.x, 2.0 and 3.0, ALFA and Cedar are input-only: they are foreign languages the tools import. XACML 4.0 is both read and written, as the XML serialization of ACAL. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
+XACML 1.x, 2.0 and 3.0 are input-only: the converter migrates them into ACAL and never writes them. XACML 4.0 is both read and written, as the XML serialization of ACAL. See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for the gap analysis and rationale.
+
+The converter can also read other policy languages through optional importers (ALFA and Cedar
+today). They are not part of the core migration path; see [Optional importers](#optional-importers).
 
 ---
 
@@ -45,24 +48,26 @@ acal-convert [OPTIONS] FILE
 
 | Option | Description |
 |---|---|
-| `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`. Auto-detected from file content if omitted. |
+| `--from FORMAT` | Input format: `xacml`, `yacal`, or `jacal`; also `alfa` and `cedar`, the optional importers, which need their `acal-core` extras to read a file. Auto-detected from file content if omitted. |
 | `--to FORMAT` | **Required.** Output format: `yacal`, `jacal` or `xacml` (always XACML 4.0, the hub's XML serialization; earlier versions are never written). |
 | `--strict` / `--no-strict` | Refuse every construct that is not converted exactly: anything with a conversion note, and every content change. Because ACAL lists no XACML combining algorithm as equivalent, this refuses every XACML 1.x–3.0 policy. Default: `--no-strict`. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
 | `--accept-semantic-changes` | Convert XACML constructs whose results ACAL defines differently in normal evaluation, reporting each. Without it they are refused. See [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning). |
-| `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (Cedar attribute names; ALFA and XACML 1.x–3.0 ids such as `"role"`). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
+| `--id-base URI` | Base for attribute ids the source cannot supply as valid URIs (XACML 1.x–3.0 ids such as `"role"`, and the optional importers' ids). Each becomes `<base><name>`. Default: `https://github.com/acal-community/tools/id/attribute/`. See [Attribute ids](#attribute-ids). |
 | `--full-uris` | Write those ids out in full instead of as `{attr}<name>`. |
 | `--category-base URI` | Base for XACML 1.x–3.0 attribute categories that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/category/`. See [Content changes](#content-changes). |
 | `--notice-id-base URI` | Base for XACML 1.x–3.0 ObligationIds and AdviceIds that are not absolute URIs. Default: `https://github.com/acal-community/tools/id/notice/`. See [Content changes](#content-changes). |
-| `--policy-id-base URI` | Base for policy ids the source names rather than identifies (ALFA). Each policy's dotted name becomes `<base><name>`, and every reference to it the same. Default: `https://github.com/acal-community/tools/id/policy/`. See [Policy ids](#policy-ids). |
+| `--policy-id-base URI` | Base for policy ids that are not absolute URIs (an XACML 2.0 or 3.0 `PolicyId="root"`). Each becomes `<base><name>`, and every reference to it the same. Default: `https://github.com/acal-community/tools/id/policy/`. See [Policy ids](#policy-ids). |
 | `-o FILE`, `--output FILE` | Write output to `FILE` (default: stdout) |
 | `--provenance` | Stamp source language, tool version and the conversion report into a `Metadata` property, so fidelity travels with the document. See [Provenance](#provenance). |
 | `--validate` | Validate the output with the appropriate ACAL validator (requires `-o`) |
 | `--help` | Show help and exit |
 
+`--include`, `--debug` and `--fail-closed` belong to the optional importers, and appear only when
+an importer that takes them is present; see [Optional importers](#optional-importers).
+
 ### Attribute ids
 
-An ACAL attribute id is an absolute URI, or a short identifier that resolves to one. Cedar has
-attribute names but no ids, ALFA lets an author declare any string as an id, and XACML 1.x–3.0
+An ACAL attribute id is an absolute URI, or a short identifier that resolves to one. XACML 1.x–3.0
 allowed relative ids such as `role` (compared as plain strings). The converter qualifies such
 ids as `<base><name>`. An id that is already valid is left as it is: an absolute URI, and for
 `urn:` ids one whose namespace identifier has RFC 8141 syntax (registration is not checked).
@@ -79,29 +84,18 @@ so a single converted policy arrives wrapped in one, and every policy that uses 
 references the set. `--full-uris` writes each id out in full instead, with no set.
 
 Whoever builds requests for the converted policy must send the new ids. The mapping (source id
-to ACAL id) is in the conversion report, and `--provenance` stamps it into the document. For
-ALFA and XACML each qualified id is also a fidelity note, since the author chose it, and
-`--strict` refuses to convert instead. Cedar's ids are the reader's own convention, so they are not
-reported as a loss.
+to ACAL id) is in the conversion report, and `--provenance` stamps it into the document. Each
+qualified XACML id is also a fidelity note, since the author chose it, and `--strict` refuses to
+convert instead. The optional importers qualify ids the same way; see
+[Optional importers](#optional-importers).
 
 ### Policy ids
 
 ACAL types a `PolicyId`, and the `Id` of a policy reference, as an absolute URI; short
-identifiers are not allowed there. An ALFA policy has a name, not an id: `policy root` inside
-`namespace demo` is `demo.root`. The converter qualifies it as `<base><name>`, percent-encoded
-as for attribute ids, so with the default base it becomes
-`https://github.com/acal-community/tools/id/policy/demo.root`. Every reference is rewritten the
-same way. A reference is first resolved the way ALFA resolves it, against its enclosing
-namespace and then each one outside it. Pass the file that defines a referenced policy with
-`--include`, and the reference matches the PolicyId that file gets when converted with the same
-base. A reference that resolves to no declared policy is a fidelity note, and `--strict`
-refuses it: without its file, the reader can't tell `records` inside `axiomatics.demo` (relative)
-from `aerospace.aerospace` (absolute). The rewrite itself is not reported as a loss, since the source had no policy id
-to keep, and `--strict` allows it. The mapping is in the conversion report, and
-`--provenance` stamps it into the document.
+identifiers are not allowed there.
 
 XACML 2.0 and 3.0 typed PolicyId as `xs:anyURI`, which allows a relative id such as `root`.
-Those are qualified the same way, `<base>root`, with every `PolicyIdReference` and
+Those are qualified as `<base>root`, percent-encoded as for attribute ids, with every `PolicyIdReference` and
 `PolicySetIdReference` to them. References match exactly, so a referenced policy converted
 separately with the same `--policy-id-base` gets the same id. The author chose the id, so each
 rewrite is a conversion note, and `--strict` refuses it.
@@ -157,8 +151,9 @@ by pattern:
 
 ### How conversion treats differences in meaning
 
-A conversion either fails or yields a conforming policy, and every difference from the source is
-reported. What it does with a construct ACAL defines differently depends on when the difference
+A conversion either fails or yields a conforming policy, and every difference from the source that
+the converter knows of is reported. (Nothing yet compares a converted policy's decisions with its
+source's; see the [roadmap](../ROADMAP.md).) What it does with a construct ACAL defines differently depends on when the difference
 can show:
 
 | The difference shows… | Constructs | Default | `--accept-semantic-changes` | `--strict` |
@@ -351,43 +346,67 @@ Conversion between YACAL, JACAL and XACML 4.0 is lossless in every direction: XA
 
 ## Provenance
 
-By default, what a conversion lost is reported to stderr and then gone. Convert an ALFA
-policy to YACAL and the resulting document has no memory that it was ever ALFA:
+By default, what a conversion lost is reported to stderr and then gone. Convert an XACML 2.0
+policy to YACAL and the resulting document has no memory that it was ever XACML 2.0:
 
 ```bash
-acal-convert policy.alfa --to yacal -o policy.yaml   # notes printed, then lost
-acal-explain policy.yaml                             # no idea this was ever ALFA
+acal-convert policy.xml --to yacal -o policy.yaml   # notes printed, then lost
+acal-explain policy.yaml                            # no idea this was ever XACML 2.0
 ```
 
 `--provenance` stamps that record into the document itself, in a `Metadata` property, so
 the fact survives the process that found it:
 
 ```bash
-acal-convert policy.alfa --to yacal --provenance -o policy.yaml
+acal-convert policy.xml --to yacal --provenance -o policy.yaml
 ```
 
 (Reading it back is `acal_core.metadata.provenance()`. No CLI surfaces it yet —
 `acal-explain` does not read `Metadata`.)
 
+For [the guide's XACML 2.0 records policy](../docs/guide/examples/records-policy-xacml2.xml):
+
 ```yaml
 Policy:
-  PolicyId: com.example.XPathTypePolicy
+  PolicyId: urn:example:policy:records
   # ... the policy, unchanged ...
   Metadata:
     Attribute:
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-language
-        Value: [alfa]
+        Value: [xacml]
+      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-dialect
+        Value: [xacml-2.0]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:tool
         Value: [acal-convert/0.2.0]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:fidelity
         Value: [lossy]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:conversion-report
-        Value: ['[{"kind":"lossy","message":"Attribute ''docPath'' declares type ''xpath''…"}]']
+        Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https:_x002F__x002F_directory.hospital.example''…"}]']
+      - AttributeId: https://github.com/acal-community/tools/id/provenance/issuers
+        Value: ['{"https://directory.hospital.example":"https:_x002F__x002F_directory.hospital.example"}']
 ```
+
+The values the conversion rewrote are stamped as mappings, old value to new, so whoever builds
+requests for the converted policy can apply them: `attribute-ids`, `policy-ids`, `issuers`,
+`category-ids` and `notice-ids`, each under `https://github.com/acal-community/tools/id/provenance/`.
 
 `Metadata` is non-normative: a PDP must evaluate the enclosing object exactly as if the
 property were absent. That is what distinguishes it from `PolicyIssuer`, which a PDP
 lacking the Administration and Delegation profile must reject outright.
+
+Three shapes are deliberate and worth knowing:
+
+- **Attributes only, never `Content`.** ACAL makes `ContentType` support optional (§7.34),
+  and the JSON schema tells implementers they may delete the subschema outright. Metadata
+  that lived in `Content` would depend on a feature implementations may not have.
+- **No new datatype.** The conversion report is a JSON string at the default `string`
+  datatype; the `AttributeId` defines its format by convention. Minting a datatype for it
+  would pull a metadata blob into the type system, where datatypes carry equality and
+  matching functions.
+- **Two namespaces.** The generic facts sit under `urn:oasis:names:tc:acal:1.0:provenance:`
+  — that namespace is TC-assigned, so only facts worth standardising belong in it. The
+  mappings above, and an optional importer's symbol table, have shapes this toolchain defines,
+  so they sit under `https://github.com/acal-community/tools/id/provenance/` instead.
 
 ### Validating stamped output
 
@@ -414,7 +433,54 @@ PASS  YACAL v1.0 (YAML) + UNADOPTED proposal 'metadata' — policy.yaml
 The fragments the validator applies are the same files the TC reviews, so the
 demonstration cannot drift from the proposal.
 
-### ALFA declarations
+---
+
+## Optional importers
+
+The converter's core is XACML migration and conversion between the ACAL serializations. The
+importers below are optional modules, registered in `acal_core.languages`, and they are
+**alpha**: they are tested, but they rest on many decisions about how those languages map to
+ACAL that implementers of those languages may not accept, and they need further discovery before
+they count as supported. Support for further policy languages is being considered for the
+future. The core reads, writes and converts the
+same way with them absent, and their options (`--include`, `--debug`, `--fail-closed`) appear
+only when an importer that takes them is present.
+
+### ALFA
+
+ALFA (Abbreviated Language for Authorization) is a concise DSL for authoring XACML/ACAL policies, used by the Axiomatics PDP toolchain. `acal-convert` reads the **Axiomatics PDP 7.x ALFA dialect** as documented on [alfa.guide](https://alfa.guide/). It needs the `alfa` extra: `pip install -e "./acal-core[alfa]"`.
+
+```bash
+# Simple conversion
+acal-convert --from alfa --to yacal my-policy.alfa
+
+# With attribute registries (resolves shorthand attribute names)
+acal-convert --from alfa --to yacal \
+    --include standard-attributes.alfa \
+    --include attributes.alfa \
+    my-policy.alfa
+```
+
+The `--include` flag loads additional ALFA files (attribute registries, standard namespace declarations like `system.alfa`) for symbol resolution. These files are not converted — they only contribute to the attribute, obligation, and advice symbol table used by the main policy file. They also contribute the policies they declare, so a reference to one resolves. A declaration library converted on its own, as the main file, is refused: it has no policy, so there is no ACAL document to write.
+
+See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for full coverage details: all 9 combining algorithms, complete function map, bag overloading semantics, and gap dispositions.
+
+An ALFA policy has a name, not an id: `policy root` inside `namespace demo` is `demo.root`. The
+converter qualifies it with `--policy-id-base` as `<base><name>`, percent-encoded as for
+attribute ids, so with the default base it becomes
+`https://github.com/acal-community/tools/id/policy/demo.root`. Every reference is rewritten the
+same way. A reference is first resolved the way ALFA resolves it, against its enclosing
+namespace and then each one outside it. Pass the file that defines a referenced policy with
+`--include`, and the reference matches the PolicyId that file gets when converted with the same
+base. A reference that resolves to no declared policy is a fidelity note, and `--strict`
+refuses it: without its file, the reader can't tell `records` inside `axiomatics.demo` (relative)
+from `aerospace.aerospace` (absolute). The rewrite itself is not reported as a loss, since the
+source had no policy id to keep, and `--strict` allows it.
+
+ALFA lets an author declare any string as an attribute id; one that is not an absolute URI is
+qualified with `--id-base`, as an XACML id is, and reported the same way.
+
+#### ALFA declarations and provenance
 
 An ALFA attribute declaration binds four facts, and conversion spends three of them —
 the short name is resolved away, and `category` and `type` are copied onto every
@@ -438,40 +504,11 @@ attribute docPath {
 This is what lets the proposal leave `ShortIdType` alone. It **preserves** what a writer
 back to ALFA would need; it does not restore ALFA, and there is no ALFA writer.
 
-Three shapes are deliberate and worth knowing:
+### Cedar
 
-- **Attributes only, never `Content`.** ACAL makes `ContentType` support optional (§7.34),
-  and the JSON schema tells implementers they may delete the subschema outright. Metadata
-  that lived in `Content` would depend on a feature implementations may not have.
-- **No new datatype.** The conversion report is a JSON string at the default `string`
-  datatype; the `AttributeId` defines its format by convention. Minting a datatype for it
-  would pull a metadata blob into the type system, where datatypes carry equality and
-  matching functions.
-- **Two namespaces.** The generic facts sit under `urn:oasis:names:tc:acal:1.0:provenance:`
-  — that namespace is TC-assigned, so only facts worth standardising belong in it. The
-  symbol table's shape is defined by this toolchain, so it sits under
-  `https://github.com/acal-community/tools/id/provenance/` instead.
-
----
-
-## ALFA input
-
-ALFA (Abbreviated Language for Authorization) is a concise DSL for authoring XACML/ACAL policies, used by the Axiomatics PDP toolchain. `acal-convert` reads the **Axiomatics PDP 7.x ALFA dialect** as documented on [alfa.guide](https://alfa.guide/).
-
-```bash
-# Simple conversion
-acal-convert --from alfa --to yacal my-policy.alfa
-
-# With attribute registries (resolves shorthand attribute names)
-acal-convert --from alfa --to yacal \
-    --include standard-attributes.alfa \
-    --include attributes.alfa \
-    my-policy.alfa
-```
-
-The `--include` flag loads additional ALFA files (attribute registries, standard namespace declarations like `system.alfa`) for symbol resolution. These files are not converted — they only contribute to the attribute, obligation, and advice symbol table used by the main policy file. They also contribute the policies they declare, so a reference to one resolves. A declaration library converted on its own, as the main file, is refused: it has no policy, so there is no ACAL document to write.
-
-See [acal-core/docs/policy-language-expressiveness.md](../acal-core/docs/policy-language-expressiveness.md) for full coverage details: all 9 combining algorithms, complete function map, bag overloading semantics, and gap dispositions.
+Cedar has attribute names but no ids. The Cedar importer qualifies each name with `--id-base`;
+those ids are the importer's own convention, so they are not reported as a loss. It needs the
+`cedar` extra: `pip install -e "./acal-core[cedar]"`.
 
 ---
 
@@ -536,7 +573,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The test suite (`tests/test_converter.py`) covers:
+The converter's own tests (`tests/test_cli.py`) cover the CLI; the readers and writers are tested in
+[acal-core](../acal-core/). Between them, the two suites cover:
 
 - YACAL reader: CommentedMap is stripped to plain dict
 - JACAL reader: standard JSON loading

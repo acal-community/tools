@@ -1,21 +1,22 @@
 [project]
 name = "acal-core"
-version = "0.1.0"
-description = "Core readers and writers for ACAL policy formats (XACML, YACAL, JACAL, ALFA)"
+version = "0.2.0"
+description = "Readers and writers for ACAL (XACML 4.0, JACAL, YACAL), migration from XACML 1.0-3.0, and optional importers"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
     "acal-rules",
-    "lark>=1.1",
     "ruamel.yaml>=0.18",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "cedarpy>=4.0"]
-# Cedar parsing uses Cedar's own Rust parser via cedarpy (a compiled wheel). It is optional
-# so the base install stays lightweight; readers/cedar.py raises a clear install hint if a
-# .cedar file is loaded without it.
+dev = ["pytest>=8.0", "cedarpy>=4.0", "lark>=1.1"]
+# The optional importers' parsers. Each is an extra so the base install (XACML migration and
+# the ACAL serializations) carries neither; readers/alfa.py and readers/cedar.py raise a clear
+# install hint if a file is loaded without its parser.
+alfa = ["lark>=1.1"]
+# Cedar parsing uses Cedar's own Rust parser via cedarpy (a compiled wheel).
 cedar = ["cedarpy>=4.0"]
 
 [build-system]

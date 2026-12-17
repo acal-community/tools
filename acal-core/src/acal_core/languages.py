@@ -22,7 +22,8 @@ Registering here is the only step needed to make a language visible everywhere; 
 downstream keeps its own format list.
 
 An optional importer (``optional=True``) is self-contained, and the core never imports it: its
-reader module (``readers/<name>.py``), its capability matrix, its fixtures and tests
+reader module (``readers/<name>.py``, and any private module it loads, such as
+``readers/_alfa_parser.py``), the extra holding its parser, its capability matrix, its fixtures and tests
 (``tests/fixtures/<name>/``, ``tests/test_<name>*.py``), and its two entries here. The test
 ``test_optional_importers_are_separable`` checks that XACML and ACAL work with every optional
 importer's module absent.

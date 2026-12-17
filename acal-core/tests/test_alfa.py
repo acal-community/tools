@@ -9,6 +9,9 @@ from pathlib import Path
 
 import pytest
 
+# The ALFA importer's parser is the `alfa` extra (in `dev` too); CI checks it is installed.
+pytest.importorskip("lark")
+
 from acal_core.readers import detect_format, detect_format_from_bytes, load, load_with_report
 
 from acal_core.readers.alfa import load as load_alfa, ALFAUnsupportedFeatureError, ALFASyntaxError
@@ -618,7 +621,7 @@ _DECLARATION_LIBRARIES = (
 @pytest.mark.parametrize("name", _DECLARATION_LIBRARIES)
 def test_alfa_declaration_library_parses_cleanly_as_an_include(name):
     """Valid ALFA whose declarations an --include reads with no warning."""
-    from acal_core.readers.alfa import _PARSER, _collect_symbols
+    from acal_core.readers._alfa_parser import _PARSER, _collect_symbols
 
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")

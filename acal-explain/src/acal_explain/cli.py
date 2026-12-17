@@ -90,8 +90,9 @@ def _importer_option(option: str, *param_decls, **attrs):
     default=DEFAULT_ATTRIBUTE_ID_BASE,
     show_default=True,
     help=(
-        "Base URI for attribute ids the source language cannot supply as URIs (Cedar "
-        "attribute names, non-URI ALFA ids). Same meaning as acal-convert --id-base, so the "
+        "Base URI for attribute ids that are not absolute URIs (an XACML 1.x-3.0 "
+        "AttributeId=\"role\", and the optional importers' ids). Same meaning as "
+        "acal-convert --id-base, so the "
         "policy explained is the policy acal-convert writes."
     ),
 )
@@ -100,10 +101,9 @@ def _importer_option(option: str, *param_decls, **attrs):
     default=DEFAULT_POLICY_ID_BASE,
     show_default=True,
     help=(
-        "Base URI for policy ids that are not absolute URIs: an ALFA policy 'root' in "
-        "namespace 'demo' gets the PolicyId <base>demo.root, and an XACML 2.0/3.0 "
-        "PolicyId=\"root\" gets <base>root; every reference to it is rewritten the same. "
-        "The XACML rewrite is reported, and refused under --strict."
+        "Base URI for policy ids that are not absolute URIs: an XACML 2.0/3.0 "
+        "PolicyId=\"root\" gets <base>root, and every reference to it is rewritten the "
+        "same; the rewrite is reported, and refused under --strict."
     ),
 )
 @click.option(

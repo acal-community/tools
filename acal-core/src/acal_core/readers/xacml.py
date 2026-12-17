@@ -2,12 +2,12 @@
 XACML reader — converts an XACML document to a neutral ACAL dict.
 
 load() detects the version from the namespace. XACML 4.0, the XML serialization of ACAL 1.0,
-is read by xacml4.Reader, the exact inverse of the XACML 4.0 writer. XACML 2.0 and 3.0 are
-foreign languages, converted here with structural mapping and identifier remapping.
+is read by xacml4.Reader, the exact inverse of the XACML 4.0 writer. XACML 1.0/1.1, 2.0 and
+3.0 are foreign languages, converted here with structural mapping and identifier remapping.
 
 XACMLVersion enum drives namespace detection, remapping behavior, and
-unsupported-feature checks. The internal ACAL dict is version-agnostic
-(except for optional SourceVersion metadata).
+unsupported-feature checks. The internal ACAL dict is version-agnostic; the source dialect
+is recorded in the conversion report.
 
 Unsupported constructs raise XACMLUnsupportedFeatureError. This is deliberate
 to avoid silent data loss.
@@ -388,10 +388,12 @@ def available() -> bool:
 
 
 def load(path: str, strict: bool = False, accept_semantic_changes: bool = False) -> dict[str, Any]:
-    """Parse an XACML 2.0, 3.0 or 4.0 file and return a neutral ACAL dict.
+    """Parse an XACML 1.0, 1.1, 2.0, 3.0 or 4.0 file and return a neutral ACAL dict.
 
-    If strict=True, deprecated but semantically harmless constructs
-    (e.g. IncludeInResult) raise XACMLUnsupportedFeatureError.
+    If strict=True, every construct converted with a note or a content change raises
+    XACMLUnsupportedFeatureError instead. If accept_semantic_changes=True, constructs whose
+    results ACAL defines differently in normal evaluation convert with a note instead of
+    raising.
     """
     root, in_scope = _parse_with_namespaces(path)
     ns = _extract_ns(root)

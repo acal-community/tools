@@ -17,22 +17,25 @@ build/
 .ruff_cache/
 *.egg
 
-# Claude Code. Skills and commands arrive via the memtoad plugin, not by being copied
-# into the repo, so nothing here should be tracked by default. The one exception is
-# import-model, which is this project's own skill.
-.claude/commands/
-.claude/skills/*
-!.claude/skills/import-model/
-
-# CLAUDE.md is per-checkout agent configuration, not project documentation. Contributors
-# who don't use an agent would only see chaff. Everything in it that contributors do need
-# is stated independently in docs/design/ — the hub/spoke frame in ADR-0001, the rest across
-# the other ADRs.
+# AI assistant configuration is per-contributor and stays local. Contributors use different
+# assistants, or none, and the repository tracks only what builds, tests and documents the
+# code. Everything a contributor needs to know is in the READMEs, CONTRIBUTING.md and
+# docs/design/. This covers instruction files and working directories alike.
+.claude/
 /CLAUDE.md
+.grok/
+/AGENTS.md
+/GEMINI.md
+.gemini/
+.cursor/
+.cursorrules
+.codex/
+.aider*
+.windsurf/
+.continue/
 
 # Memtoad — hybrid mode. Decisions and lessons are shared with contributors;
 # working state is private.
 diary/local/
 
-.grok/config.toml
 diary/my_notes.md

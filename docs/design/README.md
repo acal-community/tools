@@ -21,8 +21,8 @@ two cannot drift.
 
 **ACAL is a hub, not a dialect of XACML.** The hub is the neutral ACAL model in its three
 serializations — XACML 4.0 (XML), YACAL (YAML), JACAL (JSON). Every other policy language —
-XACML 2.0 and 3.0, ALFA, Cedar, and whatever comes next — is a *spoke* that imports into the
-hub. Conversion between hub serializations is lossless; conversion from a spoke is not, and
+XACML 1.x, 2.0 and 3.0, which the core migrates, and the languages optional importers read
+(ALFA and Cedar today) — is a *spoke* that imports into the hub. Conversion between hub serializations is lossless; conversion from a spoke is not, and
 that asymmetry shapes everything else. **([ADR-0001](0001-acal-is-a-hub.md))**
 
 ACAL is not a superset of the languages it reads: it can say much they cannot, but it also

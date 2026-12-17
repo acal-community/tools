@@ -1,9 +1,9 @@
 # Policy Language Expressiveness: Why Some Conversions Are One-Way
 
 This document explains the design decisions behind which conversions `acal-convert`
-supports in each direction, and why ACAL is a more expressive target than most
-other policy languages. It is intended to grow: each new language reader should
-add a section following the template below.
+supports in each direction. Its core is XACML: the XACML 1.0–3.0 spokes migrate into ACAL,
+and XACML 4.0 is ACAL's own XML serialization. The optional ALFA and Cedar importers (alpha), and further
+languages being considered for the future, are covered in [Other policy languages (optional)](#other-policy-languages-optional).
 
 ---
 
@@ -36,43 +36,40 @@ The `acal-convert` tool therefore expresses this asymmetry directly:
 
 ---
 
-## XACML 2.0–4.0
+## XACML 1.0–4.0
 
-### XACML 4.0 is the hub. XACML 2.0 and 3.0 are spokes.
+### XACML 4.0 is the hub. XACML 1.0 through 3.0 are spokes.
 
-These are not three versions of one input language. They are two different things that
+XACML 1.0 through 4.0 are not versions of one input language. They are two different things that
 happen to share a file extension:
 
 - **XACML 4.0 is the XML serialization of ACAL 1.0 itself.** It is *native*: it expresses the
   whole ACAL model by construction, identifiers are already ACAL URNs (the reader does no
   remapping), and it carries `Bundle` and `SharedVariableDefinition` natively. It has no
   capability matrix, because there is nothing it cannot say.
-- **XACML 2.0 and 3.0 are foreign dialects**, in exactly the sense ALFA and Cedar are. They
-  predate ACAL, their identifiers are remapped on import, and each has its own capability
-  matrix under [`../capabilities/`](../capabilities/).
+- **XACML 1.0, 1.1, 2.0 and 3.0 are foreign dialects.** They predate ACAL, their identifiers
+  are remapped on import, and each has its own capability matrix under
+  [`../capabilities/`](../capabilities/) (1.0 and 1.1 share one namespace and one matrix).
 
 Capability is a property of the **dialect**, not the file extension. Treating "XACML" as one
 language produced a matrix asserting that XACML cannot express `SharedVariableDefinition` —
 true of 3.0, false of 4.0.
 
-### Why there is no XACML *writer* (yet)
+### XACML 4.0 is written as well as read
 
-Only that XACML 4.0 output has not been built. It is **not** blocked, and it is **not** the
-hard export problem.
+Because XACML 4.0 is a serialization of the hub rather than a foreign target, its writer,
+`writers/xacml.py`, sits beside the YACAL and JACAL writers, and the XACML 4.0 reader is its
+exact inverse. Conversion among XACML 4.0, YACAL and JACAL is therefore lossless in every
+direction. Earlier XACML versions are never written: emitting into a less expressive language
+is the separate export problem.
 
-An earlier version of this document said XACML output was blocked because the toolchain for
-authoritative XML generation (Saxon EE) is commercially licensed. That repeats a conflation
-this project has already caught once (→ `xml-parsing-vs-xml-schema-validation` in the diary):
-**Saxon EE is required to *validate* XML against XSD 1.1, not to *write* it.** Generating
-XACML 4.0 XML is `xml.etree.ElementTree`, exactly as reading it is.
+Migrating XACML 3.0 to XACML 4.0 is `load(xacml-3.0) → neutral dict → write(xacml-4.0)`:
+import a spoke, serialize the hub. The same holds for XACML 1.x and 2.0.
 
-Because XACML 4.0 is a serialization of the hub rather than a foreign target, an
-`writers/xacml.py` belongs beside the YACAL and JACAL writers — not in the `acal-export` tool,
-which exists to solve the genuinely hard problem of emitting into *less expressive* languages.
-
-Writing it would also settle GitHub issue #1 ("Automatic conversion from XACML 3.0 to XACML
-4.0"), which is just `load(xacml-3.0) → neutral dict → write(xacml-4.0)`: import a spoke,
-serialize the hub. Tracked in [`../../ROADMAP.md`](../../ROADMAP.md).
+Neither writing nor validating XACML 4.0 needs commercial tooling. Generating it is
+`xml.etree.ElementTree`, exactly as reading it is; `xacml-validator` validates it against the
+XSD 1.1 schemas, assertions included, with a vendored pure-Python implementation
+(→ `xacml-validator-validates-xsd11-with-xmlschema` in the diary).
 
 ### The no-silent-drops requirement
 
@@ -104,23 +101,16 @@ The distinction between "removed" and "unimplemented" matters for the error
 message (one directs users to redesign; the other invites a bug report) but not
 for the outcome: both categories produce an unconditional failure.
 
-**The one exception is `IncludeInResult`.** This XACML 2.0/3.0 request attribute
-flag has no effect on policy *evaluation* — it only influenced response formatting.
-ACAL 1.0 replaced it with the more explicit `ResultEntity` model.
-
-Behavior is controlled by the `--strict` / `--no-strict` CLI flag (and the
-`strict=` parameter on `convert()` and `load()`):
-
-- `--strict` (or `strict=True`): Raises `XACMLUnsupportedFeatureError`
-- `--no-strict` (default): Emits a `UserWarning`
-
-The surrounding XACML 2.0/3.0 `<Attributes>` request body still raises as
-unimplemented, so in practice a warning is usually followed by an error — but
-the two concerns are kept separate because they describe different problems.
+A construct that does convert, but with a difference from the source, is never silent
+either: it is reported as a note, and `--strict` refuses it. Constructs whose results ACAL
+defines differently in normal evaluation are refused unless `--accept-semantic-changes`. The
+[converter README](../../acal-converter/README.md#how-conversion-treats-differences-in-meaning)
+sets out the three cases.
 
 Version handling is implemented via the `XACMLVersion` enum (in `readers/xacml.py`).
 Namespace detection selects the correct version; the internal neutral ACAL dict
-remains version-agnostic (with optional `SourceVersion` metadata for provenance).
+remains version-agnostic, and the conversion report records the source dialect
+(`xacml-1.x`, `xacml-2.0`, `xacml-3.0`), which `--provenance` stamps into the document.
 
 ### Removed XACML constructs and why they are errors
 
@@ -168,29 +158,39 @@ PDPs that do not support XPath do not need to implement it.
 valid ACAL value, so `XPathPolicyDefaults` carries the profile's
 `https://www.w3.org/TR/xpath20/` instead. A `PolicySet`'s `PolicySetDefaults` is
 read the same way. A declaration that nothing in the policy uses is dropped, since it
-governs nothing; many policies carry an XPath 1.0 declaration as boilerplate. XPath 1.0
-in a policy that does use XPath is an error, because the profile does not support it.
+governs nothing; many policies carry an XPath 1.0 declaration as boilerplate.
+
+XPath 1.0 in a policy that does use XPath is converted to XPath 2.0, with a note, when every
+expression it governs is a location path that selects the same nodes under both versions;
+anything else is an error, because the profile does not support XPath 1.0. The
+[converter README](../../acal-converter/README.md#xpath-10) lists the subset and the
+preconditions the equivalence rests on.
 
 Attribute selectors become the profile's `XPathAttributeSelector`. YACAL and JACAL
 have no XML namespaces, so the prefix bindings in scope at the selector element are
 carried on it as `Namespaces`. A default namespace other than the document's own is
 not carried; the reader warns, or errors under `--strict`.
 
-#### `IncludeInResult` on request `<Attribute>`
+#### `IncludeInResult` on request `<Attribute>` (kept, not removed)
 
-This attribute asked the PDP to echo a specific request attribute back in its
-response. ACAL 1.0 removed it because the response format was redesigned: the
-`ResultEntity` construct gives the policy author explicit control over which
-attributes appear in results, making the per-attribute flag unnecessary and
-redundant.
-
-**Disposition:** Warning (not error). `IncludeInResult` has no effect on policy
-*evaluation* — it only affects response formatting. Aborting the conversion
-would be disproportionate: the converted ACAL policy evaluates identically to
-the original. The warning names the offending attribute so the user can decide
-whether to re-express the intent using `ResultEntity` in their ACAL policy.
+ACAL keeps `IncludeInResult`, on its `RequestAttribute`, so a request carrying it converts
+exactly. The one difference is in grouping: XACML let an attribute appear more than once, each
+with its own flag, while an ACAL `RequestAttribute` is unique by `AttributeId`, `DataType` and
+`Issuer`. A request that repeats an attribute with *different* `IncludeInResult` values can
+therefore return different results, and is refused unless `--accept-semantic-changes`.
 
 ---
+
+## Other policy languages (optional)
+
+Importing policy languages other than XACML is not part of the core migration path. The ALFA
+and Cedar importers below are optional modules: each is registered in `acal_core.languages`, and
+the core reads, writes and converts the same way with them absent. They are **alpha**: they are
+tested, but they rest on many decisions about how those languages map to ACAL that implementers
+of those languages may not accept, and they need further discovery before they count as
+supported;
+the dispositions below are this project's choices, open to revision. The languages after them
+have been analysed but not built, and are being considered for the future.
 
 ## ALFA (Abbreviated Language for Authorization)
 
@@ -643,7 +643,7 @@ one-way.
 
 ---
 
-## Future languages
+## Languages being considered for the future
 
 Each section below follows this template:
 

@@ -2,9 +2,9 @@
 
 Generates plain-English explanations of ACAL policy documents, with observations about completeness, rule interactions, and potential issues.
 
-`acal-explain` accepts a policy in **any source language `acal-core` can read** — XACML 2.0–4.0 (`.xml`), YACAL (`.yaml`), JACAL (`.json`), or ALFA (`.alfa`) — and produces a structured explanation using an LLM of your choice via [litellm](https://github.com/BerriAI/litellm).
+`acal-explain` accepts a policy in XACML 1.0–4.0 (`.xml`), YACAL (`.yaml`) or JACAL (`.json`) — and ALFA or Cedar through the optional importers, which need their `acal-core` extras — and produces a structured explanation using an LLM of your choice via [litellm](https://github.com/BerriAI/litellm).
 
-Non-native inputs are converted in memory. **No policy document is ever written** — the only output is the explanation itself. Anything the source language could not express faithfully in ACAL is reported as an [import-fidelity](#import-fidelity) note alongside the explanation.
+Non-native inputs are converted in memory. **No policy document is ever written** — the only output is the explanation itself. Every difference from the source that the converter knows of is reported as an [import-fidelity](#import-fidelity) note alongside the explanation.
 
 ---
 
@@ -17,9 +17,7 @@ This tool operates on the **ACAL 1.0** neutral data model. ACAL 1.0 is aligned w
 - Data type URNs: `urn:oasis:names:tc:acal:1.0:data-type:*`
 - Function URNs: `urn:oasis:names:tc:acal:1.0:function:*`
 
-XACML 2.0 and 3.0 identifiers are converted to ACAL 1.0 ones on load, as acal-converter's README describes. XACML 4.0 inputs use ACAL 1.0 URNs natively.
-
-For ALFA policies: ALFA (Abbreviated Language for Authorization) was submitted to OASIS as a contribution to the XACML TC but was never published as a formally versioned standard. The ALFA reader is validated against the Axiomatics PDP 7.x ALFA dialect, which is the de-facto reference implementation. It includes extensions beyond the original OASIS submission — notably the `target clause` two-word keyword form, `apply` declared inside policy/policyset bodies, `and`/`or` as keyword operators, and `system.alfa`-style runtime declarations (`ruleCombinator`, `type`, `category`, `function`, `infix`). See [ALFA input](#alfa-input).
+XACML 1.0–3.0 identifiers are converted to ACAL 1.0 ones on load, as acal-converter's README describes. XACML 4.0 inputs use ACAL 1.0 URNs natively.
 
 ---
 
@@ -259,9 +257,18 @@ acal-explain --format markdown policy.json | less
 
 ---
 
-## ALFA input
+## Optional importers
 
-ALFA (Abbreviated Language for Authorization) is a concise DSL for authoring XACML/ACAL policies, used by the Axiomatics PDP toolchain. `acal-explain` reads it directly:
+The optional ALFA and Cedar importers are **alpha**: they are tested, but they rest on many
+decisions about how those languages map to ACAL that implementers of those languages may not
+accept, and they need further discovery before they count as supported. They are registered in
+`acal_core.languages`. `acal-explain` reads their files as it reads XACML and offers their options
+(`--include`, `--fail-closed`); reading a file needs the importer's acal-core extra installed:
+`alfa` or `cedar`.
+
+### ALFA
+
+ALFA (Abbreviated Language for Authorization) is a concise DSL for authoring XACML/ACAL policies, used by the Axiomatics PDP toolchain. It was submitted to OASIS as a contribution to the XACML TC but was never published as a formally versioned standard. The ALFA reader is validated against the Axiomatics PDP 7.x ALFA dialect, which is the de-facto reference implementation. It includes extensions beyond the original OASIS submission — notably the `target clause` two-word keyword form, `apply` declared inside policy/policyset bodies, `and`/`or` as keyword operators, and `system.alfa`-style runtime declarations (`ruleCombinator`, `type`, `category`, `function`, `infix`).
 
 ```bash
 acal-explain my-policy.alfa
@@ -284,20 +291,23 @@ acal-explain my-policy.alfa \
 
 ## Import fidelity
 
-When the input is not already ACAL (YACAL/JACAL), some of what the author wrote may not
+When the input is not already ACAL (XACML 4.0, YACAL or JACAL), some of what the author wrote may not
 survive the trip into the ACAL model. `acal-explain` reports this rather than quietly
 explaining a policy that differs from the one on disk:
 
 ```
-Import fidelity (alfa → ACAL)
-  - Attribute 'docPath' declares type 'xpath', which acal-convert does not map to
-    the xpathExpression data type of ACAL's XPath profile. The attribute will pass
-    through as-is; XPath-dependent evaluation at the PDP may fail.
+Import fidelity (xacml-2.0 → ACAL)
+  - urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:deny-overrides was converted
+    to its ACAL namesake (1 use: policy 'urn:example:policy:records'). … the decision can
+    differ where a child evaluates to Indeterminate.
+  - XACML Issuer 'https://directory.hospital.example' was written as
+    'https:_x002F__x002F_directory.hospital.example' (ACAL types Issuer as an XML Name;
+    XACML allowed any string). Requests, and the PEP, must use the new value.
 ```
 
 These notes appear in all three output formats (as an `import_notes` array in `--format
 json`) and are also given to the LLM, so the observations can account for them. Native
-YACAL/JACAL input produces no notes — it is the neutral model already.
+XACML 4.0, YACAL and JACAL input produces no notes — it is the neutral model already.
 
 Use `--strict` to turn every fidelity note into a hard error instead.
 

@@ -4,6 +4,26 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## assistant-configuration-stays-local (December 17, 2026)
+
+The repository tracks what builds, tests and documents the code, and the diary's decision and
+lesson records. It does not track any AI assistant's configuration or working files: instruction
+files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), settings, skills, commands, and working
+directories (`.claude/`, `.grok/`, `.cursor/` and others). `.gitignore` lists them.
+
+- **No exception for this project's own procedures.** A procedure contributors need goes into
+  the READMEs, `CONTRIBUTING.md` or `docs/design/`, written for people; an assistant can read it
+  from there.
+- **The diary stays as it is.** Its records are the project's public design log and are written
+  for people; only its generated local views and working state are private (hybrid mode).
+- **Tooling is installed per contributor.** A contributor who wants an assistant's plugin or
+  skill installs it in their own setup; the repository does not enable one for everyone.
+
+**Why:** contributors use different assistants, or none. Tracking one assistant's files makes
+the repository carry configuration most contributors cannot use, and sets a precedent for every
+other assistant's working files to follow. Keeping them local keeps the repository the same for
+everyone.
+
 ## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2 (December 16, 2026)
 
 An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
@@ -1072,7 +1092,9 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [User-facing docs and CLI help lead with XACML 1.0-3.0 migration, conversion between the ACAL serializations and validation; ALFA and Cedar appear only as optional importers, marked alpha; further languages are being considered for the future](records/decisions/docs-lead-with-xacml-migration-and-acal.md)
 - [Readers of languages outside the XACML family and ACAL (ALFA, Cedar) are optional importers: registered once, loaded only when used, never imported by the core; a test runs the core with their modules absent](records/decisions/optional-importers-are-separable-from-the-core.md)
+- [lark (ALFA) and cedarpy (Cedar) are acal-core extras, not base dependencies; without its extra an importer still recognises its files and refuses them with the install line](records/decisions/optional-importers-parsers-are-extras.md)
 - [The PDP API schema filters (jq, XSLT) stay as PEP helpers outside the core, with a standard-library Python alternative to the XSLT; tests run them against the current specification so their kept names cannot drift unnoticed](records/decisions/pdp-api-schema-filters-are-kept-current-by-tests.md)
 - [Every reader of a language that writes the 14 swapped functions (and xpath-node-match) in XACML's order reorders their arguments, on every route: XACML 1.x-3.0, ALFA's named calls, Cedar's like; one shared list](records/decisions/readers-reorder-the-functions-acal-swapped.md)
 - [A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across; a refusal shows everything noted before it](records/decisions/conversions-report-content-changes-apart-2.md)

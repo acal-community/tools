@@ -26,7 +26,7 @@ def _importer_option(option: str, *param_decls, **attrs):
     "--from", "from_fmt",
     type=click.Choice(READ_FORMATS),
     default=None,
-    help="Input format. Auto-detected from file extension if omitted.",
+    help="Input format. Auto-detected from file content if omitted.",
 )
 @click.option(
     "--to", "to_fmt",
@@ -83,8 +83,8 @@ def _importer_option(option: str, *param_decls, **attrs):
     default=DEFAULT_ATTRIBUTE_ID_BASE,
     show_default=True,
     help=(
-        "Base URI for attribute ids the source language cannot supply as URIs: Cedar "
-        "attribute names, and ALFA attribute ids that are not absolute URIs. Each becomes "
+        "Base URI for attribute ids that are not absolute URIs: an XACML 1.x-3.0 "
+        "AttributeId=\"role\", and the ids of the optional importers. Each becomes "
         "<base><name>. Requests for the converted policy must use the new ids."
     ),
 )
@@ -93,10 +93,9 @@ def _importer_option(option: str, *param_decls, **attrs):
     default=DEFAULT_POLICY_ID_BASE,
     show_default=True,
     help=(
-        "Base URI for policy ids that are not absolute URIs: an ALFA policy 'root' in "
-        "namespace 'demo' gets the PolicyId <base>demo.root, and an XACML 2.0/3.0 "
-        "PolicyId=\"root\" gets <base>root; every reference to it is rewritten the same. "
-        "The XACML rewrite is reported, and refused under --strict."
+        "Base URI for policy ids that are not absolute URIs: an XACML 2.0/3.0 "
+        "PolicyId=\"root\" gets <base>root, and every reference to it is rewritten the "
+        "same; the rewrite is reported, and refused under --strict."
     ),
 )
 @click.option(

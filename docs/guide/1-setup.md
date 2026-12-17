@@ -35,7 +35,7 @@ This gives you these commands:
 |---|---|
 | `acal-validate` | validates an XACML 4.0, JACAL or YACAL document, telling them apart by content |
 | `xacml-validate`, `jacal-validate`, `yacal-validate` | the same checks, for one serialization each |
-| `acal-convert` | converts XACML 1.0–4.0, JACAL and YACAL (and, in progress, ALFA and Cedar) into XACML 4.0, JACAL or YACAL |
+| `acal-convert` | converts XACML 1.0–4.0, JACAL and YACAL into XACML 4.0, JACAL or YACAL |
 
 `acal-explain`, which describes a policy in plain English using a language model of your
 choice, is a separate install (`pip install -e ./acal-explain`) and needs a model configured; see

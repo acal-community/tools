@@ -45,7 +45,9 @@ construction, so there is nothing they cannot say. Only spokes declare gaps.
 - **The registry carries two tables, `LANGUAGES` and `DIALECTS`** (`acal-core/src/acal_core/languages.py`),
   because a *format* (what a file is encoded as) and a *dialect* (what a document actually is)
   are different things; one `.xml` format carries three dialects.
-- **Adding a language means adding a spoke.** The `/import-model` process is spoke-shaped:
+- **Adding a language means adding a spoke.** (Languages outside the XACML family are optional
+  importers, separate from the core; this describes the XACML-family spokes.) The process for
+  adding one is spoke-shaped:
   gap analysis → capability matrix → reader → tests. A native serialization would instead get a
   reader *and* a writer with a lossless round-trip test.
 

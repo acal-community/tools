@@ -15,7 +15,7 @@ is written in JSON-compatible syntax. `--format yacal|jacal|xacml` skips detecti
 
 `acal-validate` runs the matching validator (`yacal-validate`, `jacal-validate` or
 `xacml-validate`) exactly as running it directly would: the same checks, the same output and
-the same exit code. A Cedar or ALFA file is refused with a pointer to `acal-convert`.
+the same exit code. A file in another policy language (ALFA or Cedar, which the optional importers read) is refused with a pointer to `acal-convert`.
 
 All three serializations are checked against the same ACAL model rules (the shared
 `acal-rules` package), after their own schemas, so the same policy gets the same verdict

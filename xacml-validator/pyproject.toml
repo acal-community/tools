@@ -1,6 +1,6 @@
 [project]
 name = "xacml-validator"
-version = "0.1.0"
+version = "0.2.0"
 description = "Validator for XACML 4.0 (XML) policy documents, the XML serialization of ACAL 1.0"
 readme = "README.md"
 requires-python = ">=3.11"

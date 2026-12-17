@@ -21,15 +21,17 @@ neutral model:
 These are **native**. They express the whole ACAL model by construction, so they have **no
 matrix at all** — there is nothing they cannot say.
 
-Everything else is a **spoke**: a foreign dialect that imports *into* the hub. XACML 2.0,
-XACML 3.0, ALFA, and in future Cedar, AWS IAM, Rego. Only spokes get matrices.
+Everything else is a **spoke**: a foreign dialect that imports *into* the hub. XACML 1.x, 2.0
+and 3.0 are the spokes the core migrates; ALFA and Cedar are read by optional importers, and
+they are in alpha. Other languages (AWS IAM, Rego) are being considered for the future. Only spokes get matrices.
 
 **Capability is a property of the dialect, not the file extension.** An earlier version of
 this directory had a single `xacml.yaml` covering "XACML 2.0–4.0", which asserted that XACML
 cannot express `SharedVariableDefinition`. That is true of 3.0 and **false of 4.0** — the
 reader parses `<Bundle><SharedVariableDefinition>` natively. A matrix keyed on the language
-has to pick one answer and is wrong half the time. Hence `xacml-2.0.yaml` and
-`xacml-3.0.yaml`, and no matrix for `xacml-4.0`.
+has to pick one answer and is wrong half the time. Hence `xacml-1.x.yaml`,
+`xacml-2.0.yaml` and `xacml-3.0.yaml`, and no matrix for `xacml-4.0`. An optional importer's
+matrix (`alfa.yaml`, `cedar.yaml`) is part of that importer.
 
 ## Why it is keyed by ACAL feature, not by source construct
 
@@ -130,9 +132,9 @@ export_gaps(doc, "cedar")   # {feature: why-not} for features this doc actually 
 `acal-explain` calls this to report what a policy could never say in a given language. The
 future `acal-export` tool calls the same function as its precondition gate.
 
-## Adding a language
+## Adding a dialect
 
-`/import-model <LANGUAGE>` writes this file in Phase 3, **before** any reader code exists.
+For an XACML-family dialect, this file is written **before** any reader code exists.
 That ordering is deliberate: the gap analysis is a design decision, and design decisions
 that get made while writing the parser get made badly.
 
