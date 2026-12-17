@@ -70,6 +70,15 @@ _XACML3_XPATH_NODE_MATCH = "urn:oasis:names:tc:xacml:3.0:function:xpath-node-mat
 # 3.0): the candidate comes first and the pattern second. The XACML identifiers remap to the
 # ACAL ones, so without a swap the converted call tests the opposite thing; for the
 # string-to-string ones nothing else would notice.
+# A function or combining algorithm in a vendor's own namespace (not XACML's, not ACAL's) is carried
+# across as written: ACAL allows extension identifiers. Its meaning in ACAL is then whatever the
+# deployment defines, so the conversion rests on an assumption, which is noted, never silent.
+_EXTENSION_NOTE = (
+    "is not an XACML or ACAL identifier. It was carried across as written (ACAL allows extension "
+    "identifiers), which assumes the deployment defines it the same way for ACAL as it did for "
+    "XACML; nothing in the conversion checks that."
+)
+
 _SWAPPED_FUNCTIONS = frozenset(
     f"urn:oasis:names:tc:acal:1.0:function:{name}" for name in (
         "string-starts-with", "anyURI-starts-with", "string-ends-with", "anyURI-ends-with",
@@ -512,6 +521,8 @@ class _Converter:
         # identifier, naming every place it occurs.
         self._identifier_notes: dict[str, tuple[str, list[str]]] = {}
         self._where: list[str] = []  # the policies and rule around what is being converted
+        # Vendor-namespace functions and algorithms -> where they are used.
+        self._extension_uses: dict[str, list[str]] = {}
 
     def _t(self, name: str) -> str:
         return f"{{{self._ns}}}{name}"
@@ -548,8 +559,26 @@ class _Converter:
                 f"{message} The converted policy can decide differently in normal evaluation, so "
                 "it is refused; --accept-semantic-changes converts it and reports the change.")
 
+    def _operation(self, value: str | None) -> str | None:
+        """A function or combining-algorithm identifier, as ACAL's. One in a vendor's own namespace
+        is kept as written and noted, naming each use; --strict refuses it, as anything not
+        converted exactly."""
+        mapped = self._ident(value)
+        if value and classify(value).kind == "kept":
+            self._semantic_change(None, f"{value} {_EXTENSION_NOTE}")
+            where = " in ".join(reversed(self._where)) or "the document"
+            self._extension_uses.setdefault(value, []).append(where)
+        return mapped
+
     def report_identifier_notes(self) -> None:
         """One conversion note per XACML identifier ACAL redefined or removed, naming each use."""
+        for value, places in self._extension_uses.items():
+            counts: dict[str, int] = {}
+            for place in places:
+                counts[place] = counts.get(place, 0) + 1
+            uses = "; ".join(f"{place} (x{n})" if n > 1 else place for place, n in counts.items())
+            warnings.warn(f"{value} ({len(places)} use{'' if len(places) == 1 else 's'}: "
+                          f"{uses}) {_EXTENSION_NOTE}", UserWarning, stacklevel=3)
         for value, (note, places) in self._identifier_notes.items():
             counts: dict[str, int] = {}
             for place in places:
@@ -687,7 +716,7 @@ class _Converter:
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicyId")))
         _set_if(p, "Version", self._version_attr(elem))
-        _set_if(p, "CombiningAlgId", self._ident(elem.get("RuleCombiningAlgId")))
+        _set_if(p, "CombiningAlgId", self._operation(elem.get("RuleCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
         _set_if(p, "MaxDelegationDepth", _int_attr(elem, "MaxDelegationDepth"))
         _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicyDefaults"))
@@ -714,7 +743,7 @@ class _Converter:
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicySetId")))
         _set_if(p, "Version", self._version_attr(elem))
-        _set_if(p, "CombiningAlgId", self._ident(elem.get("PolicyCombiningAlgId")))
+        _set_if(p, "CombiningAlgId", self._operation(elem.get("PolicyCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
         _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicySetDefaults"))
 
@@ -1065,7 +1094,7 @@ class _Converter:
     def _xacml2_match(self, elem: ET.Element) -> dict | None:
         """Convert a XACML 2.0 *Match element to an Apply expression."""
         self._reject_xpath_function(elem.get("MatchId"))
-        fn_id = self._ident(elem.get("MatchId"))
+        fn_id = self._operation(elem.get("MatchId"))
         swapped = _arguments_swapped(elem.get("MatchId"))
         av = elem.find(self._t("AttributeValue"))
         arg0 = self._attribute_value(av)
@@ -1138,7 +1167,7 @@ class _Converter:
 
     def _match(self, elem: ET.Element) -> dict:
         self._reject_xpath_function(elem.get("MatchId"))
-        fn_id = self._ident(elem.get("MatchId"))
+        fn_id = self._operation(elem.get("MatchId"))
         av = elem.find(self._t("AttributeValue"))
         ad = elem.find(self._t("AttributeDesignator"))
         as_ = elem.find(self._t("AttributeSelector"))
@@ -1184,7 +1213,7 @@ class _Converter:
             # higher-order Apply (_apply), which sees the arguments.
             if not raw:
                 raise XACMLUnsupportedFeatureError("A <Function> element names no function.")
-            return {"Function": {"Id": self._ident(raw)}}
+            return {"Function": {"Id": self._operation(raw)}}
         raise XACMLUnsupportedFeatureError(
             f"Unsupported expression element <{name}>. "
             "If this is a valid XACML construct, it is not yet implemented in acal-convert. "
@@ -1199,7 +1228,7 @@ class _Converter:
         self._reject_xpath_function(raw_fn)
         if raw_fn == _XACML2_URI_STRING_CONCATENATE:
             return self._uri_string_concatenate(elem)
-        apply: dict = {"FunctionId": self._ident(raw_fn)}
+        apply: dict = {"FunctionId": self._operation(raw_fn)}
         _set_if(apply, "Description", self._text(elem, "Description"))
         args: list = []
         children = [child for child in elem if _local(child) != "Description"]

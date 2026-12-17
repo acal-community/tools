@@ -149,7 +149,8 @@ by pattern:
 | one of the 14 functions whose arguments ACAL swapped (`string-starts-with`, `*-regexp-match`, …) or `xpath-node-match` | its ACAL namesake, with the arguments reordered, exactly; except `x500Name-match`, which ACAL also redefined (row above) |
 | a legacy XACML 1.0/1.1 combining algorithm (`deny-overrides`, `permit-overrides`, `ordered-*`), which ACAL removed | its ACAL namesake, with a note that Indeterminate children combine differently; refused under `--strict` |
 | any other standard function or combining algorithm, such as `only-one-applicable` | refused: ACAL has nothing to convert it to |
-| anything else, such as an attribute id of your own in the XACML namespace | kept exactly as written |
+| a function or combining algorithm in your own namespace (an extension) | kept exactly as written, with a note that this assumes your deployment defines it the same way for ACAL; refused under `--strict` |
+| anything else, such as an attribute id of your own | kept exactly as written |
 
 `uri-string-concatenate` (XACML 2.0) has no ACAL function and is written out exactly as
 `anyURI-from-string(string-concatenate(string-from-anyURI(uri), …))`.

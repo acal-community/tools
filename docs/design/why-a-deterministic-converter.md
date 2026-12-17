@@ -9,8 +9,7 @@ the conversion. The tool's promise has to be stated narrowly, though, because no
 that every legacy policy converts to an equivalent one. For the constructs it supports, the
 converter either refuses, naming why, or emits an ACAL document together with a report of every
 difference it applied or assumed: each construct ACAL defines differently, each value it had to
-rewrite, and the assumptions it relies on (all but one, about vendor extensions, which it does
-not yet note; see below). That report is construct-level. It does not yet say
+rewrite, and each assumption it relies on. That report is construct-level. It does not yet say
 how a particular policy's decisions change, and it can only name differences the project has
 identified. A model can help a person read the report. It should not write the policy, and it
 should not judge whether the conversion was faithful.
@@ -40,8 +39,8 @@ Outside that list, the converter refuses what it can detect rather than guess: f
 algorithms placed in the XACML namespace that ACAL does not define (vendor extensions put there,
 and identifiers XACML itself never defined), and documents missing what their XACML schema
 requires. A function or algorithm in a vendor's own namespace is different: ACAL allows extension
-identifiers, so it is carried across as written, on the assumption that the deployment defines
-it the same way in ACAL. Some defects it does not detect: an ill-typed policy, for example, converts, and the
+identifiers, so it is carried across as written, with a note of the assumption that the
+deployment defines it the same way in ACAL. Some defects it does not detect: an ill-typed policy, for example, converts, and the
 ACAL validators then reject it. And a policy's meaning can depend on things no document shows,
 such as how attributes are retrieved and which policies a reference resolves to. Those are
 assumptions about the deployment, not something a converter can refuse.
@@ -123,7 +122,7 @@ oracle (see [Limits and next steps](#limits-and-next-steps)).
 | a value the policy shares with requests and enforcement points is not valid ACAL | an issuer that is a URL; a relative attribute, policy, category or obligation id | rewrites it so the output conforms, and reports it as a **content change**, old value and new; the same change is needed wherever the value is used (below) |
 | the meaning differs only where evaluation errors | every combining algorithm; `or`, `and`, `n-of` | converts, with a **note** naming the difference, every place it occurs, and the specification sections |
 | the meaning can differ in normal evaluation | `x500Name` comparison and `x500Name-match`; `access-permitted` (which agrees with XACML wherever XACML defined a result, and defines the cases XACML left open); a bag passed to an XACML 3.0 XPath function; a request attribute repeated with different `IncludeInResult`; `xpath-node-match` where the tested nodes are not elements | **refuses**, unless the user opts in with `--accept-semantic-changes`, and then reports it. Opting in does not make the result equivalent: it adopts ACAL's definition knowingly |
-| an assumption is needed | XPath 1.0 upgraded to 2.0 (the request content is untyped); a descendant XPath path into the resource content (the request holds that XML nowhere else); a function or algorithm in a vendor's own namespace (the deployment defines it the same way) | converts; the first two with a note **stating the assumption**. A vendor extension is carried across without a note today, so a conversion that relies on one can look exact; noting it is a next step |
+| an assumption is needed | XPath 1.0 upgraded to 2.0 (the request content is untyped); a descendant XPath path into the resource content (the request holds that XML nowhere else); a function or algorithm in a vendor's own namespace (the deployment defines it the same way) | converts, with a note **stating the assumption** (for an extension, naming every place it is used) |
 | ACAL has no equivalent, or the source is invalid | `only-one-applicable`; `CombinerParameters`; a version range on a reference; an operation placed in the XACML namespace that ACAL does not define; XPath over the request's own elements; a designator without an `AttributeId` | **refuses**, naming the construct |
 
 **Content changes are deterministic only given the user's choices.** An issuer is encoded by a
@@ -278,8 +277,6 @@ it decides as the module did.
   error-case acceptance saved as a replayable profile, and named in the report.
 - **Stated assumptions remain assumptions:** untyped request content for the XPath upgrade, and
   foreign XML only inside the resource content for a descendant path.
-- **A note for vendor extensions:** a function or algorithm carried across from a vendor's own
-  namespace should be noted as an assumption, so that no conversion relying on one looks exact.
 - **Documentation to reconcile:** the project's design overview and language-expressiveness notes
   call ACAL a superset of the languages it reads, which the removed and redefined constructs above
   contradict.

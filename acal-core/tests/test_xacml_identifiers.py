@@ -358,3 +358,51 @@ def test_xpath_expression_value_category_is_still_qualified():
     qualify_shared_ids(request)
     assert request["Request"]["RequestEntity"][0]["RequestAttribute"][0]["Value"][0][
         "XPathCategory"] == DEFAULT_CATEGORY_BASE + "resource"
+
+
+_VENDOR_POLICY = (
+    '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+    'Version="1.0" RuleCombiningAlgId="{alg}"><Target/>'
+    '<Rule RuleId="a" Effect="Permit"><Condition>{cond}</Condition></Rule>'
+    '<Rule RuleId="b" Effect="Deny"><Condition>{cond}</Condition></Rule></Policy>')
+_VENDOR_CALL = ('<Apply FunctionId="urn:example:vendor:fn">'
+                '<AttributeDesignator AttributeId="urn:example:attr" '
+                'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+                'DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="false"/></Apply>')
+_DENY = "urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides"
+
+
+def _vendor_notes(tmp_path, alg=_DENY, **kw):
+    path = tmp_path / "p.xml"
+    path.write_text(_VENDOR_POLICY.format(alg=alg, cond=_VENDOR_CALL), encoding="utf-8")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        doc = load_xacml(str(path), **kw)
+    return doc, [str(w.message) for w in caught]
+
+
+def test_vendor_function_is_carried_across_with_a_note_naming_each_use(tmp_path):
+    """A function in a vendor's own namespace is kept as written, which assumes the deployment
+    defines it the same way for ACAL; that assumption is noted, never silent."""
+    doc, notes = _vendor_notes(tmp_path)
+    cond = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
+    assert cond["FunctionId"] == "urn:example:vendor:fn"
+    vendor = [n for n in notes if n.startswith("urn:example:vendor:fn")]
+    assert len(vendor) == 1
+    assert "(2 uses: rule 'a' in policy 'urn:example:p'; rule 'b' in policy 'urn:example:p')" in vendor[0]
+    assert "assumes the deployment defines it the same way" in vendor[0]
+    # An attribute id outside the XACML namespace names data, not an operation: no note.
+    assert not any(n.startswith("urn:example:attr") for n in notes)
+
+
+def test_vendor_combining_algorithm_is_noted(tmp_path):
+    _, notes = _vendor_notes(tmp_path, alg="urn:example:vendor:alg")
+    assert any(n.startswith("urn:example:vendor:alg (1 use: policy 'urn:example:p')") for n in notes)
+
+
+def test_strict_refuses_a_vendor_operation(tmp_path):
+    """Under --strict every XACML combining algorithm is refused first, so the vendor identifier
+    is the algorithm here."""
+    with pytest.raises(XACMLUnsupportedFeatureError,
+                       match="urn:example:vendor:alg is not an XACML or ACAL identifier.*--strict"):
+        _vendor_notes(tmp_path, alg="urn:example:vendor:alg", strict=True)

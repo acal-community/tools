@@ -49,7 +49,7 @@ The rationale for a deterministic converter instead of a model-based one is in
 [`docs/design/why-a-deterministic-converter.md`](docs/design/why-a-deterministic-converter.md):
 three working assessments, reviewed by models from other labs and aggregated into one document.
 Its limits section lists what is still to do: a decision oracle, policy-level consequence in the
-notes, an explicit acceptance gate, a note for vendor extensions, and reconciling the "superset"
+notes, an explicit acceptance gate, and reconciling the "superset"
 wording elsewhere in the documentation.
 
 ## Next: an ACAL PDP and a decision harness
