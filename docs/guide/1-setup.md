@@ -27,8 +27,7 @@ pip install -e ./acal-validator
 ```
 
 Install them in this order: each package uses the ones before it. A virtual environment is not
-required, but it keeps the tools apart from anything else you have installed. pip may print a
-`BuildBackendWarning` about `project.license` for each package; it is harmless.
+required, but it keeps the tools apart from anything else you have installed.
 
 This gives you these commands:
 

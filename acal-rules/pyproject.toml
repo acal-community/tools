@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "The ACAL model rules shared by every validator: constraint catalog, short identifiers, supplementary checks"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 dependencies = [
     "ruamel.yaml>=0.18",
 ]
@@ -15,7 +15,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

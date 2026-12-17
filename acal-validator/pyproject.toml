@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Validate an ACAL policy in any serialization (YACAL, JACAL, XACML 4.0) with one command"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 # The serialization-specific validators do the validating; acal-core supplies content
 # detection. None of these is published to PyPI yet: install them from this repo first.
 dependencies = [
@@ -24,7 +24,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
