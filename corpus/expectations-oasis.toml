@@ -215,3 +215,56 @@ why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results ca
 "IIC090Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
 "IIC091Policy.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
 "IIC091Request.xml" = "The 2.0 suite rewrote the test to use string values where 1.x used rfc822Name."
+
+# --- Cross-version: OASIS 2.0 documents against AuthzForce's XACML 3.0 copies --------------------
+#
+# AuthzForce's xacml-3.0-from-2.0-ct is the same conformance tests upgraded to XACML 3.0. The
+# XACML 2.0 and 3.0 readers are separate code, so each is an oracle for the other: every test's
+# 2.0 and 3.0 documents, where both convert, must read the same in ACAL (after
+# cross_version_form's normalisation). These differ because AuthzForce changed its copies; each
+# was checked against the source files.
+
+[cross-version-3]
+"IIA006Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIA007Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIA008Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIA009Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIA011Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+"IIA013Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+"IIA014Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+"IIA015Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+"IIB010Request.xml" = "AuthzForce's 3.0 copy changed the subject value (JBart Simpson for Bart Simpson)."
+"IIB011Policy.xml" = "AuthzForce's 3.0 copy gives the resource-id designator the action category."
+"IIB021Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+"IIB022Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+"IIB023Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+"IIB041Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+"IIB030Request.xml" = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
+"IIB031Request.xml" = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
+"IIC060Request.xml" = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
+"IIC061Request.xml" = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
+"IIC147Request.xml" = "AuthzForce's 3.0 copy adds an environment attribute (bart-simpson-age)."
+"IIC165Request.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+"IIC166Policy.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+"IIC170Request.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+"IIC211Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+"IIC212Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+"IIC213Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+"IIC214Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+"IIC215Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+"IIC216Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+"IIC219Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+"IIC220Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+"IID002Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IID004Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IID006Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IID018Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IID022Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IID024Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIIA001Policy.xml" = "AuthzForce's 3.0 copy computes an obligation assignment from attributes (AttributeAssignmentExpression with designators) where 2.0 assigns a fixed value; it also sets MustBePresent."
+"IIIA001Request.xml" = "AuthzForce's 3.0 copy adds the other-doctor attribute its obligation expression reads."
+"IIIA002Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIIA004Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIIA010Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIIA022Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+"IIIA024Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."

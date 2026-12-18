@@ -253,22 +253,36 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
             sys.exit(_validate(output, to_fmt, provenance=provenance))
 
 
+# Content-change kinds that only the converted document itself uses.
+_LOCAL_KINDS = frozenset({"rule id", "variable id"})
+
+
 def _print_report(report) -> None:
     """What the conversion changed, to stderr: content first, then everything else.
 
-    Content changes are values, not syntax: an identifier, issuer or category the policy shares
-    with requests, PEPs or other documents, rewritten so the output conforms. Whoever submits
-    the converted policy must make the same change wherever the old value is used, so they are
-    listed on their own, old value and new.
+    Content changes are values, not syntax, rewritten so the output conforms, and listed on their
+    own, old value and new. Most are values the policy shares with requests, PEPs or other
+    documents (an attribute id, policy id, issuer, category or notice id), and whoever submits
+    the converted policy must make the same change wherever the old value is used; the report
+    names those kinds. Rule and variable ids are used only inside the policy.
     """
     changes = report.content_changes()
     if changes:
-        click.echo(
-            "Content changed so the output conforms. Requests, PEPs and other documents "
-            "must use the new values:", err=True)
+        click.echo("Content changed so the output conforms (old value -> new value):", err=True)
         width = max(len(kind) for kind, _, _ in changes)
         for kind, old, new in changes:
             click.echo(f"  {kind:<{width}}  {old!r}  ->  {new!r}", err=True)
+        # Rule and variable ids are local to the document; every other kind is a value that
+        # requests, PEPs or other documents also carry, and must change there too.
+        shared = list(dict.fromkeys(kind for kind, _, _ in changes if kind not in _LOCAL_KINDS))
+        if shared:
+            click.echo(
+                "  Make the same change in the requests, PEPs and other documents that use "
+                f"them: {', '.join(shared)}.", err=True)
+        else:
+            click.echo(
+                "  Rule and variable ids are used only inside the policy; nothing outside it "
+                "needs to change.", err=True)
     others = [n for n in report.notes if n.kind != CONTENT]
     if others:
         click.echo("Conversion notes (how the source's meaning was carried across):", err=True)

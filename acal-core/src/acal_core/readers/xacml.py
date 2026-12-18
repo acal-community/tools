@@ -363,6 +363,25 @@ def _match_expression(fn_id: str | None, value: dict, bag: dict, swapped: bool =
     return _bags.lift(fn_id, datatype, value, bag, equality=equality)
 
 
+def _merge_request_entity(into: dict, other: dict) -> None:
+    """Add *other*'s request attributes to *into*, one RequestEntity of the same category.
+
+    Values join the attribute with the same AttributeId, DataType and Issuer, in order, as
+    within one entity (see _request_attribute); other attributes are appended.
+    """
+    attrs = into.setdefault("RequestAttribute", [])
+    for attr in other.get("RequestAttribute", []):
+        key = (attr["AttributeId"], attr.get("DataType"), attr.get("Issuer"))
+        same = next((a for a in attrs
+                     if (a["AttributeId"], a.get("DataType"), a.get("Issuer")) == key), None)
+        if same is None:
+            attrs.append(attr)
+        else:
+            same["Value"].extend(attr["Value"])
+    if not attrs:
+        del into["RequestAttribute"]
+
+
 def _set_if(d: dict, key: str, value: Any) -> None:
     if value is not None:
         d[key] = value
@@ -1143,14 +1162,18 @@ class _Converter:
         return value
 
     def _target_xacml3(self, elem: ET.Element) -> dict | None:
-        """Convert XACML 3.0 AnyOf/AllOf/Match to a boolean Apply tree."""
+        """Convert XACML 3.0 AnyOf/AllOf/Match to a boolean Apply tree.
+
+        XACML 3.0 section 7.7: a Target matches when every AnyOf matches (a conjunction); an
+        AnyOf matches when any of its AllOfs does; an AllOf, when all of its Matches do.
+        """
         anyof_elems = elem.findall(self._t("AnyOf"))
         if not anyof_elems:
             return None
         anyof_exprs = [self._anyof(ao) for ao in anyof_elems]
         if len(anyof_exprs) == 1:
             return anyof_exprs[0]
-        return {"Apply": {"FunctionId": _ACAL_OR, "Argument": anyof_exprs}}
+        return {"Apply": {"FunctionId": _ACAL_AND, "Argument": anyof_exprs}}
 
     def _anyof(self, elem: ET.Element) -> dict:
         allof_elems = elem.findall(self._t("AllOf"))
@@ -1844,6 +1867,7 @@ class _Converter:
                     "Action": f"{_ACAL_CAT_BASE}:action",
                     "Environment": f"{_ACAL_CAT_BASE}:environment"}
         entities = []
+        subjects: dict[str, dict] = {}
         for child in elem:
             name = _local(child)
             if name not in sections:
@@ -1851,7 +1875,19 @@ class _Converter:
                     f"<{name}> is not a recognised child of an XACML 2.0 <Request>.")
             category = sections[name] or self._shared(
                 child.get("SubjectCategory", _XACML2_SUBJECT_DEFAULT))
-            entities.append(self._request_entity(child, category))
+            entity = self._request_entity(child, category)
+            if name == "Subject" and category in subjects:
+                # XACML 2.0 section 5.38: "If the request context contains multiple subjects
+                # with the same SubjectCategory XML attribute, then they SHALL be treated as if
+                # they were one categorized subject." ACAL has one RequestEntity per category;
+                # two would be a syntax error (ACAL Core 7.33) or, under the Multiple profile,
+                # two decisions. Repeated <Resource> elements are different: XACML 2.0 leaves
+                # them to its Multiple Resources profile, which ACAL's repeated categories carry.
+                _merge_request_entity(subjects[category], entity)
+                continue
+            if name == "Subject":
+                subjects[category] = entity
+            entities.append(entity)
         return entities
 
     def _request_defaults(self, elem: ET.Element) -> list | None:

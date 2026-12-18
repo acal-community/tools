@@ -11,8 +11,9 @@ You run an XACML 2.0 PDP and want to move its policies, and the requests your en
 
 ```text
 $ acal-convert records-policy-xacml2.xml --to yacal -o records.yaml --validate
-Content changed so the output conforms. Requests, PEPs and other documents must use the new values:
+Content changed so the output conforms (old value -> new value):
   issuer  'https://directory.hospital.example'  ->  'https:_x002F__x002F_directory.hospital.example'
+  Make the same change in the requests, PEPs and other documents that use them: issuer.
 Conversion notes (how the source's meaning was carried across):
   - urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake (1 use: policy 'urn:example:policy:records'). deny-overrides is a legacy XACML 1.0/1.1 algorithm, which ACAL removed. [...] the decision can differ where a child evaluates to Indeterminate.
 PASS  YACAL v1.0 (YAML) — records.yaml
@@ -35,8 +36,9 @@ rewrite, so it still matches the converted policy:
 
 ```text
 $ acal-convert records-request-xacml2.xml --to yacal -o records-request.yaml --validate
-Content changed so the output conforms. Requests, PEPs and other documents must use the new values:
+Content changed so the output conforms (old value -> new value):
   issuer  'https://directory.hospital.example'  ->  'https:_x002F__x002F_directory.hospital.example'
+  Make the same change in the requests, PEPs and other documents that use them: issuer.
 PASS  YACAL v1.0 (YAML) — records-request.yaml
         ...
 ```

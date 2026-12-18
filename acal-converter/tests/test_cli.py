@@ -599,5 +599,47 @@ def test_user_guide_example_converts(runner, tmp_path, name, to):
         # The guide's content-change example: the issuer URL becomes an XML Name.
         assert ("issuer  'https://directory.hospital.example'  ->  "
                 "'https:_x002F__x002F_directory.hospital.example'") in result.stderr
+        # An issuer is shared with requests and PEPs, so the report says to change it there too.
+        assert ("Make the same change in the requests, PEPs and other documents that use them: "
+                "issuer.") in result.stderr
     if "policy" in name:
         assert "deny-overrides was converted to its ACAL namesake" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# TRYME.md's examples (docs/tryme) convert as TRYME shows
+# ---------------------------------------------------------------------------
+
+_TRYME = Path(__file__).resolve().parents[2] / "docs" / "tryme"
+
+
+@pytest.mark.parametrize("version", ["xacml3", "xacml2", "xacml1"])
+def test_tryme_policy_converts_to_the_same_acal_from_every_xacml_version(runner, tmp_path, version):
+    """TRYME step 6: the XACML 3.0, 2.0 and 1.0 versions of the policy give one ACAL policy, with
+    the report TRYME shows for each."""
+    ref = tmp_path / "ref.yaml"
+    out = tmp_path / f"{version}.yaml"
+    assert runner.invoke(main, [str(_TRYME / "chart-policy-xacml3.xml"), "--to", "yacal",
+                                "-o", str(ref)]).exit_code == 0
+    result = runner.invoke(main, [str(_TRYME / f"chart-policy-{version}.xml"), "--to", "yacal",
+                                  "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert out.read_text() == ref.read_text()
+    assert ("rule id  'urn:example:tryme:rule:rivera-chart'  ->  "
+            "'urn.example.tryme.rule.rivera-chart'") in result.stderr
+    # A rule id is local to the policy: the report says nothing outside it changes.
+    assert "Rule and variable ids are used only inside the policy" in result.stderr
+    assert "Make the same change" not in result.stderr
+    assert "deny-overrides was converted to its ACAL namesake" in result.stderr
+    assert ("legacy XACML 1.0/1.1 algorithm" in result.stderr) == (version != "xacml3")
+    assert ("XACML 1.x policies carry no Version" in result.stderr) == (version == "xacml1")
+    # TRYME step 2: the three AnyOf groups are all required.
+    assert "function:and" in ref.read_text()
+
+
+@pytest.mark.parametrize("to", ["xacml", "jacal", "yacal"])
+def test_tryme_request_converts_exactly(runner, tmp_path, to):
+    result = runner.invoke(main, [str(_TRYME / "chart-request-xacml3.xml"), "--to", to,
+                                  "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""

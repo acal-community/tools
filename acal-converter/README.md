@@ -183,9 +183,10 @@ the same change wherever the old value is used. `acal-convert` lists these first
 new, apart from the notes about how the source's meaning was carried across:
 
 ```text
-Content changed so the output conforms. Requests, PEPs and other documents must use the new values:
+Content changed so the output conforms (old value -> new value):
   issuer   'http://www.medico.com/certification-authority'  ->  'http:_x002F__x002F_www.medico.com_x002F_certification-authority'
   rule id  'urn:example:rule'  ->  'urn.example.rule'
+  Make the same change in the requests, PEPs and other documents that use them: issuer.
 Conversion notes (how the source's meaning was carried across):
   - urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake. …
 ```
