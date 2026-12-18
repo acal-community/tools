@@ -12,7 +12,7 @@ You run an XACML 2.0 PDP and want to move its policies, and the requests your en
 ```text
 $ acal-convert records-policy-xacml2.xml --to yacal -o records.yaml --validate
 Content changed so the output conforms (old value -> new value):
-  issuer  'https://directory.hospital.example'  ->  'https:_x002F__x002F_directory.hospital.example'
+  issuer  'https://directory.hospital.example'  ->  'https:directory.hospital.example'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
 Conversion notes (how the source's meaning was carried across):
   - urn:oasis:names:tc:xacml:1.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake (1 use: policy 'urn:example:policy:records'). deny-overrides is a legacy XACML 1.0/1.1 algorithm, which ACAL removed. [...] the decision can differ where a child evaluates to Indeterminate.
@@ -22,7 +22,7 @@ PASS  YACAL v1.0 (YAML) — records.yaml
 
 **2. Act on the content changes.** The policy trusts the `role` attribute only when it comes from
 the issuer `https://directory.hospital.example`. ACAL writes issuers as XML Names, so the policy
-now expects `https:_x002F__x002F_directory.hospital.example`. Whatever supplies that attribute
+now expects `https:directory.hospital.example`. Whatever supplies that attribute
 (the PEP, or the context handler that adds it) must send the new value, or the rule will never
 match. Requests you convert with `acal-convert` get the same rewrite.
 
@@ -37,7 +37,7 @@ rewrite, so it still matches the converted policy:
 ```text
 $ acal-convert records-request-xacml2.xml --to yacal -o records-request.yaml --validate
 Content changed so the output conforms (old value -> new value):
-  issuer  'https://directory.hospital.example'  ->  'https:_x002F__x002F_directory.hospital.example'
+  issuer  'https://directory.hospital.example'  ->  'https:directory.hospital.example'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
 PASS  YACAL v1.0 (YAML) — records-request.yaml
         ...

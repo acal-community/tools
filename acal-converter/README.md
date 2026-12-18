@@ -184,7 +184,7 @@ new, apart from the notes about how the source's meaning was carried across:
 
 ```text
 Content changed so the output conforms (old value -> new value):
-  issuer   'http://www.medico.com/certification-authority'  ->  'http:_x002F__x002F_www.medico.com_x002F_certification-authority'
+  issuer   'http://www.medico.com/certification-authority'  ->  'http:www.medico.com_x002F_certification-authority'
   rule id  'urn:example:rule'  ->  'urn.example.rule'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
 Conversion notes (how the source's meaning was carried across):
@@ -195,7 +195,7 @@ Conversion notes (how the source's meaning was carried across):
 |---|---|---|---|
 | AttributeId | a relative URI (`role`) | an absolute URI | `<--id-base>role` |
 | PolicyId and references | a relative URI (`root`) | an absolute URI | `<--policy-id-base>root` |
-| Issuer | any string (`http://…/ca`) | an XML Name | each character a Name forbids becomes `_xHHHH_`; one-to-one and reversible |
+| Issuer | any string (`http://…/ca`) | an XML Name | a URL's `scheme://` becomes `scheme:` (a Name allows `:`), so `https://idp.example` becomes `https:idp.example`; then each character a Name still forbids becomes `_xHHHH_` (`http://…/ca` becomes `http:…_x002F_ca`). Two issuers of one document that would end up the same are refused |
 | Category | a relative URI (`access-subject`) | an absolute URI | `<--category-base>access-subject` |
 | ObligationId, AdviceId | a relative URI (`webSiteURL`) | an absolute URI | `<--notice-id-base>webSiteURL` |
 | RuleId, VariableId | any URI | a local identifier | characters a local identifier forbids become `.` |
@@ -382,9 +382,9 @@ Policy:
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:fidelity
         Value: [lossy]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:conversion-report
-        Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https:_x002F__x002F_directory.hospital.example''…"}]']
+        Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https:directory.hospital.example''…"}]']
       - AttributeId: https://github.com/acal-community/tools/id/provenance/issuers
-        Value: ['{"https://directory.hospital.example":"https:_x002F__x002F_directory.hospital.example"}']
+        Value: ['{"https://directory.hospital.example":"https:directory.hospital.example"}']
 ```
 
 The values the conversion rewrote are stamped as mappings, old value to new, so whoever builds

@@ -598,7 +598,7 @@ def test_user_guide_example_converts(runner, tmp_path, name, to):
     if "xacml2" in name:
         # The guide's content-change example: the issuer URL becomes an XML Name.
         assert ("issuer  'https://directory.hospital.example'  ->  "
-                "'https:_x002F__x002F_directory.hospital.example'") in result.stderr
+                "'https:directory.hospital.example'") in result.stderr
         # An issuer is shared with requests and PEPs, so the report says to change it there too.
         assert ("Make the same change in the requests, PEPs and other documents that use them: "
                 "issuer.") in result.stderr

@@ -4,12 +4,16 @@ Three kinds of value in an XACML 2.0/3.0 policy are matched by equality against 
 or a PEP says, and XACML allowed forms ACAL does not:
 
 - **Issuer**: any string in XACML; an XML Name in ACAL (Core 7.1.2.3.11). A URL issuer such as
-  ``http://www.medico.com/ca`` has ``/``, which a Name forbids. Every issuer is encoded: each
-  character a Name forbids at its position becomes ``_xHHHH_`` (its code point in hex, eight
-  digits above U+FFFF), and an ``_`` that would otherwise begin such a sequence is itself
-  encoded, so the rule is one-to-one and reversible (``decode_issuer``). A plain Name encodes
-  to itself; applying the rule to every issuer, not only those that are not Names, is what
-  keeps it one-to-one (``/`` and a literal ``_x002F_`` stay distinct).
+  ``http://www.medico.com/ca`` has ``/``, which a Name forbids. Every issuer is encoded, by two
+  steps. First, a URL's ``scheme://`` becomes ``scheme:`` (a Name allows ``:``), so
+  ``https://idp.example`` becomes ``https:idp.example`` and keeps its scheme: ``http`` and
+  ``https`` issuers stay distinct. Then each character a Name still forbids at its position
+  becomes ``_xHHHH_`` (its code point in hex, eight digits above U+FFFF), and an ``_`` that
+  would otherwise begin such a sequence is itself encoded, so ``/`` and a literal ``_x002F_``
+  stay distinct. A plain Name encodes to itself. The rule is one-to-one except where a source
+  issuer is already written ``scheme:host`` and another is ``scheme://host``; two issuers of one
+  document that would merge are refused. Documents converted separately cannot be checked
+  against each other, so the mapping is reported and stamped by ``--provenance``.
 - **Category**: ``xs:anyURI`` in XACML, which admits a relative ``access-subject``; an absolute
   URI in ACAL. Qualified as ``<category base><name>``, percent-encoded as attribute ids are.
 - **Notice id** (an ObligationId or AdviceId, the ``Id`` of an ACAL NoticeExpression): likewise
@@ -47,10 +51,18 @@ def _escape(ch: str) -> str:
     return f"_x{code:04X}_" if code <= 0xFFFF else f"_x{code:08X}_"
 
 
+# A URL's scheme and the "//" before its authority (RFC 3986 section 3).
+_SCHEME_AUTHORITY = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):\/\/")
+
+
 def encode_issuer(value: str) -> str:
-    """*value* as an XML Name, one-to-one: forbidden characters become ``_xHHHH_``."""
+    """*value* as an XML Name: ``scheme://`` becomes ``scheme:``, then each character a Name
+    forbids becomes ``_xHHHH_``."""
     if value == "":
         raise ValueError("An empty Issuer cannot be written as an XML Name.")
+    m = _SCHEME_AUTHORITY.match(value)
+    if m:
+        value = f"{m.group(1)}:{value[m.end():]}"
     out = []
     for i, ch in enumerate(value):
         allowed = _NAME_START if i == 0 else _NAME_CHAR
@@ -64,7 +76,9 @@ def encode_issuer(value: str) -> str:
 
 
 def decode_issuer(name: str) -> str:
-    """The inverse of ``encode_issuer``."""
+    """Undo ``encode_issuer``'s ``_xHHHH_`` escapes. It does not restore a URL's ``//``: an
+    encoded ``https:idp.example`` may have been ``https://idp.example`` or that Name as written.
+    The conversion report and ``--provenance`` keep the exact mapping."""
     return _ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), name)
 
 
@@ -113,6 +127,9 @@ def qualify_shared_ids(
                 f"{new!r}, which the document already uses; choose another {option}.")
         return mapping[kind].setdefault(value, new)
 
+    # Encoded issuer -> the source issuer that gave it, to refuse two that would merge.
+    issuer_sources: dict[str, str] = {}
+
     def rewrite(node, parent_key=None):
         if isinstance(node, dict):
             for key, value in list(node.items()):
@@ -127,6 +144,13 @@ def qualify_shared_ids(
                             "An empty Issuer cannot be written as an XML Name; give the issuer a "
                             "value in the source and in its requests.")
                     encoded = encode_issuer(value)
+                    other = issuer_sources.setdefault(encoded, value)
+                    if other != value:
+                        first, second = sorted((other, value))
+                        raise ValueError(
+                            f"Issuers {first!r} and {second!r} would both be written "
+                            f"{encoded!r}, merging two issuers the policy tells apart. Rename "
+                            "one in the source and in its requests.")
                     if encoded != value:
                         node[key] = mapping["Issuer"].setdefault(value, encoded)
                 elif key in ("Category", "XPathCategory") and not is_valid_identifier_uri(value):

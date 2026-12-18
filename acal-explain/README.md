@@ -301,7 +301,7 @@ Import fidelity (xacml-2.0 → ACAL)
     to its ACAL namesake (1 use: policy 'urn:example:policy:records'). … the decision can
     differ where a child evaluates to Indeterminate.
   - XACML Issuer 'https://directory.hospital.example' was written as
-    'https:_x002F__x002F_directory.hospital.example' (ACAL types Issuer as an XML Name;
+    'https:directory.hospital.example' (ACAL types Issuer as an XML Name;
     XACML allowed any string). Requests, and the PEP, must use the new value.
 ```
 

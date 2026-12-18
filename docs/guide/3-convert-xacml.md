@@ -59,7 +59,7 @@ The report has up to two parts. Act on the first; read the second.
 ```text
 $ acal-convert records-policy-xacml2.xml --to yacal -o records-from-xacml2.yaml
 Content changed so the output conforms (old value -> new value):
-  issuer  'https://directory.hospital.example'  ->  'https:_x002F__x002F_directory.hospital.example'
+  issuer  'https://directory.hospital.example'  ->  'https:directory.hospital.example'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
 ```
 

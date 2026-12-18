@@ -1762,7 +1762,8 @@ _ISSUER_RULE = (
 
 @pytest.mark.parametrize("issuer, encoded", [
     ("http://www.medico.com/certification-authority",
-     "http:_x002F__x002F_www.medico.com_x002F_certification-authority"),
+     "http:www.medico.com_x002F_certification-authority"),
+    ("https://directory.hospital.example", "https:directory.hospital.example"),
     ("CN=Medico, O=Example", "CN_x003D_Medico_x002C__x0020_O_x003D_Example"),
     ("1st-issuer", "_x0031_st-issuer"),
 ])
@@ -1774,7 +1775,8 @@ def test_xacml3_issuer_that_is_not_an_xml_name_is_encoded_as_a_content_change(is
     doc, report = load_with_report(str(path), "xacml")
     designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
     assert designator["AttributeDesignator"]["Issuer"] == encoded
-    assert decode_issuer(encoded) == issuer
+    # The escapes reverse exactly; a URL's "//" is not restored (the report keeps the mapping).
+    assert decode_issuer(encoded) == issuer.replace("://", ":", 1)
     assert ("issuer", issuer, encoded) in report.content_changes()
     with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer|Refused under --strict"):
         load(str(path), "xacml", strict=True)
@@ -2111,6 +2113,20 @@ def test_issuer_encoding_is_one_to_one():
         assert is_xml_name(encoded), (value, encoded)
         assert decode_issuer(encoded) == value
     assert encode_issuer("a/b") != encode_issuer("a_x002F_b")
+    # A URL keeps its scheme, so http and https issuers stay distinct.
+    assert encode_issuer("http://idp.example") == "http:idp.example"
+    assert encode_issuer("https://idp.example") == "https:idp.example"
+    assert encode_issuer("https://idp.example/a") != encode_issuer("https://idp.example_x002F_a")
+
+
+def test_issuers_that_would_merge_are_refused(tmp_path):
+    """The one case the encoding merges: a URL and a Name already written scheme:host."""
+    inner = (_ISSUER_RULE.format(issuer="https://idp.example")
+             + _ISSUER_RULE.format(issuer="https:idp.example").replace('RuleId="r"', 'RuleId="r2"'))
+    path = tmp_path / "p.xml"
+    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
+    with pytest.raises(ValueError, match="would both be written 'https:idp.example'"):
+        load(str(path), "xacml")
 
 
 def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_path):
