@@ -76,5 +76,18 @@
     "state": "applied",
     "subject": "two-layer-validation-and-three-exit-codes",
     "suspects": []
+  },
+  {
+    "by": "assistant-configuration-stays-local",
+    "evidence": "The `import-model` skill now explicitly surfaces this as Phase 2's first question and branches the interview accordingly.",
+    "found_by": "capture",
+    "id": "q-0007",
+    "opened_at": "29d0b5e6ddd81e36fab89e9a85c415a7c147cd9a",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "dsl-vs-format-is-the-first-fork-for-new-readers",
+    "suspects": []
   }
 ]

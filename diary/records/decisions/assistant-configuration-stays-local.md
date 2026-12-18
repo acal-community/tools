@@ -4,7 +4,7 @@
   "id": "assistant-configuration-stays-local",
   "index": "AI assistant configuration (.claude/, CLAUDE.md, .grok/, AGENTS.md and the like) is per-contributor and never tracked; the repository tracks only what builds, tests and documents the code, plus the diary records",
   "kind": "decision",
-  "level": "principle"
+  "level": "detail"
 }
 ---
 ## assistant-configuration-stays-local (December 17, 2026)

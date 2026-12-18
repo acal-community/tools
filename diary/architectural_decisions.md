@@ -4,26 +4,6 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
-## assistant-configuration-stays-local (December 17, 2026)
-
-The repository tracks what builds, tests and documents the code, and the diary's decision and
-lesson records. It does not track any AI assistant's configuration or working files: instruction
-files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), settings, skills, commands, and working
-directories (`.claude/`, `.grok/`, `.cursor/` and others). `.gitignore` lists them.
-
-- **No exception for this project's own procedures.** A procedure contributors need goes into
-  the READMEs, `CONTRIBUTING.md` or `docs/design/`, written for people; an assistant can read it
-  from there.
-- **The diary stays as it is.** Its records are the project's public design log and are written
-  for people; only its generated local views and working state are private (hybrid mode).
-- **Tooling is installed per contributor.** A contributor who wants an assistant's plugin or
-  skill installs it in their own setup; the repository does not enable one for everyone.
-
-**Why:** contributors use different assistants, or none. Tracking one assistant's files makes
-the repository carry configuration most contributors cannot use, and sets a precedent for every
-other assistant's working files to follow. Keeping them local keeps the repository the same for
-everyone.
-
 ## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2 (December 16, 2026)
 
 An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
@@ -1092,6 +1072,11 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [All eight packages carry one version; a release is a vX.Y.Z tag on main, made only after CI passes on the pushed commits, with release notes on GitHub; the first release is v0.3.0](records/decisions/packages-share-one-version-and-a-release-tag.md)
+- [XACML conversion is tested on three corpora fetched at pinned commits (AuthzForce's 3.0 tests, the OASIS 1.0/1.1 and 2.0 conformance tests), against expectations tables that justify every non-default outcome, with the 1.x and 2.0 suites, and the 2.0 suite and AuthzForce's 3.0 copies of it, as each other's oracles](records/decisions/xacml-conversion-is-tested-against-the-conformance-corpora-2.md)
+- [XACML 1.x-3.0 requests convert to ACAL requests; XACML 2.0/1.x subjects of one category merge into one entity, other repeated categories stay separate; values group by (AttributeId, DataType, Issuer); disagreeing IncludeInResult is a results-tier change; shared values follow the policies' rules](records/decisions/xacml-requests-convert-grouped-by-attribute-key-3.md)
+- [XACML constructs ACAL defines differently are tiered: error-case differences (including a rule's Target folded into its Condition) convert with a note, normal-evaluation differences are refused unless --accept-semantic-changes, --strict refuses both](records/decisions/xacml-semantic-changes-are-tiered-2.md)
+- [AI assistant configuration (.claude/, CLAUDE.md, .grok/, AGENTS.md and the like) is per-contributor and never tracked; the repository tracks only what builds, tests and documents the code, plus the diary records](records/decisions/assistant-configuration-stays-local.md)
 - [User-facing docs and CLI help lead with XACML 1.0-3.0 migration, conversion between the ACAL serializations and validation; ALFA and Cedar appear only as optional importers, marked alpha; further languages are being considered for the future](records/decisions/docs-lead-with-xacml-migration-and-acal.md)
 - [Readers of languages outside the XACML family and ACAL (ALFA, Cedar) are optional importers: registered once, loaded only when used, never imported by the core; a test runs the core with their modules absent](records/decisions/optional-importers-are-separable-from-the-core.md)
 - [lark (ALFA) and cedarpy (Cedar) are acal-core extras, not base dependencies; without its extra an importer still recognises its files and refuses them with the install line](records/decisions/optional-importers-parsers-are-extras.md)
@@ -1103,10 +1088,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 - [The validators resolve a policy or shared-variable reference as the spec does (version match, most recent acceptable); where that cannot be decided the check is a skip and the run INCOMPLETE](records/decisions/references-resolve-by-version-match.md)
 - [The user guide lives in docs/guide/; its examples are written for it, every command is run in a fresh environment before it is documented, and a converter test keeps the examples converting as the pages show](records/decisions/user-guide-commands-are-run-and-its-examples-tested.md)
 - [XACML 1.0 and 1.1 (one namespace, dialect xacml-1.x) are read by the XACML 2.0 structure plus what 1.x differs by: Any* sections, a Condition that is an Apply, no Version, three renamed identifiers, function:present refused](records/decisions/xacml-1x-is-read-by-the-2.0-structure.md)
-- [XACML conversion is tested on three corpora fetched at pinned commits (AuthzForce's 3.0 tests, the OASIS 1.0/1.1 and 2.0 conformance tests), against expectations tables that justify every non-default outcome, with the 1.x and 2.0 suites as each other's oracle](records/decisions/xacml-conversion-is-tested-against-the-conformance-corpora.md)
 - [XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes by tier with a note naming every use, legacy algorithms with a loss note, other standard operations refused, vendor functions and algorithms kept with a note of the assumption, everything else kept](records/decisions/xacml-identifiers-convert-by-the-spec-tables-3.md)
-- [XACML 2.0/3.0 requests convert to ACAL requests; values group by (AttributeId, DataType, Issuer); disagreeing IncludeInResult is a results-tier change; shared values follow the policies' rules; request attribute ids are written in full](records/decisions/xacml-requests-convert-grouped-by-attribute-key-2.md)
-- [XACML constructs ACAL defines differently are tiered: error-case differences convert with a note, normal-evaluation differences are refused unless --accept-semantic-changes, --strict refuses both](records/decisions/xacml-semantic-changes-are-tiered.md)
 - [An XACML 2.0/3.0 document missing an attribute its schema requires is refused before conversion, naming the element and attribute; only XACML 2.0 gives an absent Version a default](records/decisions/xacml-sources-missing-required-attributes-are-refused.md)
 - [XACML 1.0/2.0 XPath over the request context (selector RequestContextPath, xpath-node-* string arguments) converts to XPath on the resource category's Content: exactly through ResourceContent, with a noted assumption for a foreign-namespace descendant path, refused otherwise](records/decisions/xacml2-request-context-xpath-converts-into-the-resource-content.md)
 - [Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 (either spelling; undeclared in XACML 1.0/2.0) to 2.0 where every governed expression is in a location-path subset that means the same under stated preconditions, and fails otherwise; validation always fails an unsupported declaration](records/decisions/xpath-declarations-are-judged-by-the-output-4.md)
@@ -1133,7 +1115,10 @@ Superseded or retired: history and what did not work, never current rules.
 - An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, every issuer is encoded as an XML Name keeping a URL's scheme (scheme:// becomes scheme:), rewrites never land on an id in use or reach into data, others refused — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-5](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-5.md)
 - An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, every issuer is encoded as an XML Name, rewrites never land on an id in use or reach into data, others refused — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-4](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-4.md)
 - XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome; cases refused by default because they change results are judged again with --accept-semantic-changes — superseded by [xacml-conversion-is-tested-against-the-conformance-corpora](records/decisions/xacml-conversion-is-tested-against-the-conformance-corpora.md)
+- XACML conversion is tested on three corpora fetched at pinned commits (AuthzForce's 3.0 tests, the OASIS 1.0/1.1 and 2.0 conformance tests), against expectations tables that justify every non-default outcome, with the 1.x and 2.0 suites as each other's oracle — superseded by [xacml-conversion-is-tested-against-the-conformance-corpora-2](records/decisions/xacml-conversion-is-tested-against-the-conformance-corpora-2.md)
 - XACML 1.0-3.0 identifiers convert by what the specs say: listed equivalents, XACML 3.0 replacements, redefined namesakes by tier with a note naming every use, legacy algorithms with a loss note, other standard operations refused, everything else kept — superseded by [xacml-identifiers-convert-by-the-spec-tables-3](records/decisions/xacml-identifiers-convert-by-the-spec-tables-3.md)
+- XACML 2.0/3.0 requests convert to ACAL requests; values group by (AttributeId, DataType, Issuer); disagreeing IncludeInResult is a results-tier change; shared values follow the policies' rules; request attribute ids are written in full — superseded by [xacml-requests-convert-grouped-by-attribute-key-3](records/decisions/xacml-requests-convert-grouped-by-attribute-key-3.md)
+- XACML constructs ACAL defines differently are tiered: error-case differences convert with a note, normal-evaluation differences are refused unless --accept-semantic-changes, --strict refuses both — superseded by [xacml-semantic-changes-are-tiered-2](records/decisions/xacml-semantic-changes-are-tiered-2.md)
 - Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression is in a location-path subset that means the same under stated preconditions, and fails otherwise; validation always fails an unsupported declaration — superseded by [xpath-declarations-are-judged-by-the-output-4](records/decisions/xpath-declarations-are-judged-by-the-output-4.md)
 - Supplementary checks enforce typing and resolve short identifiers strictly; bag versus single value is decided from one function-signature table that the readers' bridging also uses — superseded by [expression-checks-come-from-one-function-signature-table](records/decisions/expression-checks-come-from-one-function-signature-table.md)
 - A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across — superseded by [conversions-report-content-changes-apart-2](records/decisions/conversions-report-content-changes-apart-2.md)
