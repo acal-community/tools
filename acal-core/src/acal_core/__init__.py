@@ -4,7 +4,7 @@ Languages are registered once in `languages.py`; everything else derives its
 format list from there.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .languages import (
     DIALECTS,

@@ -112,7 +112,7 @@ def test_request_content_changes_match_the_policies(tmp_path):
     doc, report = load_with_report(str(path), "xacml")
     attribute = doc["Request"]["RequestEntity"][0]["RequestAttribute"][0]
     assert attribute["AttributeId"] == "https://github.com/acal-community/tools/id/attribute/role"
-    assert attribute["Issuer"] == "http:ca.example_x002F_x"
+    assert attribute["Issuer"] == "http::ca.example_x002F_x"
     kinds = {kind for kind, _, _ in report.content_changes()}
     assert {"attribute id", "issuer"} <= kinds
 

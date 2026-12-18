@@ -1,6 +1,6 @@
 [project]
 name = "yacal-validator"
-version = "0.2.0"
+version = "0.3.0"
 description = "Validator for YACAL v1.0 (YAML) policy documents"
 readme = "README.md"
 requires-python = ">=3.11"

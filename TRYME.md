@@ -36,7 +36,7 @@ Each succeeds (exit status 0) and prints the same report:
 ```text
 Content changed so the output conforms (old value -> new value):
   rule id  'urn:example:tryme:rule:rivera-chart'  ->  'urn.example.tryme.rule.rivera-chart'
-  Rule and variable ids are used only inside the policy; nothing outside it needs to change.
+  Rule and variable ids are used only inside the policy; nothing outside it needs to change for them.
 Conversion notes (how the source's meaning was carried across):
   - urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake (1 use: policy 'urn:example:tryme:policy:chart'). ACAL defines one combining algorithm where XACML had separate rule- and policy-combining ones (ACAL Annex E), and does not list the XACML identifier as equivalent; the decision can differ where a child evaluates to Indeterminate.
 ```
@@ -48,9 +48,10 @@ The report has two parts, and every conversion that is not exact has at least on
 - **Content changed**: values that had to change for the output to be valid ACAL, old value and
   new. ACAL's rule ids are local identifiers, which cannot contain `:`, so the URN-style RuleId
   becomes `urn.example.tryme.rule.rivera-chart`. Only the policy uses its rule ids, and the last
-  line says so. When a value that requests and enforcement points also use is rewritten (an
-  attribute id, issuer, category, policy id or obligation id), that line instead names what you
-  must change there too.
+  line says so. When a value that something outside the policy also uses is rewritten (an
+  attribute id, issuer or category, which requests and PEPs send; an obligation id, which PEPs
+  recognise; a policy id, which other policies refer to), another line names what you must change
+  there too.
 - **Conversion notes**: places where ACAL defines something differently from XACML, and what that
   can mean for decisions. Here: ACAL's `deny-overrides` is not listed as equivalent to XACML's.
   The two agree except where a rule evaluates to Indeterminate (an error during evaluation).
@@ -111,7 +112,10 @@ Things to notice:
 acal-convert chart-request-xacml3.xml --to yacal -o chart-request.yaml
 ```
 
-This one is exact, so there is no report. The result:
+There is no report this time: the request's identifiers all change, but only to the ACAL
+identifiers the specifications list as their equivalents (`urn:oasis:names:tc:xacml:…` becomes
+`urn:oasis:names:tc:acal:1.0:…`), which means the same thing, so nothing needs reporting. The
+result:
 
 ```yaml
 Request:

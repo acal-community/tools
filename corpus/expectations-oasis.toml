@@ -222,49 +222,321 @@ why = "x500Name set function: ACAL compares RDNs by RFC 5280/4514, so results ca
 # XACML 2.0 and 3.0 readers are separate code, so each is an oracle for the other: every test's
 # 2.0 and 3.0 documents, where both convert, must read the same in ACAL (after
 # cross_version_form's normalisation). These differ because AuthzForce changed its copies; each
-# was checked against the source files.
+# was checked against the source files. `paths` are the JSON paths that differ, each with a
+# fingerprint of both sides' values there (harness.differences): only those paths may differ, and
+# only as recorded; everywhere else in the document the two conversions must agree.
 
-[cross-version-3]
-"IIA006Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIA007Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIA008Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIA009Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIA011Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
-"IIA013Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
-"IIA014Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
-"IIA015Policy.xml" = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
-"IIB010Request.xml" = "AuthzForce's 3.0 copy changed the subject value (JBart Simpson for Bart Simpson)."
-"IIB011Policy.xml" = "AuthzForce's 3.0 copy gives the resource-id designator the action category."
-"IIB021Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
-"IIB022Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
-"IIB023Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
-"IIB041Request.xml" = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
-"IIB030Request.xml" = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
-"IIB031Request.xml" = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
-"IIC060Request.xml" = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
-"IIC061Request.xml" = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
-"IIC147Request.xml" = "AuthzForce's 3.0 copy adds an environment attribute (bart-simpson-age)."
-"IIC165Request.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
-"IIC166Policy.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
-"IIC170Request.xml" = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
-"IIC211Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
-"IIC212Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
-"IIC213Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
-"IIC214Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
-"IIC215Request.xml" = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
-"IIC216Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
-"IIC219Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
-"IIC220Request.xml" = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
-"IID002Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IID004Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IID006Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IID018Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IID022Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IID024Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIIA001Policy.xml" = "AuthzForce's 3.0 copy computes an obligation assignment from attributes (AttributeAssignmentExpression with designators) where 2.0 assigns a fixed value; it also sets MustBePresent."
-"IIIA001Request.xml" = "AuthzForce's 3.0 copy adds the other-doctor attribute its obligation expression reads."
-"IIIA002Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIIA004Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIIA010Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIIA022Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
-"IIIA024Policy.xml" = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+# Which documents pair. AuthzForce renamed some tests (IIA016_FIXED and the like), dropped some and
+# added its own, and the 2.0 suite has some AuthzForce did not copy. Each set is pinned by its
+# size and a hash of its sorted names (the first 16 hex digits of SHA-256, names joined by
+# newlines), so a change in which documents pair fails until it is looked at.
+[cross-version-3-pairing]
+paired = { count = 689, names = "18a532b79d50fc69" }
+xacml3_only = { count = 212, names = "1367ccb5398664f5" }
+xacml2_only = { count = 67, names = "0e9a7590dc4a5309" }
+
+[cross-version-3."IIA006Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIA006Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[2].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[2].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIA007Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIA007Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[2].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[2].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIA008Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIA008Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[2].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[2].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIA009Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIA009Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[2].Apply.Argument[0].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[2].Apply.Argument[1].Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIA011Policy.xml"]
+why = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+
+[cross-version-3."IIA011Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Id" = "a3c43ee3055b7ae0"
+".Policy.PolicyId" = "e1ad19a202cbd371"
+
+[cross-version-3."IIA013Policy.xml"]
+why = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+
+[cross-version-3."IIA013Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Id" = "79516b3e9ad2ecbc"
+".Policy.PolicyId" = "dae64d0cb709ea11"
+
+[cross-version-3."IIA014Policy.xml"]
+why = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+
+[cross-version-3."IIA014Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Id" = "38be7b958d4b7d24"
+".Policy.PolicyId" = "9bf107bcf9d14003"
+
+[cross-version-3."IIA015Policy.xml"]
+why = "AuthzForce's 3.0 copy reuses the 1.x suite's ids (IIA1) where the 2.0 suite numbers them."
+
+[cross-version-3."IIA015Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Id" = "d582600e0b4a08c7"
+".Policy.PolicyId" = "536148f2bcd0f943"
+
+[cross-version-3."IIB010Request.xml"]
+why = "AuthzForce's 3.0 copy changed the subject value (JBart Simpson for Bart Simpson)."
+
+[cross-version-3."IIB010Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[0].Value[0][1]" = "0f431d2653c64f0f"
+
+[cross-version-3."IIB011Policy.xml"]
+why = "AuthzForce's 3.0 copy gives the resource-id designator the action category."
+
+[cross-version-3."IIB011Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1].AttributeDesignator.Category" = "fcdc58fe4f31a1f3"
+
+[cross-version-3."IIB021Request.xml"]
+why = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+
+[cross-version-3."IIB021Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[0].Issuer" = "4af911641657a793"
+
+[cross-version-3."IIB022Request.xml"]
+why = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+
+[cross-version-3."IIB022Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[0].Issuer" = "4af911641657a793"
+
+[cross-version-3."IIB023Request.xml"]
+why = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+
+[cross-version-3."IIB023Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[0].Issuer" = "4af911641657a793"
+
+[cross-version-3."IIB041Request.xml"]
+why = "AuthzForce's 3.0 copy of the request drops the Issuer the 2.0 request sets."
+
+[cross-version-3."IIB041Request.xml".paths]
+".Request.RequestEntity[1].RequestAttribute[0].Issuer" = "d8ddb9985a99fc97"
+
+[cross-version-3."IIB030Request.xml"]
+why = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
+
+[cross-version-3."IIB030Request.xml".paths]
+".Request.RequestEntity[1].RequestAttribute[0].Value[0][1]" = "e5f6a9fd79d9db2c"
+
+[cross-version-3."IIB031Request.xml"]
+why = "AuthzForce's 3.0 copy changed a string value A:BartSimpson to the anyURI A.BartSimpson."
+
+[cross-version-3."IIB031Request.xml".paths]
+".Request.RequestEntity[1].RequestAttribute[0].Value[0][1]" = "e5f6a9fd79d9db2c"
+
+[cross-version-3."IIC060Request.xml"]
+why = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
+
+[cross-version-3."IIC060Request.xml".paths]
+".Request.RequestEntity[3].RequestAttribute[0].Value[0][1]" = "885f3f6a96dcdee8"
+
+[cross-version-3."IIC061Request.xml"]
+why = "AuthzForce's 3.0 copy changed a double value (10.0 to 10.2)."
+
+[cross-version-3."IIC061Request.xml".paths]
+".Request.RequestEntity[3].RequestAttribute[0].Value[0][1]" = "885f3f6a96dcdee8"
+
+[cross-version-3."IIC147Request.xml"]
+why = "AuthzForce's 3.0 copy adds an environment attribute (bart-simpson-age)."
+
+[cross-version-3."IIC147Request.xml".paths]
+".Request.RequestEntity" = "56ad5bc5c842d8e6"
+
+[cross-version-3."IIC165Request.xml"]
+why = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+
+[cross-version-3."IIC165Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "5375f7aedabccb1a"
+
+[cross-version-3."IIC166Policy.xml"]
+why = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+
+[cross-version-3."IIC166Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[2].Apply.Argument[1].Value[1]" = "340ddc5681e27dce"
+
+[cross-version-3."IIC170Request.xml"]
+why = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
+
+[cross-version-3."IIC170Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[0][1]" = "a1e89f73666ade0c"
+
+[cross-version-3."IIC211Request.xml"]
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+
+[cross-version-3."IIC211Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+
+[cross-version-3."IIC212Request.xml"]
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+
+[cross-version-3."IIC212Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[0][1]" = "f0a86ef86f044064"
+
+[cross-version-3."IIC213Request.xml"]
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+
+[cross-version-3."IIC213Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+
+[cross-version-3."IIC214Request.xml"]
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+
+[cross-version-3."IIC214Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+
+[cross-version-3."IIC215Request.xml"]
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+
+[cross-version-3."IIC215Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+
+[cross-version-3."IIC216Request.xml"]
+why = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+
+[cross-version-3."IIC216Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[2][1]" = "5e179f1449c072df"
+
+[cross-version-3."IIC219Request.xml"]
+why = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+
+[cross-version-3."IIC219Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[2][1]" = "5e179f1449c072df"
+
+[cross-version-3."IIC220Request.xml"]
+why = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."
+
+[cross-version-3."IIC220Request.xml".paths]
+".Request.RequestEntity[0].RequestAttribute[1].Value[2][1]" = "5e179f1449c072df"
+
+[cross-version-3."IID002Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID002Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[2].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IID004Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID004Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IID006Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID006Policy.xml".paths]
+".Policy.CombinerInput[0].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IID018Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID018Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IID022Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID022Policy.xml".paths]
+".Policy.CombinerInput[0].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IID024Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IID024Policy.xml".paths]
+".Policy.CombinerInput[0].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIIA001Policy.xml"]
+why = "AuthzForce's 3.0 copy computes an obligation assignment from attributes (AttributeAssignmentExpression with designators) where 2.0 assigns a fixed value; it also sets MustBePresent."
+
+[cross-version-3."IIIA001Policy.xml".paths]
+".Policy.NoticeExpression[0].AttributeAssignmentExpression[1].Expression.AttributeDesignator" = "5650c3633ecb1bbf"
+".Policy.NoticeExpression[0].AttributeAssignmentExpression[1].Expression.Value" = "dbfcdd0fd6b6fd97"
+".Policy.NoticeExpression[1].AttributeAssignmentExpression[1].Expression.AttributeDesignator" = "eeda97c35ae09a9b"
+".Policy.NoticeExpression[1].AttributeAssignmentExpression[1].Expression.Value" = "dbfcdd0fd6b6fd97"
+
+[cross-version-3."IIIA001Request.xml"]
+why = "AuthzForce's 3.0 copy adds the other-doctor attribute its obligation expression reads."
+
+[cross-version-3."IIIA001Request.xml".paths]
+".Request.RequestEntity[3].RequestAttribute" = "d7d1154da0351dee"
+
+[cross-version-3."IIIA002Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIIA002Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[2].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIIA004Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIIA004Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIIA010Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIIA010Policy.xml".paths]
+".Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIIA022Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIIA022Policy.xml".paths]
+".Policy.CombinerInput[0].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[3].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+
+[cross-version-3."IIIA024Policy.xml"]
+why = "AuthzForce set MustBePresent to true on designators the 2.0 suite leaves false."
+
+[cross-version-3."IIIA024Policy.xml".paths]
+".Policy.CombinerInput[0].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[0].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"
+".Policy.CombinerInput[1].Policy.CombinerInput[0].Rule.Condition.Apply.Argument[0].Apply.Argument[1].Apply.Argument[0].AttributeDesignator.MustBePresent" = "584230795ced8e8a"

@@ -59,7 +59,7 @@ The report has up to two parts. Act on the first; read the second.
 ```text
 $ acal-convert records-policy-xacml2.xml --to yacal -o records-from-xacml2.yaml
 Content changed so the output conforms (old value -> new value):
-  issuer  'https://directory.hospital.example'  ->  'https:directory.hospital.example'
+  issuer  'https://directory.hospital.example'  ->  'https::directory.hospital.example'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
 ```
 
@@ -67,8 +67,8 @@ XACML allowed some values that ACAL does not: an issuer that is a URL (ACAL requ
 a relative attribute id, category, policy id or obligation id (ACAL requires absolute URIs). The
 converter rewrites such a value so the output is valid. But these values are matched against what
 requests and enforcement points send, so **they must change there too**, or the converted policy
-will not match. Each line gives the old value and the new one, and the last line names the kinds
-you must change elsewhere. A request converted with the same options gets the same rewrites.
+will not match. Each line gives the old value and the new one, and a line after them names the
+kinds you must change elsewhere. A request converted with the same options gets the same rewrites.
 
 A rule or variable id can be rewritten too (ACAL requires a local identifier, which cannot
 contain `:`), but only the policy itself uses those, so nothing outside it changes; the report

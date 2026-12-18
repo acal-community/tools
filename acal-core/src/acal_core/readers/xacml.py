@@ -26,7 +26,7 @@ from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
 from ..report import ContentChangeWarning
 from ._swapped import SWAPPED_FUNCTIONS
-from ._xacml_identifiers import RESULTS, classify, optional_datatype, remap_identifier
+from ._xacml_identifiers import ERRORS, RESULTS, classify, optional_datatype, remap_identifier
 
 
 class XACMLVersion(Enum):
@@ -363,6 +363,14 @@ def _match_expression(fn_id: str | None, value: dict, bag: dict, swapped: bool =
     return _bags.lift(fn_id, datatype, value, bag, equality=equality)
 
 
+_TARGET_AND_CONDITION_NOTE = (
+    "ACAL rules have no Target, so each rule's Target and Condition became one Condition, joined "
+    "with and. XACML makes a rule Indeterminate whenever its Target is Indeterminate; ACAL's and "
+    "is false if any argument is false, so where the Target is Indeterminate and the Condition "
+    "false, the converted rule is NotApplicable instead: the decision can differ only where the "
+    "Target evaluates to Indeterminate.")
+
+
 def _merge_request_entity(into: dict, other: dict) -> None:
     """Add *other*'s request attributes to *into*, one RequestEntity of the same category.
 
@@ -543,6 +551,8 @@ class _Converter:
         self._where: list[str] = []  # the policies and rule around what is being converted
         # Vendor-namespace functions and algorithms -> where they are used.
         self._extension_uses: dict[str, list[str]] = {}
+        # Rules with both a Target and a Condition, which become one Condition (see _rule).
+        self._target_and_condition_rules: list[str] = []
 
     def _t(self, name: str) -> str:
         return f"{{{self._ns}}}{name}"
@@ -592,6 +602,11 @@ class _Converter:
 
     def report_identifier_notes(self) -> None:
         """One conversion note per XACML identifier ACAL redefined or removed, naming each use."""
+        if self._target_and_condition_rules:
+            n = len(self._target_and_condition_rules)
+            warnings.warn(f"{n} rule{'' if n == 1 else 's'} with both a Target and a Condition "
+                          f"({'; '.join(self._target_and_condition_rules)}). "
+                          f"{_TARGET_AND_CONDITION_NOTE}", UserWarning, stacklevel=3)
         for value, places in self._extension_uses.items():
             counts: dict[str, int] = {}
             for place in places:
@@ -1054,6 +1069,13 @@ class _Converter:
             else:
                 condition_expr = self._expr_child(cond)
 
+        if target_expr is not None and condition_expr is not None:
+            # XACML makes a rule Indeterminate whenever its Target is Indeterminate, whatever its
+            # Condition. ACAL's `and` is false when any argument is false (Annex C.3.5), so where
+            # the Target is Indeterminate and the Condition false, the rule is NotApplicable
+            # instead. A target alone, or a Target that matches or not, converts exactly.
+            self._semantic_change(ERRORS, _TARGET_AND_CONDITION_NOTE)
+            self._target_and_condition_rules.append(" in ".join(reversed(self._where)))
         _set_if(r, "Condition", _and_exprs(target_expr, condition_expr))
 
         notices = self._notice_expressions(elem)

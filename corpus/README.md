@@ -43,10 +43,13 @@ indentation in request content). A document that converts from one version and n
 fails too.
 
 The same holds between the 2.0 suite and AuthzForce's XACML 3.0 copies of it
-(`conformance/xacml-3.0-from-2.0-ct`). That comparison matters more: XACML 1.x and 2.0 are read
-by the same code, but XACML 3.0 by separate code, so a mistake in either reader shows as a
-difference. It is how a reader that joined a Target's `AnyOf` elements with OR, where XACML 3.0
-requires all of them, was found and fixed.
+(`conformance/xacml-3.0-from-2.0-ct`), for the 689 documents that have a counterpart in both
+(AuthzForce renamed, dropped and added tests; the test pins which documents pair). That comparison
+matters more: XACML 1.x and 2.0 are read by the same code, but XACML 3.0 by separate code, so a
+mistake in one reader that the other does not share, and that the normalisation keeps, shows as
+a difference. It is how a reader that joined a Target's `AnyOf` elements with OR, where XACML 3.0
+requires all of them, was found and fixed. Agreement shows the two readers agree, not that both
+follow the specification; tests that evaluate converted expressions carry that.
 
 ## Expectations
 
@@ -63,7 +66,8 @@ ACAL specification where it decides.
   defective. Its `cross-version` table lists the documents whose 1.x and 2.0 conversions differ
   because the suites do (reused ids, rewritten tests), and its `cross-version-3` table those
   whose 2.0 and XACML 3.0 conversions differ because AuthzForce changed its copies, each with
-  the reason.
+  the reason and the JSON paths that differ, each with a fingerprint of both sides' values
+  there; only those paths may differ, and only as recorded.
 
 A case refused by default as a results-tier change is listed as refused with `accepted = "pass"`
 and judged again with `--accept-semantic-changes`. The tests fail if a case gives anything other

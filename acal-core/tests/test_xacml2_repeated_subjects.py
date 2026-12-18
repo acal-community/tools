@@ -64,3 +64,58 @@ def test_subjects_of_different_categories_stay_apart(tmp_path):
 def test_repeated_resources_stay_apart(tmp_path):
     entities = _request(tmp_path, _subject(ACCESS, AGE, 45) + _resource("a") + _resource("b"))
     assert len(_by_category(entities, "resource")) == 2
+
+
+def test_a_defaulted_subject_category_merges_with_an_explicit_access_subject(tmp_path):
+    """SubjectCategory defaults to access-subject, so the two subjects share a category."""
+    entities = _request(tmp_path,
+                        '<Subject><Attribute AttributeId="urn:example:age" '
+                        f'DataType="{INT}"><AttributeValue>45</AttributeValue></Attribute></Subject>'
+                        + _subject(ACCESS, AGE, 46) + _resource("record"))
+    (subject,) = _by_category(entities, "access-subject")
+    assert {a["AttributeId"]: a["Value"] for a in subject["RequestAttribute"]} == {AGE: [45, 46]}
+
+
+def test_the_same_attribute_from_another_issuer_stays_a_separate_attribute(tmp_path):
+    """A designator selects by AttributeId, DataType and Issuer, so values from different
+    issuers must not share a bag."""
+    issued = ('<Subject SubjectCategory="{c}"><Attribute AttributeId="{a}" DataType="{t}" '
+              'Issuer="{i}"><AttributeValue>{v}</AttributeValue></Attribute></Subject>')
+    entities = _request(tmp_path,
+                        issued.format(c=ACCESS, a=AGE, t=INT, i="ca-one", v=45)
+                        + issued.format(c=ACCESS, a=AGE, t=INT, i="ca-two", v=46)
+                        + _resource("record"))
+    (subject,) = _by_category(entities, "access-subject")
+    by_issuer = {a["Issuer"]: a["Value"] for a in subject["RequestAttribute"]}
+    assert by_issuer == {"ca-one": [45], "ca-two": [46]}
+
+
+def test_xacml3_repeated_categories_stay_separate(tmp_path):
+    """XACML 3.0, unlike 2.0, allows several <Attributes> of one Category only under its
+    Multiple Decision Profile, and calls them a syntax error otherwise (the <Request> element
+    section of XACML 3.0 core); ACAL Core 7.33 says the same of RequestEntity. So they are kept
+    apart, one RequestEntity each, as the source has them."""
+    path = tmp_path / "r.xml"
+    attributes = ('<Attributes Category="urn:oasis:names:tc:xacml:1.0:subject-category:'
+                  'access-subject"><Attribute AttributeId="{a}" IncludeInResult="false">'
+                  '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">{v}'
+                  '</AttributeValue></Attribute></Attributes>')
+    path.write_text('<Request xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" '
+                    'ReturnPolicyIdList="false" CombinedDecision="false">'
+                    + attributes.format(a="urn:example:a", v="1")
+                    + attributes.format(a="urn:example:b", v="2") + '</Request>', encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        entities = load(str(path), "xacml")["Request"]["RequestEntity"]
+    assert len(_by_category(entities, "access-subject")) == 2
+
+
+def test_the_same_attribute_with_another_datatype_stays_a_separate_attribute(tmp_path):
+    """A designator also selects by DataType, so integer and string values of one AttributeId
+    must not share a bag."""
+    entities = _request(tmp_path, _subject(ACCESS, AGE, 45)
+                        + _subject(ACCESS, AGE, "forty-six", "http://www.w3.org/2001/XMLSchema#string")
+                        + _resource("record"))
+    (subject,) = _by_category(entities, "access-subject")
+    by_type = {a.get("DataType", "string"): a["Value"] for a in subject["RequestAttribute"]}
+    assert by_type == {"urn:oasis:names:tc:acal:1.0:data-type:integer": [45], "string": ["forty-six"]}

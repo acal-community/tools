@@ -272,17 +272,19 @@ def _print_report(report) -> None:
         width = max(len(kind) for kind, _, _ in changes)
         for kind, old, new in changes:
             click.echo(f"  {kind:<{width}}  {old!r}  ->  {new!r}", err=True)
-        # Rule and variable ids are local to the document; every other kind is a value that
-        # requests, PEPs or other documents also carry, and must change there too.
-        shared = list(dict.fromkeys(kind for kind, _, _ in changes if kind not in _LOCAL_KINDS))
+        # Rule and variable ids are used only inside the policy. Every other kind is matched
+        # against something outside it: attribute ids, issuers and categories by requests and
+        # PEPs, notice ids by PEPs, policy ids by references in other policies.
+        kinds = list(dict.fromkeys(kind for kind, _, _ in changes))
+        shared = [k for k in kinds if k not in _LOCAL_KINDS]
         if shared:
             click.echo(
                 "  Make the same change in the requests, PEPs and other documents that use "
                 f"them: {', '.join(shared)}.", err=True)
-        else:
+        if any(k in _LOCAL_KINDS for k in kinds):
             click.echo(
                 "  Rule and variable ids are used only inside the policy; nothing outside it "
-                "needs to change.", err=True)
+                "needs to change for them.", err=True)
     others = [n for n in report.notes if n.kind != CONTENT]
     if others:
         click.echo("Conversion notes (how the source's meaning was carried across):", err=True)

@@ -39,3 +39,8 @@ build/
 diary/local/
 
 diary/my_notes.md
+
+# Memtoad: AI assistant files
+CLAUDE.local.md
+.specstory/
+.playwright-mcp/

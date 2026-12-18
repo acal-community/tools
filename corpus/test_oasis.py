@@ -18,12 +18,13 @@ from pathlib import Path
 import pytest
 
 import fetch
-from harness import SPEC_DIR, Case, Judge, check, cross_version_form, oasis_cases
+from harness import SPEC_DIR, Case, Judge, check, cross_version_form, differences, oasis_cases
 
 EXPECTATIONS = tomllib.loads(
     (Path(__file__).parent / "expectations-oasis.toml").read_text(encoding="utf-8"))
 CROSS_VERSION = EXPECTATIONS.pop("cross-version")
 CROSS_VERSION_3 = EXPECTATIONS.pop("cross-version-3")
+PAIRING_3 = EXPECTATIONS.pop("cross-version-3-pairing")
 SUITES = {"1.x": fetch.suite("oasis-xacml1"), "2.0": fetch.suite("oasis-xacml2")}
 CASES = {v: oasis_cases(d) if d.is_dir() else [] for v, d in SUITES.items()}
 
@@ -145,7 +146,9 @@ def test_xacml2_and_xacml3_versions_agree(name: str, copy: Path):
         assert forms == [None, None], f"{name} converts from one version and not the other"
         return
     if name in CROSS_VERSION_3:
-        assert forms[0] != forms[1], f"{name} is listed as differing, but now agrees"
+        # Only the listed paths may differ, and only as recorded: AuthzForce's change, not some
+        # new conversion fault at the same place.
+        assert differences(*forms) == CROSS_VERSION_3[name]["paths"], name
         return
     assert forms[0] == forms[1], name
 
@@ -154,3 +157,22 @@ def test_every_listed_xacml3_difference_exists():
     if not DOCUMENTS_3:
         pytest.skip("suites not fetched")
     assert sorted(set(CROSS_VERSION_3) - {n for n, _ in DOCUMENTS_3}) == []
+
+
+def test_xacml3_pairing_is_as_recorded():
+    """Only documents with a counterpart in the other suite are compared; which ones pair is
+    pinned (expectations-oasis.toml, cross-version-3-pairing), so a change is looked at."""
+    import hashlib
+    if not DOCUMENTS_3:
+        pytest.skip("suites not fetched")
+    copies = {f"{t.name}{k}.xml" for t in XACML3_COPIES.glob("*/*") if t.is_dir()
+              for k in ("Policy", "Request") if (t / f"{k}.xml").exists()}
+    originals = {p.name for p in SUITES["2.0"].glob("I*.xml") if not p.name.endswith("Response.xml")}
+
+    def pinned(names):
+        digest = hashlib.sha256("\n".join(sorted(names)).encode("utf-8")).hexdigest()[:16]
+        return {"count": len(names), "names": digest}
+
+    assert pinned(copies & originals) == PAIRING_3["paired"]
+    assert pinned(copies - originals) == PAIRING_3["xacml3_only"]
+    assert pinned(originals - copies) == PAIRING_3["xacml2_only"]

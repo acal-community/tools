@@ -277,3 +277,39 @@ def cross_version_form(path: Path) -> str:
         return x
 
     return json.dumps(normalize(strip(doc)), sort_keys=True)
+
+
+def differences(a: str, b: str) -> dict[str, str]:
+    """Where two ``cross_version_form`` results differ: {JSON path: fingerprint}. A path is a key
+    present on one side only, a list of another length (the whole list), or a different value;
+    its fingerprint is a hash of both sides' values there, so a different change at the same
+    path, or anywhere inside a list recorded whole, gives a different fingerprint."""
+    import hashlib
+    import json
+
+    out: dict[str, str] = {}
+
+    def record(path, x, y):
+        both = json.dumps([x, y], sort_keys=True, ensure_ascii=False)
+        out[path or "$"] = hashlib.sha256(both.encode("utf-8")).hexdigest()[:16]
+
+    def walk(x, y, path):
+        if type(x) is not type(y):
+            record(path, x, y)
+        elif isinstance(x, dict):
+            for key in sorted(set(x) | set(y)):
+                if key not in x or key not in y:
+                    record(f"{path}.{key}", x.get(key), y.get(key))
+                else:
+                    walk(x[key], y[key], f"{path}.{key}")
+        elif isinstance(x, list):
+            if len(x) != len(y):
+                record(path, x, y)
+            else:
+                for i, (p, q) in enumerate(zip(x, y)):
+                    walk(p, q, f"{path}[{i}]")
+        elif x != y:
+            record(path, x, y)
+
+    walk(json.loads(a), json.loads(b), "")
+    return dict(sorted(out.items()))

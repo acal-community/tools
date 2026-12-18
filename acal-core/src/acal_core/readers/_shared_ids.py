@@ -4,16 +4,21 @@ Three kinds of value in an XACML 2.0/3.0 policy are matched by equality against 
 or a PEP says, and XACML allowed forms ACAL does not:
 
 - **Issuer**: any string in XACML; an XML Name in ACAL (Core 7.1.2.3.11). A URL issuer such as
-  ``http://www.medico.com/ca`` has ``/``, which a Name forbids. Every issuer is encoded, by two
-  steps. First, a URL's ``scheme://`` becomes ``scheme:`` (a Name allows ``:``), so
-  ``https://idp.example`` becomes ``https:idp.example`` and keeps its scheme: ``http`` and
-  ``https`` issuers stay distinct. Then each character a Name still forbids at its position
-  becomes ``_xHHHH_`` (its code point in hex, eight digits above U+FFFF), and an ``_`` that
-  would otherwise begin such a sequence is itself encoded, so ``/`` and a literal ``_x002F_``
-  stay distinct. A plain Name encodes to itself. The rule is one-to-one except where a source
-  issuer is already written ``scheme:host`` and another is ``scheme://host``; two issuers of one
-  document that would merge are refused. Documents converted separately cannot be checked
-  against each other, so the mapping is reported and stamped by ``--provenance``.
+  ``http://www.medico.com/ca`` has ``/``, which a Name forbids. Every issuer is encoded, so
+  that distinct issuers stay distinct in every document, converted together or apart:
+
+  1. A URL's ``scheme://`` becomes ``scheme::`` (a Name allows ``:``), so
+     ``https://idp.example`` becomes ``https::idp.example``. The scheme stays, so ``http`` and
+     ``https`` issuers stay distinct.
+  2. ``::`` is reserved for that marker. A ``:`` that the source follows with another ``:``,
+     or that begins what follows a URL's ``//``, is written ``_x003A_``, so no other issuer can
+     produce ``::`` (``https:idp.example`` stays as it is, distinct from ``https::idp.example``).
+  3. Each other character a Name forbids at its position becomes ``_xHHHH_`` (its code point in
+     hex, eight digits above U+FFFF), and an ``_`` that would otherwise begin such a sequence is
+     itself encoded, so ``/`` and a literal ``_x002F_`` stay distinct.
+
+  A Name with neither ``::`` nor a literal ``_xHHHH_`` sequence encodes to itself. The rule is
+  one-to-one, and ``decode_issuer`` inverts it.
 - **Category**: ``xs:anyURI`` in XACML, which admits a relative ``access-subject``; an absolute
   URI in ACAL. Qualified as ``<category base><name>``, percent-encoded as attribute ids are.
 - **Notice id** (an ObligationId or AdviceId, the ``Id`` of an ACAL NoticeExpression): likewise
@@ -55,19 +60,21 @@ def _escape(ch: str) -> str:
 _SCHEME_AUTHORITY = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*):\/\/")
 
 
-def encode_issuer(value: str) -> str:
-    """*value* as an XML Name: ``scheme://`` becomes ``scheme:``, then each character a Name
-    forbids becomes ``_xHHHH_``."""
-    if value == "":
-        raise ValueError("An empty Issuer cannot be written as an XML Name.")
-    m = _SCHEME_AUTHORITY.match(value)
-    if m:
-        value = f"{m.group(1)}:{value[m.end():]}"
+# The marker a URL's "//" becomes. Nothing else an issuer encodes to contains it.
+_URL_MARKER = "::"
+
+
+def _encode_part(text: str, at_start: bool) -> str:
+    """*text* with every character a Name forbids, every ``:`` that another ``:`` follows, and
+    every ``_`` that would begin an escape written ``_xHHHH_``. *at_start*: *text* begins the
+    Name, so its first character must be one a Name may start with."""
     out = []
-    for i, ch in enumerate(value):
-        allowed = _NAME_START if i == 0 else _NAME_CHAR
-        if ch == "_" and _ESCAPE.match(value, i):
+    for i, ch in enumerate(text):
+        allowed = _NAME_START if (at_start and i == 0) else _NAME_CHAR
+        if ch == "_" and _ESCAPE.match(text, i):
             out.append(_escape(ch))  # keep a literal "_xHHHH_" from reading as an escape
+        elif ch == ":" and text.startswith(":", i + 1):
+            out.append(_escape(ch))  # "::" is reserved for the URL marker
         elif allowed.fullmatch(ch):
             out.append(ch)
         else:
@@ -75,11 +82,31 @@ def encode_issuer(value: str) -> str:
     return "".join(out)
 
 
+def encode_issuer(value: str) -> str:
+    """*value* as an XML Name, one-to-one: a URL's ``scheme://`` becomes ``scheme::``, and
+    characters a Name forbids, or that would read as the marker, become ``_xHHHH_``."""
+    if value == "":
+        raise ValueError("An empty Issuer cannot be written as an XML Name.")
+    m = _SCHEME_AUTHORITY.match(value)
+    if not m:
+        return _encode_part(value, at_start=True)
+    rest = value[m.end():]
+    encoded_rest = _encode_part(rest, at_start=False)
+    if encoded_rest.startswith(":"):
+        # "https://:x" must not read "https:::x". (A leading "::" was already escaped.)
+        encoded_rest = _escape(":") + encoded_rest[1:]
+    return _encode_part(m.group(1), at_start=True) + _URL_MARKER + encoded_rest
+
+
 def decode_issuer(name: str) -> str:
-    """Undo ``encode_issuer``'s ``_xHHHH_`` escapes. It does not restore a URL's ``//``: an
-    encoded ``https:idp.example`` may have been ``https://idp.example`` or that Name as written.
-    The conversion report and ``--provenance`` keep the exact mapping."""
-    return _ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), name)
+    """The inverse of ``encode_issuer``."""
+    def unescape(text: str) -> str:
+        return _ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text)
+
+    scheme, marker, rest = name.partition(_URL_MARKER)
+    if not marker:
+        return unescape(name)
+    return f"{unescape(scheme)}://{unescape(rest)}"
 
 
 def qualify_shared_ids(
@@ -127,9 +154,6 @@ def qualify_shared_ids(
                 f"{new!r}, which the document already uses; choose another {option}.")
         return mapping[kind].setdefault(value, new)
 
-    # Encoded issuer -> the source issuer that gave it, to refuse two that would merge.
-    issuer_sources: dict[str, str] = {}
-
     def rewrite(node, parent_key=None):
         if isinstance(node, dict):
             for key, value in list(node.items()):
@@ -144,13 +168,6 @@ def qualify_shared_ids(
                             "An empty Issuer cannot be written as an XML Name; give the issuer a "
                             "value in the source and in its requests.")
                     encoded = encode_issuer(value)
-                    other = issuer_sources.setdefault(encoded, value)
-                    if other != value:
-                        first, second = sorted((other, value))
-                        raise ValueError(
-                            f"Issuers {first!r} and {second!r} would both be written "
-                            f"{encoded!r}, merging two issuers the policy tells apart. Rename "
-                            "one in the source and in its requests.")
                     if encoded != value:
                         node[key] = mapping["Issuer"].setdefault(value, encoded)
                 elif key in ("Category", "XPathCategory") and not is_valid_identifier_uri(value):

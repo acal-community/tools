@@ -1762,8 +1762,8 @@ _ISSUER_RULE = (
 
 @pytest.mark.parametrize("issuer, encoded", [
     ("http://www.medico.com/certification-authority",
-     "http:www.medico.com_x002F_certification-authority"),
-    ("https://directory.hospital.example", "https:directory.hospital.example"),
+     "http::www.medico.com_x002F_certification-authority"),
+    ("https://directory.hospital.example", "https::directory.hospital.example"),
     ("CN=Medico, O=Example", "CN_x003D_Medico_x002C__x0020_O_x003D_Example"),
     ("1st-issuer", "_x0031_st-issuer"),
 ])
@@ -1775,8 +1775,7 @@ def test_xacml3_issuer_that_is_not_an_xml_name_is_encoded_as_a_content_change(is
     doc, report = load_with_report(str(path), "xacml")
     designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
     assert designator["AttributeDesignator"]["Issuer"] == encoded
-    # The escapes reverse exactly; a URL's "//" is not restored (the report keeps the mapping).
-    assert decode_issuer(encoded) == issuer.replace("://", ":", 1)
+    assert decode_issuer(encoded) == issuer
     assert ("issuer", issuer, encoded) in report.content_changes()
     with pytest.raises(XACMLUnsupportedFeatureError, match="Issuer|Refused under --strict"):
         load(str(path), "xacml", strict=True)
@@ -2108,25 +2107,58 @@ def test_xacml3_relative_category_and_notice_id_are_qualified(tmp_path):
 def test_issuer_encoding_is_one_to_one():
     from acal_core.readers._names import is_xml_name
     from acal_core.readers._shared_ids import decode_issuer, encode_issuer
-    for value in ["a/b", "a_x002F_b", "_x0041_", "é π", "x\U0001F600", ":colon", "-lead", "9"]:
-        encoded = encode_issuer(value)
-        assert is_xml_name(encoded), (value, encoded)
-        assert decode_issuer(encoded) == value
-    assert encode_issuer("a/b") != encode_issuer("a_x002F_b")
-    # A URL keeps its scheme, so http and https issuers stay distinct.
-    assert encode_issuer("http://idp.example") == "http:idp.example"
-    assert encode_issuer("https://idp.example") == "https:idp.example"
-    assert encode_issuer("https://idp.example/a") != encode_issuer("https://idp.example_x002F_a")
+    values = ["a/b", "a_x002F_b", "_x0041_", "é π", "x\U0001F600", ":colon", "-lead", "9",
+              # A URL's "//" becomes "::", which nothing else may produce.
+              "https://idp.example", "https:idp.example", "https::idp.example", "http://idp.example",
+              "file:///p", "file:/p", "urn://x", "urn:x", "a::b", ":::", "https://:x",
+              "https://a::b", "svn+ssh://h", "x:", "::"]
+    encoded = {}
+    for value in values:
+        name = encode_issuer(value)
+        assert is_xml_name(name), (value, name)
+        assert decode_issuer(name) == value, (value, name)
+        assert name not in encoded, (value, encoded.get(name))
+        encoded[name] = value
+    assert encode_issuer("https://idp.example") == "https::idp.example"
+    assert encode_issuer("https:idp.example") == "https:idp.example"  # a Name stays as it is
 
 
-def test_issuers_that_would_merge_are_refused(tmp_path):
-    """The one case the encoding merges: a URL and a Name already written scheme:host."""
-    inner = (_ISSUER_RULE.format(issuer="https://idp.example")
-             + _ISSUER_RULE.format(issuer="https:idp.example").replace('RuleId="r"', 'RuleId="r2"'))
-    path = tmp_path / "p.xml"
-    path.write_text(_XACML3_POLICY.format(inner=inner), encoding="utf-8")
-    with pytest.raises(ValueError, match="would both be written 'https:idp.example'"):
-        load(str(path), "xacml")
+def test_issuer_encoding_round_trips_random_strings():
+    import random
+    from acal_core.readers._names import is_xml_name
+    from acal_core.readers._shared_ids import decode_issuer, encode_issuer
+    rng = random.Random(20261217)
+    alphabet = "ab:/_x0F9-.é π@?="
+    seen = {}
+    for _ in range(20000):
+        value = rng.choice(["", "https://", "file://", "a:"]) + "".join(
+            rng.choice(alphabet) for _ in range(rng.randint(1, 8)))
+        name = encode_issuer(value)
+        assert is_xml_name(name), (value, name)
+        assert decode_issuer(name) == value, (value, name)
+        assert seen.setdefault(name, value) == value, (value, seen[name])
+
+
+def test_issuers_stay_distinct_across_separately_converted_documents(tmp_path):
+    """A policy trusting https://idp.example, and a request whose attribute comes from the
+    distinct issuer https:idp.example, converted apart, must not end up with the same issuer."""
+    policy = tmp_path / "p.xml"
+    policy.write_text(_XACML3_POLICY.format(inner=_ISSUER_RULE.format(issuer="https://idp.example")),
+                      encoding="utf-8")
+    request = tmp_path / "r.xml"
+    request.write_text(
+        '<Request xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" ReturnPolicyIdList="false" '
+        'CombinedDecision="false"><Attributes '
+        'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject">'
+        '<Attribute AttributeId="urn:example:a" Issuer="https:idp.example" IncludeInResult="false">'
+        '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">a</AttributeValue>'
+        '</Attribute></Attributes></Request>', encoding="utf-8")
+    doc = load(str(policy), "xacml")
+    designator = doc["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]
+    req = load(str(request), "xacml")
+    attribute = req["Request"]["RequestEntity"][0]["RequestAttribute"][0]
+    assert designator["AttributeDesignator"]["Issuer"] == "https::idp.example"
+    assert attribute["Issuer"] == "https:idp.example"
 
 
 def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_path):

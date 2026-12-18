@@ -20,6 +20,36 @@ today). They are not part of the core migration path; see [Optional importers](#
 
 ---
 
+## Upgrading from an earlier checkout: reconvert
+
+If you converted XACML with a checkout of this repository from before release 0.3.0, convert
+again. Three things changed in what the converter writes, and two of them were errors:
+
+- **XACML 3.0 Targets with more than one `<AnyOf>` (an error, now fixed).** XACML 3.0 requires
+  every `<AnyOf>` to match; the converter joined them with OR, so a converted policy or rule
+  matched requests its source did not, and so could permit them (or, under a combining algorithm
+  that lets another rule decide, change which one does). Almost every XACML 3.0 rule that names
+  a subject, a resource and an action has three. Reconvert every XACML 3.0 policy.
+- **XACML 2.0 and 1.x requests with several `<Subject>` elements of one category (an error, now
+  fixed).** XACML 2.0 treats them as one subject; the converter wrote one ACAL entity for each,
+  which ACAL treats as a syntax error, or under its Multiple Decision profile as separate
+  decisions. Reconvert such requests.
+- **Some issuers are written differently.** An issuer that is a URL:
+  `https://directory.hospital.example` was written `https:_x002F__x002F_directory.hospital.example`
+  and is now `https::directory.hospital.example`. And an issuer that contains `::` (rare): `a::b`
+  was kept as written and is now `a_x003A_:b`, because `::` now marks a URL. Policies, requests
+  and the values PEPs send must all use the new forms, so reconvert policies and requests
+  together, update PEP configuration at the same time, and stop using policies converted
+  before the change once the new ones are deployed.
+
+Conversions also now report one more difference: a rule with both a Target and a Condition
+(see [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning)).
+Converted documents stamped with `--provenance` name the converter version that wrote them:
+`acal-convert/0.3.0` or later has these changes. A stamp of `acal-convert/0.2.0` or earlier, or
+no stamp, means the document may predate them; reconvert it.
+
+---
+
 ## Usage
 
 ### Install
@@ -104,7 +134,11 @@ rewrite is a conversion note, and `--strict` refuses it.
 
 An XACML 2.0 or 3.0 `<Request>` converts to an ACAL Request. Each XACML 3.0 `<Attributes>`, and
 each XACML 2.0 `Subject`, `Resource`, `Action` or `Environment`, becomes a `RequestEntity` of its
-category (ACAL Annex D.2). XACML gave every value its own DataType and let an attribute appear
+category (ACAL Annex D.2). XACML 2.0 and 1.x `<Subject>` elements of one category are one
+subject (XACML 2.0 section 5.38), so they become one RequestEntity; repeated XACML 3.0
+`<Attributes>` of one category, which XACML 3.0 allows only under its Multiple Decision Profile,
+stay separate, as ACAL's Multiple Decision profile reads them, and so do XACML 2.0's repeated
+`<Resource>` elements, which its Multiple Resources profile governs. XACML gave every value its own DataType and let an attribute appear
 more than once; an ACAL `RequestAttribute` has one DataType and is unique by AttributeId,
 DataType and Issuer, so values are grouped by those three, in order. A designator selects by the
 same three, so it sees the same values. `IncludeInResult`, `ReturnPolicyIdList`,
@@ -159,7 +193,7 @@ can show:
 | The difference shows… | Constructs | Default | `--accept-semantic-changes` | `--strict` |
 |---|---|---|---|---|
 | never: converted exactly | identifiers ACAL lists as equivalent; the swapped functions, reordered (except `x500Name-match`) | converted | converted | converted |
-| only where a rule, policy or argument evaluates to Indeterminate | the combining algorithms, `or`, `and`, `n-of`, the legacy XACML 1.0/1.1 algorithms | converted, with a note | converted, with a note | refused |
+| only where a rule, policy or argument evaluates to Indeterminate | the combining algorithms, `or`, `and`, `n-of`, the legacy XACML 1.0/1.1 algorithms; a rule with both a Target and a Condition (ACAL rules have no Target, so the two become one Condition joined with `and`: where the Target is Indeterminate and the Condition false, XACML's rule is Indeterminate and ACAL's NotApplicable) | converted, with a note | converted, with a note | refused |
 | in normal evaluation | the `x500Name` equality functions and `x500Name-match`, `access-permitted`, a bag passed to an XACML 3.0 XPath function, a request attribute repeated with different `IncludeInResult` | refused | converted, with a note | refused |
 
 So by default a converted policy decides as its source except where an evaluation error occurs,
@@ -184,9 +218,10 @@ new, apart from the notes about how the source's meaning was carried across:
 
 ```text
 Content changed so the output conforms (old value -> new value):
-  issuer   'http://www.medico.com/certification-authority'  ->  'http:www.medico.com_x002F_certification-authority'
+  issuer   'http://www.medico.com/certification-authority'  ->  'http::www.medico.com_x002F_certification-authority'
   rule id  'urn:example:rule'  ->  'urn.example.rule'
   Make the same change in the requests, PEPs and other documents that use them: issuer.
+  Rule and variable ids are used only inside the policy; nothing outside it needs to change for them.
 Conversion notes (how the source's meaning was carried across):
   - urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides was converted to its ACAL namesake. …
 ```
@@ -195,7 +230,7 @@ Conversion notes (how the source's meaning was carried across):
 |---|---|---|---|
 | AttributeId | a relative URI (`role`) | an absolute URI | `<--id-base>role` |
 | PolicyId and references | a relative URI (`root`) | an absolute URI | `<--policy-id-base>root` |
-| Issuer | any string (`http://…/ca`) | an XML Name | a URL's `scheme://` becomes `scheme:` (a Name allows `:`), so `https://idp.example` becomes `https:idp.example`; then each character a Name still forbids becomes `_xHHHH_` (`http://…/ca` becomes `http:…_x002F_ca`). Two issuers of one document that would end up the same are refused |
+| Issuer | any string (`http://…/ca`) | an XML Name | a URL's `scheme://` becomes `scheme::` (a Name allows `:`), so `https://idp.example` becomes `https::idp.example`; each other character a Name forbids becomes `_xHHHH_` (`http://…/ca` becomes `http::…_x002F_ca`), as does a `:` that another `:` follows, so nothing else can produce `::`. One-to-one: distinct issuers stay distinct in every document, converted together or apart |
 | Category | a relative URI (`access-subject`) | an absolute URI | `<--category-base>access-subject` |
 | ObligationId, AdviceId | a relative URI (`webSiteURL`) | an absolute URI | `<--notice-id-base>webSiteURL` |
 | RuleId, VariableId | any URI | a local identifier | characters a local identifier forbids become `.` |
@@ -378,13 +413,13 @@ Policy:
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-dialect
         Value: [xacml-2.0]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:tool
-        Value: [acal-convert/0.2.0]
+        Value: [acal-convert/0.3.0]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:fidelity
         Value: [lossy]
       - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:conversion-report
-        Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https:directory.hospital.example''…"}]']
+        Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https::directory.hospital.example''…"}]']
       - AttributeId: https://github.com/acal-community/tools/id/provenance/issuers
-        Value: ['{"https://directory.hospital.example":"https:directory.hospital.example"}']
+        Value: ['{"https://directory.hospital.example":"https::directory.hospital.example"}']
 ```
 
 The values the conversion rewrote are stamped as mappings, old value to new, so whoever builds

@@ -126,7 +126,7 @@ From the `yacal-validator/` directory:
 python -m build
 ```
 
-This produces `dist/yacal_validator-0.2.0.tar.gz` and `dist/yacal_validator-0.2.0-py3-none-any.whl`.
+This produces `dist/yacal_validator-0.3.0.tar.gz` and `dist/yacal_validator-0.3.0-py3-none-any.whl`.
 
 **Upload to PyPI**
 

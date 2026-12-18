@@ -16,6 +16,14 @@ and **YACAL 1.0** (YAML). Converting between them is lossless. Earlier XACML ver
 
 The files the examples use are in [`examples/`](examples/), written for this guide: a policy for reading patient records, in XACML 3.0 (`records-policy.xml`) and XACML 2.0 (`records-policy-xacml2.xml`), and a request in each version.
 
+## Converted with an earlier checkout?
+
+Convert again. Before release 0.3.0 the converter joined an XACML 3.0 Target's `<AnyOf>`
+elements with OR, so converted policies could match requests their sources did not; it split
+XACML 2.0 and 1.x requests' same-category subjects; and it wrote some issuers differently. See
+[Upgrading from an earlier checkout](../../acal-converter/README.md#upgrading-from-an-earlier-checkout-reconvert)
+for what changed and what to update.
+
 ## What a conversion promises
 
 A conversion either produces a valid ACAL document or refuses, and it makes no change it knows

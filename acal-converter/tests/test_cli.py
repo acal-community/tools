@@ -598,7 +598,7 @@ def test_user_guide_example_converts(runner, tmp_path, name, to):
     if "xacml2" in name:
         # The guide's content-change example: the issuer URL becomes an XML Name.
         assert ("issuer  'https://directory.hospital.example'  ->  "
-                "'https:directory.hospital.example'") in result.stderr
+                "'https::directory.hospital.example'") in result.stderr
         # An issuer is shared with requests and PEPs, so the report says to change it there too.
         assert ("Make the same change in the requests, PEPs and other documents that use them: "
                 "issuer.") in result.stderr
@@ -643,3 +643,44 @@ def test_tryme_request_converts_exactly(runner, tmp_path, to):
                                   "-o", str(tmp_path / "out")])
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
+
+
+def _tryme_blocks(language: str) -> list[str]:
+    import re
+    text = (_TRYME.parents[1] / "TRYME.md").read_text(encoding="utf-8")
+    return re.findall(rf"```{language}\n(.*?)```", text, re.S)
+
+
+def test_tryme_shows_the_request_exactly_as_converted(runner, tmp_path):
+    out = tmp_path / "chart-request.yaml"
+    assert runner.invoke(main, [str(_TRYME / "chart-request-xacml3.xml"), "--to", "yacal",
+                                "-o", str(out)]).exit_code == 0
+    assert out.read_text() in _tryme_blocks("yaml")
+
+
+def test_tryme_shows_the_report_exactly_as_printed(runner, tmp_path):
+    result = runner.invoke(main, [str(_TRYME / "chart-policy-xacml3.xml"), "--to", "yacal",
+                                  "-o", str(tmp_path / "out.yaml")])
+    assert result.stderr in _tryme_blocks("text")
+
+
+def test_a_mixed_content_change_report_says_which_values_change_elsewhere(runner, tmp_path):
+    """An issuer and a rule id rewritten together: the issuer must change in requests and PEPs,
+    the rule id is local; the report says both, and does not list rule id as shared."""
+    src = tmp_path / "p.xml"
+    src.write_text(
+        '<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:example:p" '
+        'Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:'
+        'deny-overrides"><Target/><Rule RuleId="urn:example:rule" Effect="Permit"><Condition>'
+        '<Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:any-of">'
+        '<Function FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-equal"/>'
+        '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">a</AttributeValue>'
+        '<AttributeDesignator AttributeId="urn:example:a" Issuer="https://idp.example" '
+        'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+        'DataType="http://www.w3.org/2001/XMLSchema#string" MustBePresent="false"/>'
+        '</Apply></Condition></Rule></Policy>', encoding="utf-8")
+    result = runner.invoke(main, [str(src), "--to", "yacal", "-o", str(tmp_path / "o.yaml")])
+    assert result.exit_code == 0, result.output
+    assert ("Make the same change in the requests, PEPs and other documents that use them: "
+            "issuer.") in result.stderr
+    assert "Rule and variable ids are used only inside the policy" in result.stderr
