@@ -149,6 +149,25 @@ the same rules as in the policies, so a converted request still matches its conv
 A request cannot hold a short identifier set, so a qualified attribute id is written in full:
 the URI a converted policy's `{attr}<name>` expands to.
 
+### XACML 3.0 Entities Profile, PolicyIssuer and delegation
+
+ACAL Core incorporates the XACML 3.0 Related and Nested Entities Profile, and the converter reads
+it:
+
+| XACML 3.0 with the Entities Profile | Converts to |
+|---|---|
+| `<ForAny>`, `<ForAll>`, `<Map>`, `<Select>` (domain, iterant, `VariableId`) | ACAL's quantified expressions of the same name (Core 7.27), with the same domain and iterant, and the same results (a Boolean or Indeterminate for ForAny and ForAll, a bag or Indeterminate for Map and Select); a literal domain is refused, because ACAL types the Domain as a non-literal expression |
+| the `attribute-designator` function | an `EntityAttributeDesignator` (Core 7.20); its AttributeId, DataType, MustBePresent and Issuer must be literals, and are rewritten like any designator's |
+| the `attribute-selector` function | an `XPathEntityAttributeSelector` (XPath Profile 5.3.4), its path's prefixes carried as `Namespaces`. A fifth argument, the AttributeId of the attribute holding the context-node XPath, becomes `ContextSelectorId`. It must be a literal, like the arguments ACAL holds as fixed properties (a computed one is refused even with `--accept-semantic-changes`). ACAL uses no such attribute with an Issuer (XPath Profile 5.3.3, applied to entities by 5.3.4), and for a category, or a source not shown to yield entities, also requires its value's XPathCategory to equal the Category (5.3.3); the profile requires neither, so a literal one is refused unless `--accept-semantic-changes` |
+| a first argument that is a literal anyURI | an anyURI `Value` holding the category rewritten to ACAL's; ACAL finds the request entity by `Category` at evaluation, as the profile does |
+| a first argument that is an expression | kept as the `Expression` when it is shown to yield entities (an entity-typed designator or selector, `entity-one-and-only`, a `Select` over entities, or a variable bound to one); otherwise it may compute a category URI, which conversion does not rewrite, and is refused unless `--accept-semantic-changes` |
+| `entity-one-and-only`, `entity-bag-size`, `entity-bag` | ACAL's functions of the same names |
+| an entity-typed value, in a policy or a request | refused: ACAL defines entity values (`EntityType`), but the CSD-02 YACAL and JACAL schemas give them no form |
+
+XACML 3.0 core's `<PolicyIssuer>` becomes ACAL's `PolicyIssuer` (its Content and attributes, grouped
+as request attributes are); an `IncludeInResult="true"` on one of its attributes means nothing
+there and is noted. `MaxDelegationDepth` carries across on a Policy and on a PolicySet.
+
 ### XACML 1.0 and 1.1
 
 XACML 1.0 and 1.1 share one namespace and are read by the same rules as XACML 2.0, plus what 1.x

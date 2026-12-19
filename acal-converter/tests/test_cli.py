@@ -684,3 +684,25 @@ def test_a_mixed_content_change_report_says_which_values_change_elsewhere(runner
     assert ("Make the same change in the requests, PEPs and other documents that use them: "
             "issuer.") in result.stderr
     assert "Rule and variable ids are used only inside the policy" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# The XACML 3.0 Entities Profile converts to every ACAL serialization, valid
+# ---------------------------------------------------------------------------
+
+_ENTITIES = Path(__file__).resolve().parents[2] / "acal-core" / "tests" / "fixtures" / "xacml3" / "entities-profile.xml"
+
+
+@pytest.mark.parametrize("to, ext", [("xacml", "xml"), ("jacal", "json"), ("yacal", "yaml")])
+def test_the_entities_profile_converts_to_valid_acal(runner, tmp_path, to, ext):
+    """Quantified expressions, entity designators and selectors, PolicyIssuer: each written and
+    accepted by that serialization's validator."""
+    import shutil
+    import subprocess
+    if shutil.which("acal-validate") is None:
+        pytest.skip("acal-validate is not installed")
+    out = tmp_path / f"entities.{ext}"
+    result = runner.invoke(main, [str(_ENTITIES), "--to", to, "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    checked = subprocess.run(["acal-validate", str(out)], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stdout + checked.stderr

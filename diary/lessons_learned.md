@@ -4,6 +4,19 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## dsl-vs-format-is-the-first-fork-for-new-readers-2 (December 19, 2026)
+
+**Rule**: When adding a reader for a new source language, the first question is "is this a
+structured data format or a DSL?" Settle it before any gap analysis or semantic mapping.
+
+**Why**: Structured formats (XML, JSON, YAML) delegate parsing to a standard library, and the
+reader's job is purely semantic mapping. A DSL needs a real parser (tokenizer and grammar), which
+brings a new dependency, a new error type and a different implementation shape: a grammar and a
+transformer rather than a few library calls. A DSL reader outside the XACML family and ACAL is
+an optional importer, so its parser goes behind an extra, as ALFA's does. Starting with semantic
+coverage before settling this produces a mapping that then has to be rebuilt around whichever
+parser is chosen.
+
 ## catalog-gaps-are-filled-by-counted-supplementary-checks (December 12, 2026)
 
 **Rule:** When the upstream constraint catalog is wrong or incomplete, implement a
@@ -563,12 +576,6 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 **Why**: The JACAL top-level schema is `anyOf: [PolicyWrapper, BundleWrapper, RequestWrapper, ResponseWrapper]`. ANY structural error anywhere in the document surfaces as a top-level `anyOf` failure because all four branches fail. The actual error (e.g., `dependentRequired: Policy required when PolicyReference present`) is buried several levels deep in `err.context`. The `validate()` function currently only reports the top-level error; investigating requires either `--output json` with post-processing, or direct `jsonschema` API usage with `err.context` traversal.
 
-## dsl-vs-format-is-the-first-fork-for-new-readers (June 2026)
-
-**Rule**: When adding a new source language to `acal-converter`, the first question must be "is this a structured data format or a DSL?" — this determines the entire dependency and parsing strategy before any semantic analysis is useful.
-
-**Why**: Structured formats (XML, JSON, YAML) delegate parsing to a standard library and the reader's job is purely semantic mapping. DSLs require an actual parser (tokenizer + grammar), which introduces a new dependency, a new error type, and a fundamentally different implementation shape (grammar file + Transformer class vs. a few library calls). Starting the gap analysis with semantic coverage questions before settling this produces a detailed mapping that then needs to be rebuilt around whichever parser is chosen. The `import-model` skill now explicitly surfaces this as Phase 2's first question and branches the interview accordingly.
-
 ## empty-combinerinput-masks-as-profile-bug (June 2026)
 
 **Rule:** When a JACAL root-level `anyOf` fails, check required cardinality constraints on top-level arrays before assuming the failure is in deep schema composition.
@@ -679,6 +686,7 @@ Superseded or retired: history and what did not work, never current rules.
 - a-content-blind-cache-makes-a-test-suite-lie — superseded by [a-local-spec-checkout-is-read-in-place-not-cached](records/lessons/a-local-spec-checkout-is-read-in-place-not-cached.md)
 - acal-spec-has-no-rule-level-target — superseded by [a-rule-level-target-is-folded-only-from-spokes](records/lessons/a-rule-level-target-is-folded-only-from-spokes.md)
 - simulate-a-ci-workflow-in-a-clean-env-before-committing-it — superseded by [check-new-imports-and-ci-changes-in-a-clean-env-before-pushing](records/lessons/check-new-imports-and-ci-changes-in-a-clean-env-before-pushing.md)
+- dsl-vs-format-is-the-first-fork-for-new-readers — superseded by [dsl-vs-format-is-the-first-fork-for-new-readers-2](records/lessons/dsl-vs-format-is-the-first-fork-for-new-readers-2.md)
 - expression-value-datatype-is-context-dependent — retired 2026-12-12: Since CSD-02 no JACAL container forbids a typed Value under a parent that declares a DataType; the DataType-agreement rules fire, and jacal-never-errors-datatype-constraints was retired for the same reason.
 - saxon-he-schema-not-licensed — superseded by [test-a-library-cannot-claim-against-the-current-release](records/lessons/test-a-library-cannot-claim-against-the-current-release.md)
 - supplementary-shortidset-check-dead-for-bundles — retired 2026-12-06: The supplementary ShortIdSet checks are removed: the CSD-02 catalog's own rules reach every ShortIdSet form.

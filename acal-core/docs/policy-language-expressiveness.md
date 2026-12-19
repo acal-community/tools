@@ -71,6 +71,18 @@ Neither writing nor validating XACML 4.0 needs commercial tooling. Generating it
 XSD 1.1 schemas, assertions included, with a vendored pure-Python implementation
 (→ `xacml-validator-validates-xsd11-with-xmlschema` in the diary).
 
+### XACML 3.0 profiles
+
+ACAL Core incorporates the XACML 3.0 Related and Nested Entities Profile: its quantified
+expressions (`ForAny`, `ForAll`, `Map`, `Select`) are ACAL's, and its `attribute-designator` and
+`attribute-selector` functions became the `EntityAttributeDesignator` and (XPath Profile)
+`XPathEntityAttributeSelector` expressions. The converter reads them; entity-typed values are
+refused, because the CSD-02 YACAL and JACAL schemas give them no form. `PolicyIssuer` and
+`MaxDelegationDepth`, which the Administration and Delegation Profile interprets, carry across.
+The other profiles ACAL replaces (Multiple Decision, Hierarchical Resource, RBAC, REST, the XPath
+parts) are mostly identifiers, mapped from ACAL's conformance tables; the gaps that remain are on
+the [roadmap](../../ROADMAP.md).
+
 ### The no-silent-drops requirement
 
 **Every element in an XACML input document must be explicitly accounted for.

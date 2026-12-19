@@ -44,8 +44,10 @@ SHORT_ID_NAME = "attr"
 
 # Objects whose AttributeId is an attribute's identifier, by the key that holds them.
 _ATTRIBUTE_ID_HOLDERS = frozenset({
-    "AttributeDesignator", "AttributeAssignment", "AttributeAssignmentExpression",
-    "RequestAttribute", "MissingAttributeDetail",
+    "AttributeDesignator", "EntityAttributeDesignator", "AttributeAssignment",
+    "AttributeAssignmentExpression", "RequestAttribute", "MissingAttributeDetail",
+    # An EntityType's attributes (a PolicyIssuer's, here; entity values are refused).
+    "Attribute",
 })
 
 # Objects that scope short identifier references (ACAL Core: the nearest containing one of

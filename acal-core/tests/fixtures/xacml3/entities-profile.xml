@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written for the Entities Profile tests: each construct the XACML 3.0 Related and Nested
+     Entities Profile adds, as ACAL Core incorporates it. A subject's organizations are entities;
+     a rule permits when any organization is commercial, all are approved, and the selected
+     ones' names include "Acme"; the obligation returns the names (Map) and an XPath result. -->
+<PolicySet xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+    PolicySetId="urn:example:entities:set" Version="1.0" MaxDelegationDepth="2"
+    PolicyCombiningAlgId="urn:oasis:names:tc:xacml:3.0:policy-combining-algorithm:deny-overrides">
+  <PolicyIssuer>
+    <Attribute AttributeId="urn:example:issuer:name" IncludeInResult="false">
+      <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">Policy Administrator</AttributeValue>
+    </Attribute>
+  </PolicyIssuer>
+  <Target/>
+  <Policy PolicyId="urn:example:entities:policy" Version="1.0"
+      RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">
+    <PolicyDefaults>
+      <XPathVersion>http://www.w3.org/TR/1999/REC-xpath-19991116</XPathVersion>
+    </PolicyDefaults>
+    <Target/>
+    <Rule RuleId="organizations" Effect="Permit">
+      <Condition>
+        <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:and">
+          <ForAny VariableId="org">
+            <AttributeDesignator Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+                AttributeId="urn:example:organization"
+                DataType="urn:oasis:names:tc:xacml:3.0:data-type:entity" MustBePresent="false"/>
+            <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">
+              <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">commercial</AttributeValue>
+              <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:attribute-designator">
+                <VariableReference VariableId="org"/>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">urn:example:organization-type</AttributeValue>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">http://www.w3.org/2001/XMLSchema#string</AttributeValue>
+              </Apply>
+            </Apply>
+          </ForAny>
+          <ForAll VariableId="org">
+            <AttributeDesignator Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+                AttributeId="urn:example:organization"
+                DataType="urn:oasis:names:tc:xacml:3.0:data-type:entity" MustBePresent="false"/>
+            <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:boolean-is-in">
+              <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#boolean">true</AttributeValue>
+              <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:attribute-designator">
+                <VariableReference VariableId="org"/>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">urn:example:approved</AttributeValue>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">http://www.w3.org/2001/XMLSchema#boolean</AttributeValue>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#boolean">true</AttributeValue>
+                <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">registry</AttributeValue>
+              </Apply>
+            </Apply>
+          </ForAll>
+          <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:any-of">
+            <Function FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-equal"/>
+            <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">Acme</AttributeValue>
+            <Map VariableId="selected">
+              <Select VariableId="org">
+                <AttributeDesignator Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+                    AttributeId="urn:example:organization"
+                    DataType="urn:oasis:names:tc:xacml:3.0:data-type:entity" MustBePresent="false"/>
+                <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-is-in">
+                  <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">commercial</AttributeValue>
+                  <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:attribute-designator">
+                    <VariableReference VariableId="org"/>
+                    <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">urn:example:organization-type</AttributeValue>
+                    <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">http://www.w3.org/2001/XMLSchema#string</AttributeValue>
+                  </Apply>
+                </Apply>
+              </Select>
+              <Apply FunctionId="urn:oasis:names:tc:xacml:1.0:function:string-one-and-only">
+                <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:attribute-designator">
+                  <VariableReference VariableId="selected"/>
+                  <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">urn:example:organization-name</AttributeValue>
+                  <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">http://www.w3.org/2001/XMLSchema#string</AttributeValue>
+                </Apply>
+              </Apply>
+            </Map>
+          </Apply>
+        </Apply>
+      </Condition>
+      <ObligationExpressions>
+        <ObligationExpression ObligationId="urn:example:obligation:report" FulfillOn="Permit">
+          <AttributeAssignmentExpression AttributeId="urn:example:resource-owners">
+            <Apply FunctionId="urn:oasis:names:tc:xacml:3.0:function:attribute-selector">
+              <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">urn:oasis:names:tc:xacml:3.0:attribute-category:resource</AttributeValue>
+              <AttributeValue xmlns:md="urn:example:medical"
+                  DataType="urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+                  XPathCategory="urn:example:ignored">md:record/md:owner</AttributeValue>
+              <AttributeValue DataType="http://www.w3.org/2001/XMLSchema#anyURI">http://www.w3.org/2001/XMLSchema#string</AttributeValue>
+            </Apply>
+          </AttributeAssignmentExpression>
+        </ObligationExpression>
+      </ObligationExpressions>
+    </Rule>
+  </Policy>
+</PolicySet>

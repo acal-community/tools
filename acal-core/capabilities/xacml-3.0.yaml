@@ -115,6 +115,83 @@ acal_features:
     disposition: c
     note: XACML 3.0 has no JSONPath selector.
 
+  # The XACML 3.0 Related and Nested Entities Profile (CS02), which ACAL Core incorporates.
+  # A document written with the profile expresses these; core XACML 3.0 alone does not.
+  ForAny:
+    exportable: partial
+    disposition: a
+    note: >
+      The Entities Profile's <ForAny>, with the same domain, iterant and three-valued result as
+      ACAL's (Core 7.27.1). Core XACML 3.0 without the profile has no quantified expressions.
+      ACAL requires a non-literal domain; a literal one is refused.
+
+  ForAll:
+    exportable: partial
+    disposition: a
+    note: The Entities Profile's <ForAll> (Core 7.27.2); as ForAny.
+
+  Map:
+    exportable: partial
+    disposition: a
+    note: >
+      The Entities Profile's <Map> (Core 7.27.3), with the same domain and iterant; its result is
+      a bag or Indeterminate. Core XACML 3.0 alone has no quantified expressions; a literal
+      domain is refused.
+
+  Select:
+    exportable: partial
+    disposition: a
+    note: >
+      The Entities Profile's <Select> (Core 7.27.4), with the same domain and iterant; its result
+      is a bag or Indeterminate. Core XACML 3.0 alone has no quantified expressions; a literal
+      domain is refused.
+
+  EntityAttributeDesignator:
+    exportable: partial
+    disposition: a
+    note: >
+      The Entities Profile's attribute-designator function, which ACAL reinvented as this
+      expression (Core 7.20). Its AttributeId, DataType, MustBePresent and Issuer are fixed
+      properties in ACAL, so those arguments must be literals; a computed one is refused. A
+      literal category in the first argument is rewritten to ACAL's; a computed first argument
+      that may yield a category URI is a results-tier change, since conversion does not
+      rewrite it.
+
+  XPathEntityAttributeSelector:
+    exportable: partial
+    disposition: a
+    note: >
+      The Entities Profile's attribute-selector function, which ACAL reinvented as this
+      expression (XPath Profile 5.3.4). The path's XPath version is the policy's, as for
+      XPathAttributeSelector. Its optional fifth argument names the attribute holding the
+      context-node XPath and becomes ContextSelectorId; it must be a literal (a computed one is
+      refused). ACAL uses no such attribute with an Issuer (XPath Profile 5.3.3, applied to
+      entities by 5.3.4), and for a category, or a source not shown to yield entities, also
+      requires its value's XPathCategory to equal the Category (5.3.3); the profile
+      requires neither, so a literal one is a results-tier change (refused unless
+      --accept-semantic-changes).
+
+  JSONPathEntityAttributeSelector:
+    exportable: false
+    disposition: c
+    note: XACML 3.0 has no JSONPath selector.
+
+  PolicyIssuer:
+    exportable: true
+    disposition: a
+    note: >
+      XACML 3.0 core's <PolicyIssuer> (Content and attributes, interpreted by the
+      Administration and Delegation Profile) is ACAL's PolicyIssuer, an EntityType. An
+      IncludeInResult of true on one of its attributes has no meaning there and no place in
+      ACAL; it is noted (refused under --strict). An empty PolicyIssuer is refused (ACAL 7.47
+      requires Content or an attribute), as is a second PolicyIssuer or a second Content. Entity-typed values, in a PolicyIssuer, a
+      policy or a request, are refused: CSD-02's YACAL and JACAL schemas give them no form.
+
+  MaxDelegationDepth:
+    exportable: true
+    disposition: a
+    note: On a Policy or a PolicySet, as in XACML 3.0 (Administration and Delegation Profile).
+
   NoticeExpression:
     exportable: true
     disposition: a

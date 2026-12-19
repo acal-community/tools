@@ -24,6 +24,28 @@ YACAL), and to let policies written in **earlier versions of XACML** (1.0, 1.1, 
 | `acal-explain` | Optional: a plain-English description of a policy and of what its conversion changed, using a language model the user configures. |
 | PDP API schema filters | For PEP implementers: cut the full XML and JSON schemas down to the request/response subset (jq, XSLT, and a Python alternative to the XSLT), tested against the current specification. |
 
+## Next: every XACML 3.0 profile ACAL supports
+
+ACAL incorporates or replaces several XACML 3.0 profiles. The converter reads XACML 3.0 core, the
+XPath parts, the Multiple Decision Profile's identifiers and requests, and the Related and Nested
+Entities Profile (quantified expressions, entity attribute designators and selectors) together
+with `PolicyIssuer` and `MaxDelegationDepth`. What remains:
+
+- **Hierarchical Resource Profile identifiers.** ACAL's Hierarchical Profile renames the XACML 3.0
+  profile's identifiers (`xml-node-id`, `URI-node-id`, the `non-xml-node-req` ancestor
+  attributes). They are listed in the profile's prose rather than its conformance tables, so
+  the generated identifier map does not have them yet, and they pass through unchanged.
+- **RBAC Profile values.** ACAL's RBAC Profile replaces the action value
+  `urn:oasis:names:tc:xacml:2.0:actions:hasPrivilegesOfRole` with
+  `urn:oasis:names:tc:acal:1.0:action:has-privileges-of-role`. It is a value, not an identifier,
+  so converting it means rewriting matching values in policies and requests alike.
+- **Data types the specifications do not define.** An XACML data type in the OASIS namespace that
+  no specification defines (`urn:oasis:names:tc:xacml:2.0:data-type:dayTimeDuration`, for
+  example) is kept as written, and the validator then rejects the output. It should be refused at
+  conversion, naming the identifier.
+- **Entity values.** ACAL defines entity values, but the CSD-02 YACAL and JACAL schemas give them
+  no form, so entity-typed literals and request attributes are refused until the schemas do.
+
 ## Next: show that a converted policy decides as its source
 
 Today the evidence that a conversion is right is validity, agreement between the three ACAL

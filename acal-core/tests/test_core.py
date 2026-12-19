@@ -1537,13 +1537,8 @@ _XACML3_POLICY = (
 
 
 @pytest.mark.parametrize("inner, element", [
-    ('<PolicyIssuer><Attribute AttributeId="urn:example:a" IncludeInResult="false">'
-     '<AttributeValue DataType="http://www.w3.org/2001/XMLSchema#string">x</AttributeValue>'
-     '</Attribute></PolicyIssuer>', "PolicyIssuer"),
     ('<Rule RuleId="r" Effect="Permit"><NoticeExpression Id="urn:example:n"/></Rule>',
      "NoticeExpression"),
-    ('<Rule RuleId="r" Effect="Permit"><Condition><ForAny VariableId="v"/></Condition></Rule>',
-     "ForAny"),
     ('<Rule RuleId="r" Effect="Permit"><Condition>'
      '<Value DataType="urn:oasis:names:tc:acal:1.0:data-type:boolean">true</Value>'
      '</Condition></Rule>', "Value"),

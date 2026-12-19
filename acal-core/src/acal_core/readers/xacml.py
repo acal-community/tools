@@ -62,6 +62,24 @@ _XPATH10_IDS = frozenset({_XPATH10, "http://www.w3.org/TR/1999/Rec-xpath-1999111
 _ACAL_XPATH20 = "https://www.w3.org/TR/xpath20/"
 
 _ACAL_XPATH_EXPRESSION_DT = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
+_ACAL_ENTITY_DT = "urn:oasis:names:tc:acal:1.0:data-type:entity"
+_ACAL_FN_PREFIX = "urn:oasis:names:tc:acal:1.0:function:"
+_ACAL_ANYURI_DT = "urn:oasis:names:tc:acal:1.0:data-type:anyURI"
+
+# XACML 3.0 Related and Nested Entities Profile (CS02), which ACAL Core incorporates: its
+# quantified expressions are ACAL's (Section 7.27), and its attribute-designator and
+# attribute-selector functions became the EntityAttributeDesignator and (XPath profile)
+# XPathEntityAttributeSelector expressions (ACAL Core, Appendix 2).
+_QUANTIFIERS = ("ForAny", "ForAll", "Map", "Select")
+_ENTITIES_ATTRIBUTE_DESIGNATOR = "urn:oasis:names:tc:xacml:3.0:function:attribute-designator"
+_ENTITIES_ATTRIBUTE_SELECTOR = "urn:oasis:names:tc:xacml:3.0:function:attribute-selector"
+_XSD = "http://www.w3.org/2001/XMLSchema#"
+_XACML3_XPATH_EXPRESSION_DT = "urn:oasis:names:tc:xacml:3.0:data-type:xpathExpression"
+_XACML3_ENTITY_DT = "urn:oasis:names:tc:xacml:3.0:data-type:entity"
+_ENTITY_VALUE_REFUSAL = (
+    "ACAL defines entity values (EntityType), but the CSD-02 YACAL and JACAL schemas give an "
+    "entity-typed value no form, so a document holding one could not be written in every ACAL "
+    "serialization. It is refused; policies that read entities from the request convert.")
 
 # XACML 3.0's xpath-node-match took its arguments ancestor first; the ACAL function of the same
 # name takes the candidate first. The generic identifier remap would carry the 3.0 call across
@@ -371,6 +389,12 @@ _TARGET_AND_CONDITION_NOTE = (
     "Target evaluates to Indeterminate.")
 
 
+def _xsd_collapse(text: str) -> str:
+    """XML Schema whiteSpace="collapse" (anyURI, boolean): only tab, newline, carriage return and
+    space count as whitespace; other Unicode spaces (U+00A0 and the like) are part of the value."""
+    return re.sub(r"[\t\n\r ]+", " ", text).strip("\t\n\r ")
+
+
 def _merge_request_entity(into: dict, other: dict) -> None:
     """Add *other*'s request attributes to *into*, one RequestEntity of the same category.
 
@@ -553,6 +577,10 @@ class _Converter:
         self._extension_uses: dict[str, list[str]] = {}
         # Rules with both a Target and a Condition, which become one Condition (see _rule).
         self._target_and_condition_rules: list[str] = []
+        # Quantified variable -> the ACAL data type of its domain's values, while in scope; and
+        # defined variable -> the data type of its expression's values (bag or single).
+        self._quantified_types: dict[str, str | None] = {}
+        self._variable_types: dict[str, str | None] = {}
 
     def _t(self, name: str) -> str:
         return f"{{{self._ns}}}{name}"
@@ -748,12 +776,29 @@ class _Converter:
 
     @_located("policy", "PolicyId")
     def _policy(self, elem: ET.Element) -> dict:
+        # XACML 3.0 scopes a VariableDefinition to its Policy: start each with no known types,
+        # so a variable another policy defined cannot lend its type. A reference read before its
+        # own definition has no known type either, which _entity_source treats as unproven.
+        outer, self._variable_types = self._variable_types, {}
+        try:
+            return self._policy_body(elem)
+        finally:
+            self._variable_types = outer
+
+    def _policy_body(self, elem: ET.Element) -> dict:
         p: dict = {}
         _set_if(p, "PolicyId", self._policy_id(elem.get("PolicyId")))
         _set_if(p, "Version", self._version_attr(elem))
         _set_if(p, "CombiningAlgId", self._operation(elem.get("RuleCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
         _set_if(p, "MaxDelegationDepth", _int_attr(elem, "MaxDelegationDepth"))
+        issuers = elem.findall(self._t("PolicyIssuer"))
+        if len(issuers) > 1:
+            raise XACMLUnsupportedFeatureError(
+                f"<{_local(elem)}> has {len(issuers)} <PolicyIssuer> elements; XACML 3.0 allows one.")
+        issuer = issuers[0] if issuers else None
+        if issuer is not None:
+            p["PolicyIssuer"] = self._policy_issuer(issuer)
         _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicyDefaults"))
 
         target = elem.find(self._t("Target"))
@@ -780,6 +825,14 @@ class _Converter:
         _set_if(p, "Version", self._version_attr(elem))
         _set_if(p, "CombiningAlgId", self._operation(elem.get("PolicyCombiningAlgId")))
         _set_if(p, "Description", self._text(elem, "Description"))
+        _set_if(p, "MaxDelegationDepth", _int_attr(elem, "MaxDelegationDepth"))
+        issuers = elem.findall(self._t("PolicyIssuer"))
+        if len(issuers) > 1:
+            raise XACMLUnsupportedFeatureError(
+                f"<{_local(elem)}> has {len(issuers)} <PolicyIssuer> elements; XACML 3.0 allows one.")
+        issuer = issuers[0] if issuers else None
+        if issuer is not None:
+            p["PolicyIssuer"] = self._policy_issuer(issuer)
         _set_if(p, "PolicyDefaults", self._policy_defaults(elem, "PolicySetDefaults"))
 
         target = elem.find(self._t("Target"))
@@ -927,10 +980,9 @@ class _Converter:
         walk(policy_elem)
 
     # Children of a Policy element that are handled elsewhere and are not combiner inputs.
-    # "Obligations" is the XACML 2.0 name; "ObligationExpressions" is XACML 3.0. PolicyIssuer
-    # is not listed: it is not converted, so it raises rather than being dropped.
+    # "Obligations" is the XACML 2.0 name; "ObligationExpressions" is XACML 3.0.
     _POLICY_NON_COMBINER_CHILDREN = frozenset({
-        "Description", "PolicyDefaults", "Target", "VariableDefinition",
+        "Description", "PolicyIssuer", "PolicyDefaults", "Target", "VariableDefinition",
         "Obligations", "ObligationExpressions", "AdviceExpressions",
     })
 
@@ -962,7 +1014,7 @@ class _Converter:
     # Children of a PolicySet element that are handled elsewhere and are not combiner inputs.
     # "Obligations" is the XACML 2.0 name, as for a Policy.
     _POLICYSET_NON_COMBINER_CHILDREN = frozenset({
-        "Description", "PolicySetDefaults", "Target",
+        "Description", "PolicyIssuer", "PolicySetDefaults", "Target",
         "Obligations", "ObligationExpressions", "AdviceExpressions",
     })
 
@@ -1260,6 +1312,8 @@ class _Converter:
             if not raw:
                 raise XACMLUnsupportedFeatureError("A <Function> element names no function.")
             return {"Function": {"Id": self._operation(raw)}}
+        if name in _QUANTIFIERS and self._version not in _BEFORE_3:
+            return self._quantified(elem, name)
         raise XACMLUnsupportedFeatureError(
             f"Unsupported expression element <{name}>. "
             "If this is a valid XACML construct, it is not yet implemented in acal-convert. "
@@ -1274,6 +1328,10 @@ class _Converter:
         self._reject_xpath_function(raw_fn)
         if raw_fn == _XACML2_URI_STRING_CONCATENATE:
             return self._uri_string_concatenate(elem)
+        if raw_fn == _ENTITIES_ATTRIBUTE_DESIGNATOR and self._version not in _BEFORE_3:
+            return self._entity_attribute_designator(elem)
+        if raw_fn == _ENTITIES_ATTRIBUTE_SELECTOR and self._version not in _BEFORE_3:
+            return self._entity_attribute_selector(elem)
         apply: dict = {"FunctionId": self._operation(raw_fn)}
         _set_if(apply, "Description", self._text(elem, "Description"))
         args: list = []
@@ -1438,7 +1496,240 @@ class _Converter:
         data_type = self._value_datatype(elem.get("DataType"))
         if data_type == _ACAL_XPATH_EXPRESSION_DT:
             return {"Value": self._xpath_expression_value(elem)}
+        if data_type == _ACAL_ENTITY_DT:
+            raise XACMLUnsupportedFeatureError(f"An entity-typed <AttributeValue>: {_ENTITY_VALUE_REFUSAL}")
         return {"Value": _literal(elem.text or "", data_type, inherited=False)}
+
+    def _quantified(self, elem: ET.Element, name: str) -> dict:
+        """An Entities Profile quantified expression (ForAny, ForAll, Map, Select) as ACAL's.
+
+        The profile's QuantifiedExpressionType (Section 5) and ACAL's (Core Section 7.27) have
+        the same parts and the same results (a Boolean or Indeterminate for ForAny and ForAll, a
+        bag or Indeterminate for Map and Select): the first child is the domain, the
+        second the iterant, and VariableId names the quantified variable, which the iterant
+        references with <VariableReference>. The variable id goes through the same rewrite as
+        every VariableId, so its references still match.
+        """
+        children = [c for c in elem if isinstance(c.tag, str)]
+        if len(children) != 2:
+            raise XACMLUnsupportedFeatureError(
+                f"<{name}> must hold exactly two expressions (the domain and the iterant); "
+                f"it holds {len(children)}.")
+        domain = self._expr_elem(children[0])
+        if domain is None or "Value" in domain:
+            raise XACMLUnsupportedFeatureError(
+                f"The domain of <{name}> is a literal value. ACAL types a quantified "
+                "expression's Domain as NonLiteralExpressionType (Core Section 7.27).")
+        variable = self._local_id(elem.get("VariableId"), "VariableId")
+        # Within the iterant the variable holds one value of the domain's type.
+        previous = self._quantified_types.get(variable)
+        self._quantified_types[variable] = self._type_of(domain)
+        try:
+            iterant = self._expr_elem(children[1])
+        finally:
+            if previous is None:
+                self._quantified_types.pop(variable, None)
+            else:
+                self._quantified_types[variable] = previous
+        return {name: {"VariableId": variable, "Domain": domain, "Iterant": iterant}}
+
+    def _literal_argument(self, elem: ET.Element, position: int, function: str,
+                          data_types: tuple[str, ...]) -> str:
+        """The text of an <AttributeValue> argument that must be a literal of one of the given
+        XACML data types; refuse a computed argument, which ACAL cannot hold in its place."""
+        if _local(elem) != "AttributeValue" or (elem.get("DataType") or "") not in data_types:
+            raise XACMLUnsupportedFeatureError(
+                f"Argument {position} of {function} must be a literal "
+                f"{' or '.join(t.rsplit('#', 1)[-1].rsplit(':', 1)[-1] for t in data_types)} "
+                "value: ACAL holds it as a fixed property of the expression, not as an "
+                "expression evaluated at run time.")
+        text = elem.text or ""
+        data_type = elem.get("DataType")
+        if data_type == _XSD + "string":
+            return text  # preserved (an Issuer is compared with string-equal)
+        if data_type == _XACML3_XPATH_EXPRESSION_DT:
+            return text.strip()  # an XPath; whitespace inside it can be inside a string literal
+        return _xsd_collapse(text)  # anyURI and boolean
+
+    def _entity_source(self, elem: ET.Element, function: str) -> dict:
+        """The first argument of attribute-designator or attribute-selector, which ACAL's
+        Expression property takes as it is (Core Sections 7.20 and 7.23): an entity, whose own
+        attributes or Content are read; or an anyURI, the Category of the request entity to read,
+        looked up by ACAL at evaluation as the profile does. A literal category is rewritten to
+        ACAL's here. An expression shown to yield entities is kept; any other may compute a
+        category URI, which is not rewritten, so it is a results-tier change: refused by
+        default, kept with a note under --accept-semantic-changes."""
+        if _local(elem) == "AttributeValue" and elem.get("DataType") == _XSD + "anyURI":
+            category = self._shared(_xsd_collapse(elem.text or ""))
+            if not is_valid_identifier_uri(category):
+                raise XACMLUnsupportedFeatureError(
+                    f"The category {category!r} given to {function} is not an absolute URI, "
+                    "which ACAL requires of a Category.")
+            return {"Value": {"DataType": _ACAL_ANYURI_DT, "Value": category}}
+        expression = self._expr_elem(elem)
+        if expression is None:
+            raise XACMLUnsupportedFeatureError(f"The first argument of {function} is empty.")
+        kind = self._entity_source_type(expression)
+        if kind != _ACAL_ENTITY_DT:
+            # A category computed at run time is not rewritten here: if it yields an XACML
+            # category URI, it will not equal the ACAL Category the converted request carries.
+            message = (
+                f"The first argument of {function} is computed and may yield a category URI, "
+                "which conversion does not rewrite to ACAL's: where it yields an XACML category, "
+                "the converted policy will not find the request entity the source finds.")
+            self._semantic_change(RESULTS, message)
+            warnings.warn(message, UserWarning, stacklevel=2)
+        return expression
+
+    def _entity_source_type(self, expression: dict) -> str | None:
+        return self._type_of(expression)
+
+    def _type_of(self, expression: dict | None) -> str | None:
+        """The ACAL data type of the values an expression yields, where its form says so: a
+        designator's or selector's DataType, entity-one-and-only, a Select (its domain's type),
+        or a variable, quantified or defined, whose type is known. None where it does not."""
+        if not isinstance(expression, dict) or len(expression) != 1:
+            return None
+        (key, value), = expression.items()
+        if not isinstance(value, dict):
+            return None
+        if key.endswith("AttributeDesignator") or key.endswith("AttributeSelector"):
+            return value.get("DataType") or _DT_STRING
+        if key == "Apply" and value.get("FunctionId") == _ACAL_FN_PREFIX + "entity-one-and-only":
+            return _ACAL_ENTITY_DT
+        if key == "Select":
+            return self._type_of(value.get("Domain"))
+        if key == "VariableReference":
+            name = value.get("VariableId")
+            if name in self._quantified_types:
+                return self._quantified_types[name]
+            return self._variable_types.get(name)
+        return None
+
+    def _entity_attribute_designator(self, elem: ET.Element) -> dict:
+        """The Entities Profile's attribute-designator function (Section 6.1) as ACAL's
+        EntityAttributeDesignator (Core Section 7.20), which ACAL Core says replaced it.
+
+        Arguments: the entity or category, then AttributeId, DataType, MustBePresent (optional,
+        default false) and Issuer (optional). The last four are fixed properties in ACAL, so
+        each must be a literal in the source.
+        """
+        function = "attribute-designator"
+        self._note_dropped_description(elem, function)
+        args = [c for c in elem if isinstance(c.tag, str) and _local(c) != "Description"]
+        if not 3 <= len(args) <= 5:
+            raise XACMLUnsupportedFeatureError(
+                f"{function} takes three to five arguments; this one has {len(args)}.")
+        d: dict = {
+            "AttributeId": self._attribute_id(
+                self._literal_argument(args[1], 2, function, (_XSD + "anyURI",))),
+        }
+        _set_if(d, "DataType", self._dt(
+            self._literal_argument(args[2], 3, function, (_XSD + "anyURI",))))
+        if len(args) > 3 and self._literal_argument(
+                args[3], 4, function, (_XSD + "boolean",)) in ("true", "1"):
+            d["MustBePresent"] = True
+        if len(args) > 4:
+            _set_if(d, "Issuer", self._issuer(
+                self._literal_argument(args[4], 5, function, (_XSD + "string",)), function))
+        d["Expression"] = self._entity_source(args[0], function)
+        return {"EntityAttributeDesignator": d}
+
+    def _entity_attribute_selector(self, elem: ET.Element) -> dict:
+        """The Entities Profile's attribute-selector function (Section 6.2) as the XPath
+        profile's XPathEntityAttributeSelector (Section 5.3.4), which ACAL Core says replaced it.
+
+        Arguments: the entity or category, the XPath (an xpathExpression whose XPathCategory the
+        profile ignores), DataType, MustBePresent (optional), and the AttributeId of the entity's
+        attribute whose xpathExpression selects the context node (optional; the profile says it
+        corresponds to ContextSelectorId, which it becomes). The path's prefixes resolve against
+        the literal's in-scope namespaces, carried as Namespaces. Its XPath version is the
+        policy's declaration: the policy-level _uses_xpath and _check_xpath10 count this
+        xpathExpression literal as XPath the declaration governs.
+        """
+        function = "attribute-selector"
+        self._note_dropped_description(elem, function)
+        args = [c for c in elem if isinstance(c.tag, str) and _local(c) != "Description"]
+        if not 3 <= len(args) <= 5:
+            raise XACMLUnsupportedFeatureError(
+                f"{function} takes three to five arguments; this one has {len(args)}.")
+        path = self._literal_argument(args[1], 2, function, (_XACML3_XPATH_EXPRESSION_DT,))
+        d: dict = {"Path": path}
+        _set_if(d, "DataType", self._dt(
+            self._literal_argument(args[2], 3, function, (_XSD + "anyURI",))))
+        if len(args) > 3 and self._literal_argument(
+                args[3], 4, function, (_XSD + "boolean",)) in ("true", "1"):
+            d["MustBePresent"] = True
+        d["Expression"] = self._entity_source(args[0], function)
+        if len(args) == 5:
+            # The AttributeId of the entity's attribute whose xpathExpression selects the context
+            # node; the profile says it corresponds to ContextSelectorId, ACAL's equivalent.
+            d["ContextSelectorId"] = self._ident(
+                self._literal_argument(args[4], 5, function, (_XSD + "anyURI",)))
+            # A source not shown to yield entities is (or may be) a category, whose Content is a
+            # request entity's: there ACAL also checks the XPathCategory (XPath Profile 5.3.3).
+            category_form = self._type_of(d["Expression"]) != _ACAL_ENTITY_DT
+            message = (
+                f"{function} with a context-node argument became an XPathEntityAttributeSelector "
+                "with ContextSelectorId. The profile allows the referenced attribute an Issuer; "
+                "ACAL uses no attribute with an Issuer (XPath Profile 5.3.3, which 5.3.4 applies "
+                "to entities too)"
+                + ("; and the profile ignores the referenced value's XPathCategory, while ACAL "
+                   "requires it to equal the request entity's Category" if category_form else "")
+                + ". A request that differs gets Indeterminate where the source found the node.")
+            self._semantic_change(RESULTS, message)
+            warnings.warn(message, UserWarning, stacklevel=2)
+        _set_if(d, "Namespaces", self._namespaces(args[1]))
+        return {"XPathEntityAttributeSelector": d}
+
+    def _note_dropped_description(self, elem: ET.Element, function: str) -> None:
+        """An <Apply>'s Description, which the ACAL expression replacing it cannot hold."""
+        if elem.find(self._t("Description")) is not None:
+            text = self._text(elem, "Description") or ""
+            message = (f"The Description of a {function} call ({text!r}) was not carried "
+                       "across: the ACAL expression that replaces the call has no Description.")
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(message)
+            warnings.warn(message, UserWarning, stacklevel=2)
+
+    def _policy_issuer(self, elem: ET.Element) -> dict:
+        """<PolicyIssuer> (XACML 3.0 core, interpreted by the Administration and Delegation
+        Profile) as ACAL's PolicyIssuer, an EntityType: optional Content, then attributes,
+        grouped by (AttributeId, DataType, Issuer) as request attributes are. IncludeInResult
+        asks a PDP to return a request attribute; it means nothing on a policy's issuer, and
+        ACAL's AttributeType has no place for it, so a true one is noted (refused under
+        --strict), never dropped silently."""
+        entity: dict = {}
+        contents = elem.findall(self._t("Content"))
+        if len(contents) > 1:
+            raise XACMLUnsupportedFeatureError(
+                f"<PolicyIssuer> has {len(contents)} <Content> elements; XACML 3.0 allows one.")
+        if contents:
+            entity["Content"] = self._request_content(contents[0])
+        groups: dict[tuple, dict] = {}
+        for attr in elem.findall(self._t("Attribute")):
+            self._request_attribute(attr, groups)
+        for child in elem:
+            if _local(child) not in ("Content", "Attribute"):
+                raise XACMLUnsupportedFeatureError(
+                    f"<{_local(child)}> is not a recognised child of <PolicyIssuer>.")
+        attributes = []
+        for group in groups.values():
+            group.pop("_include_flags", None)
+            if group.pop("IncludeInResult", False):
+                message = (f"<PolicyIssuer> attribute {group['AttributeId']!r} sets "
+                           "IncludeInResult, which has no meaning for a policy's issuer and no "
+                           "place in ACAL; it was not carried across.")
+                if self._strict:
+                    raise XACMLUnsupportedFeatureError(message)
+                warnings.warn(message, UserWarning, stacklevel=2)
+            attributes.append(group)
+        _set_if(entity, "Attribute", attributes or None)
+        if not entity:
+            raise XACMLUnsupportedFeatureError(
+                "<PolicyIssuer> has no Content and no attributes; ACAL's EntityType requires one "
+                "or the other (Core 7.47: Content <> null or Attribute->notEmpty()).")
+        return entity
 
     def _attr_desig(self, elem: ET.Element) -> dict:
         d: dict = {
@@ -1653,6 +1944,7 @@ class _Converter:
     def _variable_definition(self, elem: ET.Element) -> dict:
         vd: dict = {"VariableId": self._local_id(elem.get("VariableId"), "VariableId")}
         _set_if(vd, "Expression", self._expr_child(elem))
+        self._variable_types[vd["VariableId"]] = self._type_of(vd.get("Expression"))
         return vd
 
     # -----------------------------------------------------------------------
@@ -1853,6 +2145,10 @@ class _Converter:
             # XACML 2.0 puts the DataType on the Attribute, XACML 3.0 on each value.
             raw_dt = av.get("DataType") or attr.get("DataType")
             data_type = self._value_datatype(raw_dt) or _DT_STRING
+            if data_type == _ACAL_ENTITY_DT:
+                raise XACMLUnsupportedFeatureError(
+                    f"Attribute {attr.get('AttributeId')!r} has an entity value: "
+                    f"{_ENTITY_VALUE_REFUSAL}")
             if data_type == _ACAL_XPATH_EXPRESSION_DT:
                 value = self._xpath_expression_value(av)
             else:
