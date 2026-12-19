@@ -657,6 +657,8 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [When conversion gives one value of an attribute a new data type, converted requests hold that attribute under two types; check every read of it, at evaluation, on a request for that value and on one for any other](records/lessons/a-value-that-changes-data-type-splits-its-attribute.md)
+- [A generator that finds spec table columns by exact header text drops a whole table when one document words the header differently; match the column by meaning, and test with an independent reading of the spec](records/lessons/read-spec-tables-by-column-meaning.md)
 - [A version stamp can tell fixed output from broken output only if the version changed after the broken code was public; check what the public branch already reports before naming a version as the fix](records/lessons/a-provenance-stamp-identifies-a-fix-only-if-the-version-changed.md)
 - [When one test set exists in two source versions read by separate code, require both to convert to the same ACAL; it found a Target joined with OR in the XACML 3.0 reader that validity and round trips had passed for months](records/lessons/two-readers-of-one-test-are-each-others-oracle.md)
 - [A test corpus upgraded from one version to the next says nothing about reading the original version; test each version's reader on documents in that version](records/lessons/an-upgraded-corpus-hides-the-original-versions-reader-gaps.md)

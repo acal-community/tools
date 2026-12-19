@@ -168,6 +168,22 @@ XACML 3.0 core's `<PolicyIssuer>` becomes ACAL's `PolicyIssuer` (its Content and
 as request attributes are); an `IncludeInResult="true"` on one of its attributes means nothing
 there and is noted. `MaxDelegationDepth` carries across on a Policy and on a PolicySet.
 
+### XACML 3.0 Multiple Decision, Hierarchical Resource and RBAC Profiles
+
+ACAL replaces these profiles with its own. Their identifiers convert by ACAL's conformance tables,
+like every other identifier; where the published Hierarchical Resource Profile spelled one two
+ways, both convert. A few values change as well:
+
+| In an XACML 3.0 document | Converts to |
+|---|---|
+| a Multiple Decision `scope` attribute of `Immediate`, in a request | nothing: ACAL has no such value, and a resource with no `scope` is processed as it stands, as `Immediate` asked. Noted, and refused under `--strict` |
+| an `Issuer` on a `content-selector` or `multiple:content-selector` request attribute | the attribute without it: ACAL forbids an Issuer there, and the node it selects is the same. Noted, and refused under `--strict` |
+| a Multiple Decision `scope` ACAL does not allow otherwise (another value, or another category) | refused |
+| the RBAC action value `urn:oasis:names:tc:xacml:2.0:actions:hasPrivilegesOfRole` (anyURI) | `urn:oasis:names:tc:acal:1.0:action:has-privileges-of-role` (string). In a request, as `action-id` in the action category; the request's other actions stay anyURI. In a policy, where `anyURI-is-in` (which a `<Match>` becomes) or `anyURI-equal` through `anyURI-one-and-only` compares it with that designator, the comparison becomes `string-is-in`, without `MustBePresent`, so that it holds on requests for other actions. `anyURI-is-in` without `MustBePresent` converts exactly; the other forms differ only where the source's comparison was Indeterminate, and are noted. Another anyURI read of `action-id` in the same policy sees no value on a HasPrivilegesOfRole query, and is refused unless `--accept-semantic-changes`. Any other use of the value is refused; `--strict` refuses every rewrite |
+
+ACAL's REST Profile is a protocol, with nothing in a policy or request to convert, and its
+JSONPath Profile has no XACML 3.0 predecessor.
+
 ### XACML 1.0 and 1.1
 
 XACML 1.0 and 1.1 share one namespace and are read by the same rules as XACML 2.0, plus what 1.x

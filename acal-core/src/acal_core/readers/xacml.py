@@ -138,6 +138,21 @@ _ACAL_AND = "urn:oasis:names:tc:acal:1.0:function:and"
 # ACAL category URN is fixed per element type.  Subject category comes from
 # the SubjectCategory attribute (or the XACML 1.0 default) and is remapped.
 _ACAL_CAT_BASE = "urn:oasis:names:tc:acal:1.0:attribute-category"
+# Request values ACAL's profiles no longer allow (→ profile-request-values-convert-to-what-acal-allows).
+_ACAL_SCOPE = "urn:oasis:names:tc:acal:1.0:resource:scope"
+_ISSUERLESS_ATTRIBUTES = frozenset({
+    "urn:oasis:names:tc:acal:1.0:content-selector",  # ACAL XPath Profile, Annex D.3
+    "urn:oasis:names:tc:acal:1.0:profile:multiple:content-selector",  # ACAL Multiple Decision 5.2
+})
+# The RBAC HasPrivilegesOfRole action value: a deprecated value, not an equivalent identifier,
+# and of another data type (→ rbac-has-privileges-of-role-converts-in-known-forms).
+_XACML_HAS_PRIVILEGES = "urn:oasis:names:tc:xacml:2.0:actions:hasPrivilegesOfRole"
+_ACAL_HAS_PRIVILEGES = "urn:oasis:names:tc:acal:1.0:action:has-privileges-of-role"
+_ACAL_ACTION_ID = "urn:oasis:names:tc:acal:1.0:action:action-id"
+_ACAL_ACTION_CATEGORY = _ACAL_CAT_BASE + ":action"
+_HAS_PRIVILEGES_NOTE = (
+    f"The RBAC action value {_XACML_HAS_PRIVILEGES} (anyURI) became ACAL's "
+    f"{_ACAL_HAS_PRIVILEGES} (string), as the ACAL RBAC Profile replaces it")
 # The request-context namespaces a 1.0/2.0 selector path names the request's own elements in.
 _CONTEXT_NAMESPACES = frozenset({XACML1_CONTEXT_NS, XACML2_CONTEXT_NS})
 # Versions read by the XACML 2.0 structure: 1.x differs from 2.0 only by constructs the 2.0 code
@@ -551,6 +566,60 @@ def _located(kind: str, attribute: str):
     return decorate
 
 
+def _action_id_designator(arg: Any) -> dict | None:
+    """The action category's anyURI action-id designator, if *arg* is one."""
+    d = arg.get("AttributeDesignator") if isinstance(arg, dict) else None
+    if (isinstance(d, dict) and d.get("AttributeId") == _ACAL_ACTION_ID
+            and d.get("Category") == _ACAL_ACTION_CATEGORY and d.get("DataType") == _ACAL_ANYURI_DT):
+        return d
+    return None
+
+
+def _rewrite_has_privileges(apply: dict) -> str | None:
+    """Rewrite, in place, an anyURI comparison of the HasPrivilegesOfRole value with the action
+    category's action-id as ACAL's string form. None if *apply* is not one; otherwise whether the
+    rewrite is exact, or differs only where evaluation errors (ERRORS).
+
+    A converted request holds the value as a string and every other action as an anyURI, so the
+    rewritten comparison is always string-is-in on a designator that need not find a value:
+    - anyURI-is-in (which a <Match> becomes) is exact, unless its designator had MustBePresent,
+      which is dropped: it then differs only where the request has no action-id at all;
+    - anyURI-equal through anyURI-one-and-only becomes string-is-in too: string-one-and-only
+      would be Indeterminate on every request for another action. It differs only where the
+      source's one-and-only was Indeterminate (no action-id, or several).
+    """
+    def literal(arg: Any) -> bool:
+        value = arg.get("Value") if isinstance(arg, dict) else None
+        return (isinstance(value, dict) and value.get("DataType") == _ACAL_ANYURI_DT
+                and value.get("Value") == _XACML_HAS_PRIVILEGES)
+
+    def one_and_only(arg: Any) -> dict | None:
+        inner = arg.get("Apply") if isinstance(arg, dict) else None
+        if (isinstance(inner, dict) and inner.get("FunctionId") == _ACAL_FN + "anyURI-one-and-only"
+                and len(inner.get("Argument") or []) == 1):
+            return _action_id_designator(inner["Argument"][0])
+        return None
+
+    args = apply.get("Argument") or []
+    if len(args) != 2:
+        return None
+    function = apply.get("FunctionId")
+    if function == _ACAL_FN + "anyURI-is-in" and literal(args[0]) and _action_id_designator(args[1]):
+        designator = _action_id_designator(args[1])
+        tier = ERRORS if designator.get("MustBePresent") else "exact"
+    elif function == _ACAL_FN + "anyURI-equal" and literal(args[0]) and one_and_only(args[1]):
+        designator, tier = one_and_only(args[1]), ERRORS
+    elif function == _ACAL_FN + "anyURI-equal" and literal(args[1]) and one_and_only(args[0]):
+        designator, tier = one_and_only(args[0]), ERRORS
+    else:
+        return None
+    for key in ("DataType", "MustBePresent"):
+        designator.pop(key, None)
+    apply["FunctionId"] = _ACAL_FN + "string-is-in"
+    apply["Argument"] = [{"Value": _ACAL_HAS_PRIVILEGES}, {"AttributeDesignator": designator}]
+    return tier
+
+
 class _Converter:
     def __init__(
         self,
@@ -601,6 +670,108 @@ class _Converter:
             where = " in ".join(reversed(self._where)) or "the document"
             self._identifier_notes.setdefault(value, (mapping.note, []))[1].append(where)
         return mapping.value
+
+    def _has_privileges_of_role(self, policy: dict) -> dict:
+        """The RBAC HasPrivilegesOfRole action value, in a converted policy, as ACAL's.
+
+        ACAL's value is a string where XACML's was an anyURI, so what compares it changes too: a
+        comparison with the action category's action-id is rewritten (_rewrite_has_privileges),
+        and any other use of the value is refused. A converted request holds the value as a string
+        and other actions as anyURI, so in a policy that uses the value, any other read of
+        action-id as anyURI sees no value on a HasPrivilegesOfRole query, where the source saw
+        one: unless it is the bag of an anyURI-is-in, which finds no match either way, that can
+        decide differently in normal evaluation.
+        """
+        uses: dict[str, list[str]] = {"exact": [], ERRORS: []}
+        readers: list[str] = []
+
+        def place(where: list[str]) -> str:
+            return " in ".join(reversed(where)) or "the policy"
+
+        def walk(node: Any, where: list[str]) -> None:
+            if isinstance(node, list):
+                for item in node:
+                    walk(item, where)
+                return
+            if not isinstance(node, dict):
+                return
+            if "PolicyId" in node:
+                where = [*where, f"policy {node['PolicyId']!r}"]
+            elif "Effect" in node and "Id" in node:
+                where = [*where, f"rule {node['Id']!r}"]
+            if node.get("Value") == _XACML_HAS_PRIVILEGES:
+                raise XACMLUnsupportedFeatureError(
+                    f"{_XACML_HAS_PRIVILEGES} is used in {place(where)} other than as an anyURI "
+                    "compared, by anyURI-equal or anyURI-is-in, with the action-id of the action "
+                    "category. The ACAL RBAC Profile replaces it with a string value, and only "
+                    "that comparison is known to convert, so it is refused here.")
+            apply = node.get("Apply")
+            if isinstance(apply, dict):
+                tier = _rewrite_has_privileges(apply)
+                if tier:
+                    uses[tier].append(place(where))
+            for value in node.values():
+                walk(value, where)
+
+        def find_readers(node: Any, where: list[str], safe: bool = False) -> None:
+            if isinstance(node, list):
+                for item in node:
+                    find_readers(item, where)
+                return
+            if not isinstance(node, dict):
+                return
+            if "PolicyId" in node:
+                where = [*where, f"policy {node['PolicyId']!r}"]
+            elif "Effect" in node and "Id" in node:
+                where = [*where, f"rule {node['Id']!r}"]
+            designator = _action_id_designator(node)
+            if designator is not None and not (safe and not designator.get("MustBePresent")):
+                readers.append(place(where))
+            apply = node.get("Apply")
+            if isinstance(apply, dict) and apply.get("FunctionId") == _ACAL_FN + "anyURI-is-in":
+                args = apply.get("Argument") or []
+                for i, arg in enumerate(args):
+                    find_readers(arg, where, safe=(i == 1 and len(args) == 2))
+                for key, value in apply.items():
+                    if key != "Argument":
+                        find_readers(value, where)
+                for key, value in node.items():
+                    if key != "Apply":
+                        find_readers(value, where)
+                return
+            for value in node.values():
+                find_readers(value, where)
+
+        walk(policy, [])
+        if not (uses["exact"] or uses[ERRORS]):
+            return policy
+        every = uses["exact"] + uses[ERRORS]
+        summary = (f"{_HAS_PRIVILEGES_NOTE}, and its comparison with action-id became string-is-in "
+                   f"({len(every)} use{'s' if len(every) > 1 else ''}: {'; '.join(every)}).")
+        if uses[ERRORS]:
+            message = (f"{summary} In {'; '.join(uses[ERRORS])}, the source's comparison was "
+                       "Indeterminate where the request had no action-id, or (through "
+                       "anyURI-one-and-only) several; the converted one is false or true there.")
+            self._semantic_change(ERRORS, message)
+            warnings.warn(message, UserWarning, stacklevel=3)
+        else:
+            self._content_change(summary)
+        find_readers(policy, [])
+        if readers:
+            message = (
+                f"This policy uses {_XACML_HAS_PRIVILEGES}, which converts to a string value, and "
+                f"also reads the action-id as anyURI other than as the bag of an anyURI-is-in "
+                f"without MustBePresent ({'; '.join(readers)}). On a HasPrivilegesOfRole query that "
+                "read sees no action-id, where the source saw the anyURI value.")
+            self._semantic_change(RESULTS, message)
+            warnings.warn(message, UserWarning, stacklevel=3)
+        return policy
+
+    def _content_change(self, message: str) -> None:
+        """Report a rewrite that keeps what the source meant: a note, or refused under --strict."""
+        if self._strict:
+            raise XACMLUnsupportedFeatureError(f"{message} Refused under --strict.")
+        warnings.warn(message, UserWarning, stacklevel=3)
 
     def _semantic_change(self, tier: str | None, message: str) -> None:
         """Gate a construct that may decide differently from the source.
@@ -731,10 +902,10 @@ class _Converter:
     def convert_root(self, root: ET.Element) -> dict:
         name = _local(root)
         if name == "Policy":
-            return {"Policy": self._policy(root)}
+            return {"Policy": self._has_privileges_of_role(self._policy(root))}
         if name == "PolicySet":
             # XACML 2.0 and 3.0 PolicySet maps to ACAL Policy (ACAL 1.0 absorbed PolicySet)
-            return {"Policy": self._policyset(root)}
+            return {"Policy": self._has_privileges_of_role(self._policyset(root))}
         if name == "Request":
             return {"Request": self._request(root)}
         if name == "Response":
@@ -2107,7 +2278,8 @@ class _Converter:
             entity["Content"] = self._request_content(content)
         groups: dict[tuple, dict] = {}
         for attr in elem.findall(self._t("Attribute")):
-            self._request_attribute(attr, groups)
+            self._request_attribute(attr, groups, entity["Category"])
+        self._drop_immediate_scope(groups, entity["Category"])
         for group in groups.values():
             # IncludeInResult is per XACML <Attribute> element and per ACAL RequestAttribute.
             # Merged elements that disagree, in either order, return values the source did not.
@@ -2127,9 +2299,38 @@ class _Converter:
         _set_if(entity, "RequestAttribute", list(groups.values()) or None)
         return entity
 
-    def _request_attribute(self, attr: ET.Element, groups: dict[tuple, dict]) -> None:
+    def _drop_immediate_scope(self, groups: dict[tuple, dict], category: str) -> None:
+        """A Multiple Decision scope of Immediate, XACML's default, is an error in ACAL, where a
+        resource with no scope attribute is processed as it stands: what Immediate meant. Any
+        other scope ACAL does not allow (another value, or another category) is refused."""
+        for key, group in list(groups.items()):
+            if group["AttributeId"] != _ACAL_SCOPE:
+                continue
+            if "DataType" not in group and group["Value"] and all(v == "Immediate" for v in group["Value"]):
+                self._content_change(
+                    "The Multiple Decision scope attribute with the value Immediate was dropped: "
+                    "ACAL's Multiple Decision Profile has no such value, and a resource with no "
+                    "scope attribute is processed as it stands, as Immediate asked.")
+                del groups[key]
+            elif (category != _ACAL_CAT_BASE + ":resource" or "DataType" in group
+                    or not all(v in ("Children", "Descendants") for v in group["Value"])):
+                raise XACMLUnsupportedFeatureError(
+                    f"A Multiple Decision scope attribute with the values {group['Value']!r} in "
+                    f"{category}: ACAL's Multiple Decision Profile allows only a string Children "
+                    "or Descendants, in the resource category, so it is refused.")
+
+    def _request_attribute(self, attr: ET.Element, groups: dict[tuple, dict],
+                           category: str | None = None) -> None:
         attribute_id = self._attribute_id(attr.get("AttributeId"))
-        issuer = self._issuer(attr.get("Issuer"), "An <Attribute>")
+        if attribute_id in _ISSUERLESS_ATTRIBUTES and attr.get("Issuer") is not None:
+            # Dropped before it is encoded, so it never takes part in issuer checks or provenance.
+            self._content_change(
+                f"The Issuer {attr.get('Issuer')!r} of attribute {attr.get('AttributeId')!r} was "
+                "dropped: ACAL's profiles forbid an Issuer on it, and the node it selects is the "
+                "same without one.")
+            issuer = None
+        else:
+            issuer = self._issuer(attr.get("Issuer"), "An <Attribute>")
         include = _bool_attr(attr, "IncludeInResult")
         if attr.get("IssueInstant") is not None:
             msg = (f"The IssueInstant of attribute {attr.get('AttributeId')!r} was dropped: ACAL "
@@ -2149,7 +2350,19 @@ class _Converter:
                 raise XACMLUnsupportedFeatureError(
                     f"Attribute {attr.get('AttributeId')!r} has an entity value: "
                     f"{_ENTITY_VALUE_REFUSAL}")
-            if data_type == _ACAL_XPATH_EXPRESSION_DT:
+            if (av.text or "").strip() == _XACML_HAS_PRIVILEGES:
+                if not (attribute_id == _ACAL_ACTION_ID and category == _ACAL_ACTION_CATEGORY
+                        and data_type == _ACAL_ANYURI_DT):
+                    raise XACMLUnsupportedFeatureError(
+                        f"{_XACML_HAS_PRIVILEGES} is a value of attribute "
+                        f"{attr.get('AttributeId')!r}{' in ' + category if category else ''} of "
+                        f"data type {raw_dt!r}. The ACAL RBAC Profile replaces it only as an "
+                        "anyURI action-id value of the action category, so it is refused here.")
+                self._content_change(
+                    f"{_HAS_PRIVILEGES_NOTE}: a request's action-id. A converted policy compares "
+                    "it as a string; one that reads action-id as anyURI sees no value for it.")
+                data_type, value = _DT_STRING, _ACAL_HAS_PRIVILEGES
+            elif data_type == _ACAL_XPATH_EXPRESSION_DT:
                 value = self._xpath_expression_value(av)
             else:
                 value = _literal(av.text or "", data_type, inherited=True)

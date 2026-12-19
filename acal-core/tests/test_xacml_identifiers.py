@@ -46,6 +46,48 @@ def test_generated_module_matches_the_spec_tables():
     assert unlisted == UNLISTED
 
 
+def test_every_deprecated_identifier_in_any_spec_table_is_mapped():
+    """Read independently of the generator's header match: a table whose header names a
+    deprecated-identifier column in any wording ("Deprecated Identifier(s)" once hid the
+    Hierarchical Profile's) has every XACML identifier in it mapped. A "Deprecated Value" table
+    lists values, not identifiers (RBAC's hasPrivilegesOfRole), and is not an equivalence."""
+    script = REPO / "acal-core" / "scripts" / "generate_xacml_equivalents.py"
+    spec = importlib.util.spec_from_file_location("generate_xacml_equivalents", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    missing = []
+    for name in module.DOCUMENTS:
+        in_table = False
+        for line in (_spec() / name).read_text(encoding="utf-8").splitlines():
+            if not line.startswith("|"):
+                in_table = False
+            elif not in_table:
+                in_table = "deprecated identifier" in line.lower()
+            else:
+                missing += [(name, x) for x in re.findall(r"urn:oasis:names:tc:xacml:[^\s|<`]+", line)
+                            if x not in EQUIVALENTS]
+    assert not missing
+
+
+@pytest.mark.parametrize("xacml, acal", [
+    (X3 + "profile:hierarchical:xml-node-id", ACAL + "profile:hierarchical:xml-node-id"),
+    (X3 + "profile:hierarchical:xml-node-req", ACAL + "profile:hierarchical:xml-node-id"),
+    (X3 + "profile:hierarchical:URI-node-id", ACAL + "profile:hierarchical:URI-node-id"),
+    (X3 + "profile:hierarchical:non-xml-node-id", ACAL + "profile:hierarchical:URI-node-id"),
+    (X3 + "profile:hierarchical:attribute-node-id", ACAL + "profile:hierarchical:attribute-node-id"),
+    (X3 + "profile:hierarchical:non-xml-node-req", ACAL + "profile:hierarchical:attribute-node-id"),
+    ("urn:oasis:names:tc:xacml:2.0:profile:hierarchical:non-xml-node-req:resource-parent",
+     ACAL + "profile:hierarchical:attribute-node-req:resource-parent"),
+    (X3 + "profile:hierarchical:non-xml-node-req:resource-ancestor-or-self",
+     ACAL + "profile:hierarchical:attribute-node-req:resource-ancestor-or-self"),
+])
+def test_hierarchical_profile_identifiers_are_equivalents(xacml, acal):
+    """Both spellings the published profile used (its body and its identifier summary disagree)
+    convert to the one ACAL identifier."""
+    assert classify(xacml).kind == "equivalent"
+    assert classify(xacml).value == acal
+
+
 def test_every_unlisted_item_is_either_redefined_or_new():
     """Each ACAL item without an XACML identifier is accounted for: mapped from its XACML
     namesake (redefined) or new in ACAL, and nothing else."""

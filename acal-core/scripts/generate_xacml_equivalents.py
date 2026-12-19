@@ -44,8 +44,10 @@ def read_tables(spec_dir: Path) -> tuple[dict[str, str], set[str]]:
                 continue
             if set("".join(cells)) <= set(":- ") or not cells[0].startswith("urn:oasis:names:tc:acal:"):
                 continue
-            if "Deprecated Identifier" in header:
-                deprecated = [d.strip() for d in re.split(r"<br\s*/?>", cells[2]) if d.strip()]
+            # "Deprecated Identifier", or "Deprecated Identifier(s)" where a row lists several.
+            column = next((i for i, h in enumerate(header) if h.startswith("Deprecated Identifier")), None)
+            if column is not None:
+                deprecated = [d.strip() for d in re.split(r"<br\s*/?>", cells[column]) if d.strip()]
                 if not deprecated:
                     unlisted.add(cells[0])
                 for old in deprecated:
