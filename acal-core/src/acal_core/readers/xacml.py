@@ -346,12 +346,18 @@ _XSD_INTEGER = re.compile(r"[+-]?[0-9]+")
 _XSD_DOUBLE = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?|[+-]?INF|NaN")
 
 
-def _literal(text: str, data_type: str | None, *, inherited: bool) -> Any:
-    """The document-model value for *text* of ACAL *data_type* (None means string)."""
+def _literal(text: str, data_type: str | None, *, inherited: bool, collapse: bool = True) -> Any:
+    """The document-model value for *text* of ACAL *data_type* (None means string).
+
+    *collapse* applies XML Schema's whiteSpace collapse before the lexical check, as XACML 1.0 to
+    3.0 did. The XACML 4.0 reader passes False: ACAL takes only the lexical space and mapping
+    from XML Schema (Annex C.2.6), and element content must conform to the lexical form
+    (XACML 4.0 Section 5.2.3), so " 42" is not an integer there.
+    """
     dt = data_type or _DT_STRING
     if dt == _DT_STRING:
         return text
-    lexical = text.strip() if dt in _COLLAPSING_DATATYPES else text
+    lexical = text.strip() if collapse and dt in _COLLAPSING_DATATYPES else text
     if dt == _DT_BOOLEAN:
         if lexical in ("true", "1"):
             return True
@@ -453,8 +459,16 @@ def available() -> bool:
     return True
 
 
-def load(path: str, strict: bool = False, accept_semantic_changes: bool = False) -> dict[str, Any]:
+def load(path: str, strict: bool = False, accept_semantic_changes: bool = False,
+         for_validation: bool = False) -> dict[str, Any]:
     """Parse an XACML 1.0, 1.1, 2.0, 3.0 or 4.0 file and return a neutral ACAL dict.
+
+    If for_validation=True (validators only), the XACML 4.0 reader keeps what the model rules
+    must still check: a <Value> with no DataType and no type known from its position is returned
+    as an :class:`UntypedText` string, so a later rule can check its text against the type it
+    takes from a context the reader cannot see (a policy or shared variable parameter); and the
+    character content of a non-XML <Body> is kept as text, for the Content rules (ACAL 7.36). The
+    YAML writer cannot represent UntypedText, so converters leave the flag off.
 
     If strict=True, every construct converted with a note or a content change raises
     XACMLUnsupportedFeatureError instead. If accept_semantic_changes=True, constructs whose
@@ -468,7 +482,7 @@ def load(path: str, strict: bool = False, accept_semantic_changes: bool = False)
         # The hub: read by the exact inverse of the XACML 4.0 writer
         # (→ xacml4-reader-is-the-writer-inverse).
         from .xacml4 import Reader
-        return Reader(in_scope, strict=strict).document(root)
+        return Reader(in_scope, strict=strict, for_validation=for_validation).document(root)
     _check_required_attributes(root, version)
     converter = _Converter(ns, version, strict=strict, in_scope=in_scope,
                            accept_semantic_changes=accept_semantic_changes)

@@ -59,9 +59,7 @@ Bundle:
               SharedVariableReference:
                 Id: "urn:example:shared:business-hours-tz"
                 Argument:
-                  - Value:
-                      DataType: "{string}"
-                      Value: "America/New_York"
+                  - Value: "America/New_York"
 
   PolicyReference:
     Id: "urn:example:policy:office-access-tz"

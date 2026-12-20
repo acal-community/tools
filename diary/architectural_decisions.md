@@ -4,6 +4,43 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## readers-keep-every-value-type-2 (December 20, 2026)
+
+The XACML reader (2.0, 3.0 and 4.0) writes every value into the document model, the JACAL
+shape, without losing its type or text.
+
+| ACAL DataType | Representation |
+|---|---|
+| String | A JSON string, exactly as written. Whitespace is part of a string. |
+| Boolean | A JSON boolean. XML's `1` and `0` are accepted. |
+| Integer | A JSON integer, or the typed string form beyond ±(2⁵³−1), where JSON processors stop agreeing on exact values. |
+| Double | Always the typed form `{"DataType", "Value": "<lexical>"}`. |
+| Any other type | The typed form. |
+
+- **Whitespace.** XACML 1.0 to 3.0 values are trimmed for the types whose XML Schema form
+  collapses whitespace, as those versions defined. XACML 4.0 element content is the lexical form
+  itself and is never trimmed: ACAL takes value space, lexical space and lexical mapping from XML
+  Schema "only" (ACAL Core Annex C.2.6), and element content "MUST conform to the lexical ...
+  representation" (XACML 4.0 5.2.3). So `" 42"` is not an XACML 4.0 integer, and an anyURI keeps
+  its text. XACML 4.0 attributes typed IdentifierType, xs:anyURI or xs:Name are collapsed as XML
+  Schema collapses them: "its value is that collapsed form" (XACML 4.0 5.1.2).
+- **Why Double is always typed.** A JSON number with a zero fraction reads as an integer, and
+  INF and NaN have no JSON number.
+- **Where the parent declares the DataType** (a RequestAttribute's values), the bare form is
+  used, typed to match.
+- **Only the standard full URIs count as built-in types.** A short-identifier DataType keeps
+  the typed form, which is always lossless.
+- **Text outside a type's lexical space** (`yes` as a boolean, `1_000` as an integer, `" 42"`
+  in XACML 4.0) raises `XACMLInvalidValueError` instead of being guessed at.
+
+**Why:** Conversion between hub serializations must be lossless (→ acal-is-a-hub-not-a-xacml-dialect).
+The reader had dropped every value's DataType. A date became a plain string, a double `1.0`
+became a number that reads back as an integer, a boolean written `1` stayed a string, string
+whitespace was trimmed, and request attribute values were all strings whatever their declared
+type. No test had a typed value, so none of it showed. An XACML 4.0 writer cannot be lossless
+on top of a reader that is not. The XACML 4.0 trimming was a carry-over from the XACML 3.0 reader;
+the CSD-02 text gives the hub no whitespace facet.
+
 ## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2 (December 16, 2026)
 
 An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
@@ -244,35 +281,6 @@ each installed and configured separately, was a barrier (owner). The validators'
 checks contradicted the recorded content-first rule: `xacml-validate policy.json` refused a
 file that held XACML 4.0. Configuring a local spec checkout took three files (owner: one
 file).
-
-## readers-keep-every-value-type (December 11, 2026)
-
-The XACML reader (2.0, 3.0 and 4.0) writes every value into the document model, the JACAL
-shape, without losing its type or text.
-
-| ACAL DataType | Representation |
-|---|---|
-| String | A JSON string, exactly as written. Whitespace is part of a string. |
-| Boolean | A JSON boolean. XML's `1` and `0` are accepted. |
-| Integer | A JSON integer, or the typed string form beyond ±(2⁵³−1), where JSON processors stop agreeing on exact values. |
-| Double | Always the typed form `{"DataType", "Value": "<lexical>"}`. |
-| Any other type | The typed form, with whitespace trimmed only for types whose XML form ignores it. |
-
-- **Why Double is always typed.** A JSON number with a zero fraction reads as an integer, and
-  INF and NaN have no JSON number.
-- **Where the parent declares the DataType** (a RequestAttribute's values), the bare form is
-  used, typed to match.
-- **Only the standard full URIs count as built-in types.** A short-identifier DataType keeps
-  the typed form, which is always lossless.
-- **Text outside a type's lexical space** (`yes` as a boolean, `1_000` as an integer) raises
-  `XACMLInvalidValueError` instead of being guessed at.
-
-**Why:** Conversion between hub serializations must be lossless (→ acal-is-a-hub-not-a-xacml-dialect).
-The reader had dropped every value's DataType. A date became a plain string, a double `1.0`
-became a number that reads back as an integer, a boolean written `1` stayed a string, string
-whitespace was trimmed, and request attribute values were all strings whatever their declared
-type. No test had a typed value, so none of it showed. An XACML 4.0 writer cannot be lossless
-on top of a reader that is not.
 
 ## one-validator-per-serialization-sharing-model-code (December 10, 2026)
 
@@ -1072,6 +1080,10 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [The JSON and YAML validators evaluate JSON Schema pattern with ECMA-262 semantics; the published schemas are unchanged](records/decisions/json-schema-patterns-are-ecma-262.md)
+- [The XACML 4.0 reader's for_validation mode keeps what the model rules still check; xacml-validator uses it, converters do not](records/decisions/xacml-reader-has-a-validation-mode.md)
+- [yacal-validator builds the document from ruamel.yaml's event stream under the exact YAML 1.2.2 Core Schema, checking tags, anchors, nulls, merge keys and keys as nodes](records/decisions/yacal-is-read-from-parser-events.md)
+- [The YACAL writer double-quotes every URI-like string and every Version, and writes infinity and not-a-number as .inf, -.inf, .nan](records/decisions/yacal-writer-quotes-uris-and-writes-special-doubles-as-floats.md)
 - [A Multiple Decision scope of Immediate is dropped, and an Issuer on a content-selector or multiple:content-selector request attribute is dropped, each reported as a content change and refused under --strict; any other scope ACAL does not allow is refused](records/decisions/profile-request-values-convert-to-what-acal-allows.md)
 - [The RBAC hasPrivilegesOfRole action value (anyURI) becomes ACAL's has-privileges-of-role (string) in requests, and in policies where anyURI-is-in or anyURI-equal compares it with action-id, which becomes string-is-in; other anyURI reads of action-id in that policy are results-tier; any other use is refused](records/decisions/rbac-has-privileges-of-role-converts-in-known-forms.md)
 - [All eight packages carry one version; a release is a vX.Y.Z tag on main, made only after CI passes on the pushed commits, with release notes on GitHub; the first release is v0.3.0](records/decisions/packages-share-one-version-and-a-release-tag.md)
@@ -1135,6 +1147,7 @@ Superseded or retired: history and what did not work, never current rules.
 - Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression means the same, and fails otherwise; validation always fails an unsupported declaration — superseded by [xpath-declarations-are-judged-by-the-output-3](records/decisions/xpath-declarations-are-judged-by-the-output-3.md)
 - ALFA policy names become <policy-id-base><name> URIs, references alike; not a loss; anonymous rules are rule_<n> — superseded by [spoke-policy-ids-are-qualified-with-a-base](records/decisions/spoke-policy-ids-are-qualified-with-a-base.md)
 - Readers of foreign languages bridge bags to single-value functions through one shared module; the XACML 4.0 hub reader never does — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions.md)
+- The XACML reader writes each value in the document model so that it, with its parent's DataType, gives back the exact value and type — superseded by [readers-keep-every-value-type-2](records/decisions/readers-keep-every-value-type-2.md)
 - Supplementary checks may enforce typing and resolve short identifiers strictly; written once, shared by every validator — superseded by [bag-checks-come-from-one-function-signature-table](records/decisions/bag-checks-come-from-one-function-signature-table.md)
 - An identifier a spoke supplies or a reader invents stays as it is if it is a valid URI (RFC 8141 syntax for urn:); otherwise it is modified. — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2.md)
 - Conversion drops an XPath version declaration that governs nothing and fails only when XPath is used with a version ACAL lacks; validation always fails such a declaration. — superseded by [xpath-declarations-are-judged-by-the-output-2](records/decisions/xpath-declarations-are-judged-by-the-output-2.md)

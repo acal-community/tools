@@ -1,5 +1,5 @@
-# PHASE 2 FIXTURE: External Policy with Parameter.DataType={string}.
-# Matches the Argument.DataType={string} in inc01-policy-external-policy-ref.yaml.
+# PHASE 2 FIXTURE: External Policy with Parameter.DataType={anyURI}.
+# Matches the Argument.DataType={anyURI} in inc01-policy-external-policy-ref.yaml.
 # Providing this via --include produces exit 0 with 38/38 evaluated.
 Policy:
   PolicyId: "urn:example:policy:external-with-params"
@@ -8,7 +8,7 @@ Policy:
   CombiningAlgId: "{deny-unless-permit}"
   Parameter:
     - Name: role
-      DataType: "{string}"
+      DataType: "{anyURI}"
   CombinerInput:
     - Rule:
         Id: permit-all

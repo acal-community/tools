@@ -39,7 +39,15 @@ def _canonical_value(value, inherited: str | None):
     else:
         dt, raw = inherited or DT + "string", value
     if dt == DT + "double":
-        return (dt, float(raw) if str(raw) not in ("INF", "-INF", "+INF", "NaN") else str(raw))
+        # Infinity and not-a-number compare by their lexical form, however written: YACAL
+        # writes them as the floats .inf, -.inf and .nan, JACAL and XACML as INF, -INF, NaN.
+        number = float({"INF": "inf", "+INF": "inf", "-INF": "-inf", "NaN": "nan"}.get(
+            str(raw), raw))
+        if number != number:
+            return (dt, "NaN")
+        if number in (float("inf"), float("-inf")):
+            return (dt, "INF" if number > 0 else "-INF")
+        return (dt, number)
     if dt == DT + "integer":
         return (dt, int(raw))
     if dt == DT + "boolean":

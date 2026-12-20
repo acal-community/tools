@@ -42,7 +42,7 @@
                         ]
                       }
                     },
-                    {"Value": {"DataType": "{integer}", "Value": 9}}
+                    {"Value": {"DataType": "{integer}", "Value": "9"}}
                   ]
                 }
               },
@@ -72,7 +72,7 @@
                         ]
                       }
                     },
-                    {"Value": {"DataType": "{integer}", "Value": 17}}
+                    {"Value": {"DataType": "{integer}", "Value": "17"}}
                   ]
                 }
               }

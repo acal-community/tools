@@ -42,6 +42,8 @@ _SPEC_PARAMETER = "ACAL §7.6 / §7.26 (Parameter IsBag)"
 _SPEC_VARIABLES = "ACAL §7.25, §8.8 (VariableReference)"
 _SPEC_POLICY_REFERENCES = "ACAL §8.13 (PolicyReference evaluation)"
 _SPEC_TYPES = "ACAL §7.15 (expected data types), Annex C.3 (function signatures)"
+_SPEC_APPLY_ARGUMENTS = "ACAL §7.16 (ApplyType Argument)"
+_SPEC_REFERENCE_ARGUMENTS = "ACAL §7.11, §7.26 (PolicyReference / SharedVariableReference Argument)"
 
 # Every property the structure schemas type BooleanExpressionType: Rule.Condition,
 # NoticeExpression.Condition and Policy.Target.
@@ -70,6 +72,7 @@ class _Env:
         self.fixed: dict[str, Kind] = {}
         self.types: dict[str, str | None] = {}  # data types of the fixed entries
         self.defined: dict[str, tuple[Any, "_Env", Any]] = {}
+        self.quantified: set[str] = set()  # quantified variables declared at this level
         # Inside a SharedVariableDefinition, where only parameters may be referenced; a
         # reference to anything else is the catalog's shared-variable-definition-no-variable-
         # reference, not reported twice here.
@@ -288,6 +291,7 @@ class _Checker:
         """The scope of a quantified expression's Iterant: the variable is one Domain value."""
         inner = _Env(env)
         if isinstance(body.get("VariableId"), str):
+            inner.quantified.add(body["VariableId"])
             inner.fixed[body["VariableId"]] = SINGLE
             inner.types[body["VariableId"]] = self.dtype(body.get("Domain"), env, refs)
         return inner
@@ -324,10 +328,10 @@ class _Checker:
         if expected is None or not isinstance(expr, dict) or set(expr) != {"Value"}:
             return
         value = expr["Value"]
-        if isinstance(value, (dict, list)):
-            return  # the typed form, or structured content
+        if isinstance(value, list) or (isinstance(value, dict) and "DataType" in value):
+            return  # the typed form (its own rules check it), or a bag
         full = expected if ":" in expected else DATATYPE_PREFIX + expected
-        found = bare_value_contradiction(value, full)
+        found = bare_value_contradiction(value, full, getattr(self, "serialization", None))
         if found:
             self.out.append(ValidationIssue(
                 severity=Severity.ERROR,
@@ -594,6 +598,13 @@ class _Checker:
         arguments = apply_.get("Argument") or []
         if not isinstance(arguments, list):
             return
+        if any(isinstance(a, dict) and "NamedArgument" in a for a in arguments):
+            # Named arguments are allowed "if and only if the function has defined parameter
+            # names for all its parameters"; no ACAL function defines them (ACAL 7.16).
+            self.report(path, "function-named-arguments",
+                        f"'{name}' is applied with named arguments, but it defines no parameter "
+                        "names; its arguments are positional.", _SPEC_APPLY_ARGUMENTS)
+            return
         count = len(arguments)
         if count < sig.min_args or (sig.max_args is not None and count > sig.max_args):
             self.report(path, "function-arity",
@@ -663,9 +674,30 @@ class _Checker:
                         f"value back, but {reason}.", _SPEC_FUNCTIONS)
 
     def _check_quantified(self, key: str, body: dict, path: str, env: _Env, refs: Any) -> None:
+        name = body.get("VariableId")
+        if isinstance(name, str):
+            scope: _Env | None = env
+            while scope is not None:
+                if name in scope.defined:
+                    self.report(f"{path}.VariableId", "quantified-variable-id-distinct",
+                                f"The quantified VariableId {name!r} is the VariableId of a "
+                                "VariableDefinition of an enclosing Policy or Rule.",
+                                _SPEC_QUANTIFIED)
+                    break
+                if name in scope.quantified:
+                    self.report(f"{path}.VariableId", "quantified-variable-id-distinct",
+                                f"The quantified VariableId {name!r} is already the variable of "
+                                "an enclosing quantified expression.", _SPEC_QUANTIFIED)
+                    break
+                scope = scope.parent
         self.expect(self.kind(body.get("Domain"), env, refs), BAG, f"{path}.Domain",
                     f"The Domain of {key}", _SPEC_QUANTIFIED)
-        self.walk(body.get("Domain"), f"{path}.Domain", env, refs, "Domain")
+        # A quantified expression nested in the Domain is nested in this one too (ACAL 7.27),
+        # though this variable is not in scope there: record it without binding it.
+        domain_env = _Env(env)
+        if isinstance(name, str):
+            domain_env.quantified.add(name)
+        self.walk(body.get("Domain"), f"{path}.Domain", domain_env, refs, "Domain")
         inner = self._quantified_env(body, env, refs)
         self.expect(self.kind(body.get("Iterant"), inner, refs), SINGLE, f"{path}.Iterant",
                     f"The Iterant of {key}", _SPEC_QUANTIFIED)
@@ -698,10 +730,12 @@ class _Checker:
     def _check_reference_arguments(self, key: str, ref: dict, path: str, env: _Env,
                                    refs: Any) -> None:
         arguments = ref.get("Argument")
+        quiet = False
         if not isinstance(arguments, list):
-            if key == "PolicyReference":
-                return  # nothing to check; the cycle check resolves the reference
-            arguments = []  # still resolved, so an unresolvable one makes the result incomplete
+            # Still resolved: a parameter without a default needs an argument. An unresolvable
+            # PolicyReference without arguments is left to the cycle check, which reports it.
+            quiet = key == "PolicyReference"
+            arguments = []
         if key == "SharedVariableReference":
             candidates = [d for d, _ in self.shared.get(ref.get("Id"), [])]
         else:
@@ -709,7 +743,7 @@ class _Checker:
         definition, unresolved = self._select(candidates, ref.get("Version"),
                                               f"{ref.get('Id')!r}")
         if definition is None:
-            if unresolved:
+            if unresolved and not quiet:
                 self.skip(path, "parameter-bag-agreement",
                           f"{key} {ref.get('Id')!r} was not checked (its arguments against its "
                           f"parameters, and its value where it is used): {unresolved}.",
@@ -720,6 +754,7 @@ class _Checker:
         # scope. The argument expression is the caller's, in the caller's scope.
         params = [p for p in (definition.get("Parameter") or []) if isinstance(p, dict)]
         by_name = {p.get("Name"): p for p in params}
+        self._check_argument_matching(key, ref.get("Id"), arguments, params, path)
         for i, argument in enumerate(arguments):
             if isinstance(argument, dict) and "NamedArgument" in argument:
                 named = argument["NamedArgument"] or {}
@@ -743,6 +778,51 @@ class _Checker:
                                  self._parameter_type(param, callee_refs), f"{path}.Argument[{i}]",
                                  f"The argument for parameter {param.get('Name')!r}",
                                  rule="parameter-datatype-agreement")
+
+    def _check_argument_matching(self, key: str, target: Any, arguments: list, params: list,
+                                 path: str) -> None:
+        """Arguments match the referenced definition's parameters (ACAL 7.11, 7.26).
+
+        "The sequence of arguments SHALL be exclusively either" positional (argument n matches
+        Parameter n) or named ("each argument has a unique name x that associates it with" the
+        Parameter named x), and "MUST provide a corresponding argument for each declared
+        Parameter that has no defined default value".
+        """
+        named = [isinstance(a, dict) and "NamedArgument" in a for a in arguments]
+        what = f"{key} {target!r}"
+        if any(named) and not all(named):
+            self.report(path, "reference-argument-matching",
+                        f"{what} mixes positional and named arguments; they must be all one "
+                        "or all the other.", _SPEC_REFERENCE_ARGUMENTS)
+            return
+        covered: set = set()
+        if all(named) and arguments:
+            seen: set = set()
+            for i, argument in enumerate(arguments):
+                name = (argument.get("NamedArgument") or {}).get("Name")
+                if name in seen:
+                    self.report(f"{path}.Argument[{i}]", "reference-argument-matching",
+                                f"{what} has two named arguments {name!r}; each name is unique.",
+                                _SPEC_REFERENCE_ARGUMENTS)
+                seen.add(name)
+                if not any(p.get("Name") == name for p in params):
+                    self.report(f"{path}.Argument[{i}]", "reference-argument-matching",
+                                f"{what} has a named argument {name!r}, but the referenced "
+                                "definition declares no parameter of that name.",
+                                _SPEC_REFERENCE_ARGUMENTS)
+            covered = {p.get("Name") for p in params if p.get("Name") in seen}
+        else:
+            if len(arguments) > len(params):
+                self.report(path, "reference-argument-matching",
+                            f"{what} has {len(arguments)} positional arguments, but the "
+                            f"referenced definition declares {len(params)} parameters.",
+                            _SPEC_REFERENCE_ARGUMENTS)
+            covered = {p.get("Name") for p in params[:len(arguments)]}
+        for param in params:
+            if "Expression" not in param and param.get("Name") not in covered:
+                self.report(path, "reference-argument-matching",
+                            f"{what} gives no argument for parameter {param.get('Name')!r}, "
+                            "which has no default value.", _SPEC_REFERENCE_ARGUMENTS)
 
     def _expect_parameter(self, actual: Kind, expected: str, path: str, what: str) -> None:
         if actual is None or actual == expected:
@@ -844,4 +924,5 @@ def check_expressions(document: Any, out: list[ValidationIssue],
     context = context or {}
     sets: ShortIdSets = context.get("shortids") or ShortIdSets()
     checker = _Checker(document, context.get("extra_docs") or [], sets, out)
+    checker.serialization = context.get("serialization")
     checker.walk(document, "", _Env(), None)

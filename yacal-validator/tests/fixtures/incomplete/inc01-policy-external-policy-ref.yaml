@@ -15,5 +15,5 @@ Policy:
         Version: "1.0"
         Argument:
           - Value:
-              DataType: "{string}"
-              Value: "admin"
+              DataType: "{anyURI}"
+              Value: "urn:example:role:admin"

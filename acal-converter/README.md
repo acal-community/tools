@@ -42,6 +42,13 @@ again. Three things changed in what the converter writes, and two of them were e
   together, update PEP configuration at the same time, and stop using policies converted
   before the change once the new ones are deployed.
 
+**After release 0.3.0: YACAL output.** YACAL written by 0.3.0 is not conforming YACAL in two
+ways, and the validator now rejects it: URIs and versions were written as plain scalars, where
+YACAL requires them quoted (YACAL 5.1.3, 5.3.3); and a Double that is infinity or not-a-number
+was written as `{DataType: double, Value: INF}`, where YACAL requires the scalars `.inf`, `-.inf`
+and `.nan` (YACAL 5.4.4.3). The policy each document denotes is unchanged: reconvert YACAL output,
+or convert it once more from YACAL to YACAL. JACAL and XACML 4.0 output is not affected.
+
 Conversions also now report one more difference: a rule with both a Target and a Condition
 (see [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning)).
 Converted documents stamped with `--provenance` name the converter version that wrote them:
@@ -373,9 +380,9 @@ acal-convert --to yacal policy.json
 
 ```yaml
 Policy:
-  PolicyId: urn:example:guide:ex01
-  Version: '1.0'
-  CombiningAlgId: urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit
+  PolicyId: "urn:example:guide:ex01"
+  Version: "1.0"
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-unless-permit"
   CombinerInput:
   - Rule:
       Id: rule-doctor-read
@@ -439,21 +446,21 @@ For [the guide's XACML 2.0 records policy](../docs/guide/examples/records-policy
 
 ```yaml
 Policy:
-  PolicyId: urn:example:policy:records
+  PolicyId: "urn:example:policy:records"
   # ... the policy, unchanged ...
   Metadata:
     Attribute:
-      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-language
+      - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:source-language"
         Value: [xacml]
-      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-dialect
+      - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:source-dialect"
         Value: [xacml-2.0]
-      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:tool
+      - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:tool"
         Value: [acal-convert/0.3.0]
-      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:fidelity
+      - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:fidelity"
         Value: [lossy]
-      - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:conversion-report
+      - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:conversion-report"
         Value: ['[{"kind":"lossy","message":"…deny-overrides was converted to its ACAL namesake…"},{"kind":"content","message":"XACML Issuer ''https://directory.hospital.example'' was written as ''https::directory.hospital.example''…"}]']
-      - AttributeId: https://github.com/acal-community/tools/id/provenance/issuers
+      - AttributeId: "https://github.com/acal-community/tools/id/provenance/issuers"
         Value: ['{"https://directory.hospital.example":"https::directory.hospital.example"}']
 ```
 
@@ -568,7 +575,7 @@ attribute docPath {
 `--provenance` preserves the binding itself, as the source language's symbol table:
 
 ```yaml
-      - AttributeId: https://github.com/acal-community/tools/id/provenance/source-symbols
+      - AttributeId: "https://github.com/acal-community/tools/id/provenance/source-symbols"
         Value: ['{"attributes":{"docPath":{"id":"urn:example:doc-path","category":"…:attribute-category:resource","type":"string","is_bag":false}},"namespace":"com.example"}']
 ```
 

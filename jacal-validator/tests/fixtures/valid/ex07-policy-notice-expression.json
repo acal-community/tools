@@ -12,10 +12,7 @@
           {
             "AttributeId": "urn:example:notice:log:action",
             "Expression": {
-              "Value": {
-                "DataType": "{string}",
-                "Value": "access-granted"
-              }
+              "Value": "access-granted"
             }
           }
         ]

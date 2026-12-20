@@ -8,16 +8,13 @@ Structural schema passes first; constraints run only if structure is clean.
 """
 from __future__ import annotations
 
-from io import StringIO
 from pathlib import Path
 from typing import Any
 
 import jsonschema
-from jsonschema import Draft202012Validator
+from acal_rules.ecma_regex import ECMAValidator, ecma_patterns
 from referencing import Registry, Resource
-from ruamel.yaml.comments import TaggedScalar
 from ruamel.yaml import YAML
-from ruamel.yaml.scalarint import OctalInt
 
 from acal_rules.schema_errors import explain as explain_schema_error
 
@@ -25,6 +22,7 @@ from .base import Severity, ValidationIssue, ValidationResult
 from .constraints import evaluate as eval_constraints, load_catalog
 from .schemas import PREDEFINED_SHORT_ID_SETS
 from .shortids import ShortIdSets
+from .yaml_loader import load as load_yacal
 from .proposals import (
     apply as apply_proposal,
     apply_constraints as apply_proposal_constraints,
@@ -44,7 +42,6 @@ _JSONPATH_INDICATORS = frozenset({
     "Path: $", "Path: \"$", "Path: '$",
     "JSONPathAttributeSelector", "JSONPathEntityAttributeSelector",
 })
-_YAML_SPEC_REF = "YACAL §5.1.4 / §7.4"
 
 
 def detect_profiles(content: str) -> list[str]:
@@ -75,41 +72,15 @@ def validate(
         format="yacal", profiles=profiles, proposals=list(proposals or [])
     )
 
-    try:
-        documents = list(_yaml.load_all(StringIO(content)))
-    except Exception as exc:
-        result.add_issue(ValidationIssue(
-            severity=Severity.ERROR,
-            message=f"YAML parse error: {exc}",
-            path="$",
-            rule_id="parse:yaml-syntax",
-        ))
-        return result
-
-    if not documents or documents[0] is None:
-        result.add_issue(ValidationIssue(
-            severity=Severity.ERROR,
-            message="Document is empty.",
-            path="$",
-            rule_id="parse:empty",
-        ))
-        return result
-
-    if len(documents) != 1:
-        result.add_issue(ValidationIssue(
-            severity=Severity.ERROR,
-            message="YACAL documents MUST NOT use YAML multi-document streams.",
-            path="$",
-            rule_id="yaml:multi-document-stream",
-            spec_ref=_YAML_SPEC_REF,
-        ))
-        return result
-
-    document = documents[0]
-    for issue in _lint_yaml_features(document):
+    loaded = load_yacal(content)
+    for issue in loaded.issues:
         result.add_issue(issue)
-
-    document_plain = _to_plain(document)
+    # Unconvertible values (an integer beyond this validator's limit, nesting beyond what it can
+    # read) leave the run incomplete, never a clean pass.
+    result.constraints_skipped += len(loaded.oversize)
+    if loaded.fatal:
+        return result
+    document_plain = loaded.document
 
     core, registry, ids = _build_registry(
         core_structure_path, xpath_structure_path, jsonpath_structure_path,
@@ -117,9 +88,12 @@ def validate(
     )
     root_schema = _composed_root(ids, profiles)
     registry = registry.with_resource(root_schema["$id"], Resource.from_contents(root_schema))
-    validator = Draft202012Validator({"$ref": root_schema["$id"]}, registry=registry)
+    # ECMA-262 pattern semantics, as JSON Schema and ACAL 7.1.2.2 require (acal_rules.ecma_regex).
+    validator = ECMAValidator({"$ref": root_schema["$id"]}, registry=registry)
 
-    for error in validator.iter_errors(document_plain):
+    with ecma_patterns():
+        schema_errors = list(validator.iter_errors(document_plain))
+    for error in schema_errors:
         # The failing place and reason, not the whole instance (acal_rules.schema_errors).
         for cause in explain_schema_error(error):
             result.add_issue(ValidationIssue(
@@ -142,7 +116,7 @@ def validate(
         )
         result.constraints_total = total
         result.constraints_evaluated = evaluated
-        result.constraints_skipped = skipped
+        result.constraints_skipped += skipped
         for issue in issues:
             result.add_issue(issue)
 
@@ -177,10 +151,9 @@ def _load_include_docs(paths: list[Path]) -> list[Any]:
     docs = []
     for p in paths:
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                doc = _yaml.load(f)
-            if doc is not None:
-                docs.append(_to_plain(doc))
+            loaded = load_yacal(p.read_text(encoding="utf-8"))
+            if loaded.document is not None:
+                docs.append(loaded.document)
         except Exception:
             pass
     return docs
@@ -316,82 +289,3 @@ def _to_plain(obj: Any) -> Any:
     if isinstance(obj, list):
         return [_to_plain(i) for i in obj]
     return obj
-
-
-def _lint_yaml_features(document: Any) -> list[ValidationIssue]:
-    issues: list[ValidationIssue] = []
-    seen: set[int] = set()
-
-    def visit(node: Any, path: str) -> None:
-        node_id = id(node)
-        if isinstance(node, (dict, list)):
-            if node_id in seen:
-                return
-            seen.add(node_id)
-
-        tag = getattr(node, "tag", None)
-        tag_value = getattr(tag, "value", None)
-        if tag_value is not None:
-            issues.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message=f"YAML tags are not allowed in YACAL documents ({tag_value}).",
-                path=path,
-                rule_id="yaml:disallowed-tag",
-                spec_ref=_YAML_SPEC_REF,
-            ))
-
-        anchor = getattr(node, "anchor", None)
-        anchor_value = getattr(anchor, "value", None)
-        if anchor_value is not None:
-            issues.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message="YAML anchors and aliases are not allowed in YACAL documents.",
-                path=path,
-                rule_id="yaml:disallowed-anchor",
-                spec_ref=_YAML_SPEC_REF,
-            ))
-
-        merge = getattr(node, "merge", None)
-        if merge:
-            issues.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message="YAML merge keys are not allowed in YACAL documents.",
-                path=path,
-                rule_id="yaml:disallowed-merge-key",
-                spec_ref=_YAML_SPEC_REF,
-            ))
-
-        if node is None:
-            issues.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message="YAML null values are not allowed in YACAL documents.",
-                path=path,
-                rule_id="yaml:null-value",
-                spec_ref=_YAML_SPEC_REF,
-            ))
-            return
-
-        if isinstance(node, OctalInt):
-            issues.append(ValidationIssue(
-                severity=Severity.ERROR,
-                message="YAML octal integer notation is not allowed in YACAL documents.",
-                path=path,
-                rule_id="yaml:octal-integer",
-                spec_ref=_YAML_SPEC_REF,
-            ))
-            return
-
-        if isinstance(node, dict):
-            for key, value in node.items():
-                child_path = f"{path}.{key}" if path != "$" else f"$.{key}"
-                visit(value, child_path)
-        elif isinstance(node, list):
-            for index, value in enumerate(node):
-                visit(value, f"{path}[{index}]")
-        elif isinstance(node, TaggedScalar):
-            # Already covered by the tag check above; return to avoid treating
-            # tagged nulls or scalars as plain Python values.
-            return
-
-    visit(document, "$")
-    return issues

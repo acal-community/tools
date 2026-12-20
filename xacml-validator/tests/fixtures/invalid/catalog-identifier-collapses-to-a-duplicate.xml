@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- IdentifierType collapses whitespace, "and its value is that collapsed form" (XACML 4.0 5.1.2). -->
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"><RequestAttribute AttributeId="urn:example:a"><Value>v</Value></RequestAttribute><RequestAttribute AttributeId=" urn:example:a"><Value>w</Value></RequestAttribute></RequestEntity></Request>

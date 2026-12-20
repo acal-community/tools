@@ -1,6 +1,6 @@
 {
   "outputs": {
-    "diary/architectural_decisions.md": "sha256:c761c173d12ef36a4a885a6d4599a35488c733dad98fb606ac2df0a1161315b0",
-    "diary/lessons_learned.md": "sha256:9ef1997b9a2cb541e11d69bd40dcc4b9b4590a8506430888ea8392dfb6588d30"
+    "diary/architectural_decisions.md": "sha256:fd2e2a3d48a18f19a33c12f1c355a9a2866828ab6afe08eb913a755bad246065",
+    "diary/lessons_learned.md": "sha256:9eca57ffbd4a34b61231abcd02917a7ce2d9d21605f9d0e10f998e5f8bc715c9"
   }
 }

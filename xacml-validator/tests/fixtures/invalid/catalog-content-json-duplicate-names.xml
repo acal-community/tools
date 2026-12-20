@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A JSON document, in any form, SHALL NOT have an object with duplicate names" (ACAL 7.36). -->
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"><Content MediaType="application/json"><Body><![CDATA[{"a":1,"a":2}]]></Body></Content></RequestEntity></Request>

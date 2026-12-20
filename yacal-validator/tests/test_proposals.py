@@ -45,9 +45,9 @@ def _validate(path, schemas, proposal_names=()):
 
 _POLICY = """\
 Policy:
-  PolicyId: urn:example:policy
+  PolicyId: "urn:example:policy"
   Version: '1.0'
-  CombiningAlgId: urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"
   CombinerInput:
   - Rule:
       Id: r1
@@ -57,9 +57,9 @@ Policy:
 _METADATA = """\
   Metadata:
     Attribute:
-    - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:source-language
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:source-language"
       Value: [alfa]
-    - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:fidelity
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:fidelity"
       Value: [lossy]
 """
 
@@ -137,9 +137,9 @@ def test_duplicate_attribute_id_is_rejected(tmp_path, yaml_schemas):
     body = _POLICY + """\
   Metadata:
     Attribute:
-    - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:tool
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:tool"
       Value: [acal-convert/1]
-    - AttributeId: urn:oasis:names:tc:acal:1.0:provenance:tool
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:tool"
       Value: [acal-convert/2]
 """
     result = _validate(_write(tmp_path, body), yaml_schemas, [PROPOSAL])
@@ -153,10 +153,10 @@ def test_same_attribute_id_from_different_issuers_is_allowed(tmp_path, yaml_sche
     body = _POLICY + """\
   Metadata:
     Attribute:
-    - AttributeId: urn:example:author
+    - AttributeId: "urn:example:author"
       Issuer: one
       Value: [alice]
-    - AttributeId: urn:example:author
+    - AttributeId: "urn:example:author"
       Issuer: two
       Value: [bob]
 """

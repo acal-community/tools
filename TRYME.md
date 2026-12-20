@@ -65,9 +65,9 @@ Here is the YACAL output, `chart-policy.yaml` (abridged; the full file is about 
 
 ```yaml
 Policy:
-  PolicyId: urn:example:tryme:policy:chart
-  Version: '1.0'
-  CombiningAlgId: urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides
+  PolicyId: "urn:example:tryme:policy:chart"
+  Version: "1.0"
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"
   Description: Access to patient charts.
   CombinerInput:
   - Rule:
@@ -76,20 +76,20 @@ Policy:
       Description: Dr. Rivera may read or write the chart of patient 1234.
       Condition:
         Apply:
-          FunctionId: urn:oasis:names:tc:acal:1.0:function:and
+          FunctionId: "urn:oasis:names:tc:acal:1.0:function:and"
           Argument:
           - Apply:
-              FunctionId: urn:oasis:names:tc:acal:1.0:function:string-is-in
+              FunctionId: "urn:oasis:names:tc:acal:1.0:function:string-is-in"
               Argument:
               - Value: Dr. Rivera
               - AttributeDesignator:
-                  Category: urn:oasis:names:tc:acal:1.0:subject-category:access-subject
-                  AttributeId: urn:oasis:names:tc:acal:1.0:subject:subject-id
+                  Category: "urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
+                  AttributeId: "urn:oasis:names:tc:acal:1.0:subject:subject-id"
           - Apply:
-              FunctionId: urn:oasis:names:tc:acal:1.0:function:anyURI-is-in
+              FunctionId: "urn:oasis:names:tc:acal:1.0:function:anyURI-is-in"
               # ... the chart, https://clinic.example/chart/1234
           - Apply:
-              FunctionId: urn:oasis:names:tc:acal:1.0:function:or
+              FunctionId: "urn:oasis:names:tc:acal:1.0:function:or"
               # ... the action is read, or it is write
 ```
 
@@ -120,20 +120,20 @@ result:
 ```yaml
 Request:
   RequestEntity:
-  - Category: urn:oasis:names:tc:acal:1.0:subject-category:access-subject
+  - Category: "urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
     RequestAttribute:
-    - AttributeId: urn:oasis:names:tc:acal:1.0:subject:subject-id
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:subject:subject-id"
       Value:
       - Dr. Rivera
-  - Category: urn:oasis:names:tc:acal:1.0:attribute-category:resource
+  - Category: "urn:oasis:names:tc:acal:1.0:attribute-category:resource"
     RequestAttribute:
-    - AttributeId: urn:oasis:names:tc:acal:1.0:resource:resource-id
-      DataType: urn:oasis:names:tc:acal:1.0:data-type:anyURI
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:resource:resource-id"
+      DataType: "urn:oasis:names:tc:acal:1.0:data-type:anyURI"
       Value:
-      - https://clinic.example/chart/1234
-  - Category: urn:oasis:names:tc:acal:1.0:attribute-category:action
+      - "https://clinic.example/chart/1234"
+  - Category: "urn:oasis:names:tc:acal:1.0:attribute-category:action"
     RequestAttribute:
-    - AttributeId: urn:oasis:names:tc:acal:1.0:action:action-id
+    - AttributeId: "urn:oasis:names:tc:acal:1.0:action:action-id"
       Value:
       - read
 ```

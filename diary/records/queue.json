@@ -89,5 +89,44 @@
     "state": "applied",
     "subject": "dsl-vs-format-is-the-first-fork-for-new-readers",
     "suspects": []
+  },
+  {
+    "by": "xacml-reader-has-a-validation-mode",
+    "evidence": "the document passes the schemas but cannot be read into the document model, so the",
+    "found_by": "capture",
+    "id": "q-0008",
+    "opened_at": "f03b9233f3927a54ed0c82e0c0b603bddf23fb90",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "validators-check-schema-then-catalog-with-three-exit-codes",
+    "suspects": []
+  },
+  {
+    "by": "yacal-is-read-from-parser-events",
+    "evidence": "evaluating it raised;",
+    "found_by": "capture",
+    "id": "q-0009",
+    "opened_at": "f03b9233f3927a54ed0c82e0c0b603bddf23fb90",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "validators-check-schema-then-catalog-with-three-exit-codes",
+    "suspects": []
+  },
+  {
+    "by": "xacml-reader-has-a-validation-mode",
+    "evidence": "read has its catalog reported as not evaluated (INCOMPLETE), never passed.",
+    "found_by": "capture",
+    "id": "q-0010",
+    "opened_at": "f03b9233f3927a54ed0c82e0c0b603bddf23fb90",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "xacml-validator-validates-xsd11-with-xmlschema",
+    "suspects": []
   }
 ]

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An application/json Body in XACML 4.0 is "character content holding the JSON text" (ACAL 7.36), not an element. -->
+<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"><Content MediaType="application/json"><Body><a/></Body></Content></RequestEntity></Request>

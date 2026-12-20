@@ -12,7 +12,7 @@
           {
             "AttributeId": "urn:example:log:action",
             "Expression": {
-              "Value": {"DataType": "{string}", "Value": "access-granted"}
+              "Value": "access-granted"
             }
           }
         ]
@@ -24,7 +24,7 @@
           {
             "AttributeId": "urn:example:log:action",
             "Expression": {
-              "Value": {"DataType": "{string}", "Value": "access-denied"}
+              "Value": "access-denied"
             }
           }
         ]

@@ -32,6 +32,8 @@ VALID: dict[str, str] = {
     "policy-jsonpath-selector.xml": "Policy with a JSONPath profile selector",
     "shared-variable-definition.xml": "SharedVariableDefinition document",
     "untyped-values-take-their-argument-type.xml": "untyped Values typed by their function argument",
+    "request-entity-value.xml": "Request attribute whose value is an entity",
+    "bundle-untyped-parameter-argument.xml": "untyped PolicyReference argument typed by its Parameter",
 }
 
 # One fixture per xs:assert in the core schema, then identity constraints, structure, and
@@ -61,6 +63,7 @@ INVALID: dict[str, set[str]] = {
     "keyref-unknown-request-entity.xml": {"xsd:keyref:Request_RequestEntityReference"},
     "structure-rule-with-target.xml": {"xsd:group"},
     "structure-missing-version.xml": {"xsd:attributegroup"},
+    "structure-xsi-type-unknown.xml": {"xsd:xsi-type"},
     "xacml3-policy.xml": {"xml:not-xacml-4.0"},
     "no-namespace.xml": {"xml:not-xacml-4.0"},
     "dtd-entity.xml": {"xml:forbidden-construct"},
@@ -74,6 +77,11 @@ INVALID: dict[str, set[str]] = {
     "catalog-bag-in-single-value-function.xml": {"xacml:no-bag-in-single-value-function"},
     "catalog-single-value-in-bag-argument.xml": {"xacml:bag-argument-is-bag"},
     "catalog-untyped-value-not-its-argument-type.xml": {"xacml:value-representation-matches-datatype"},
+    "catalog-identifier-collapses-to-a-duplicate.xml": {"xacml:request-attribute-id-unique-within-entity"},
+    "catalog-integer-text-with-whitespace.xml": {"xacml:value-representation-matches-datatype"},
+    "catalog-entity-value-empty.xml": {"xacml:value-representation-matches-datatype"},
+    "catalog-content-json-duplicate-names.xml": {"xacml:content-body"},
+    "catalog-body-form-for-media-type.xml": {"xacml:document-form"},
 }
 
 INCOMPLETE: dict[str, tuple[str, str]] = {
@@ -167,3 +175,15 @@ def test_an_unusable_catalog_is_a_tool_error_even_for_an_invalid_document(schema
     paths = dict(schema_paths, core_constraints_path=broken)
     with pytest.raises(SchemaLoadError, match="lists no rules"):
         validate(FIXTURES / "invalid" / "key-duplicate-rule-id.xml", **paths)
+
+
+def test_body_content_with_the_xml_prefix_is_read(tmp_path, schema_paths):
+    # The xml: prefix is bound in every document and is never declared (XML Namespaces 1.0, 3).
+    doc = tmp_path / "r.xml"
+    doc.write_text(
+        '<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity '
+        'Category="urn:oasis:names:tc:acal:1.0:attribute-category:resource"><Content>'
+        '<Body><record xmlns="urn:example:r" xml:lang="en"/></Body></Content>'
+        '</RequestEntity></Request>', encoding="utf-8")
+    result = validate(doc, **schema_paths)
+    assert result.valid and not result.incomplete, [i.message for i in result.issues]

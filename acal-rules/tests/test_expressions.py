@@ -327,8 +327,12 @@ def test_custom_functions_are_not_second_guessed():
 
 
 def test_values_and_content_are_data_not_expressions():
+    # The mapping inside Value is never read as an Apply: no arity or bag rule looks into it.
+    # As a value it is a structured object with no DataType at a Boolean position, which no
+    # structured value can denote (JACAL 5.2.2.2, YACAL 5.4.5), and only that is reported.
     structured = {"Value": {"Apply": {"FunctionId": FN + "string-equal", "Argument": [DESIGNATOR]}}}
-    assert rules(policy(apply("boolean-equal", structured, value(True)))) == []
+    assert rules(policy(apply("boolean-equal", structured, value(True)))) == [
+        "value-representation-matches-datatype"]
 
 
 def test_short_names_resolve_through_the_sets_and_only_through_them():

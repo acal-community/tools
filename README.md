@@ -13,7 +13,8 @@ ACAL 1.0 has three serializations of one policy model: **XACML 4.0** (XML), **JA
   refusing what has no ACAL equivalent;
 - **convert between** XACML 4.0, JACAL and YACAL, losslessly.
 
-**Converted XACML with an earlier checkout?** Convert again: see
+**Converted XACML with an earlier checkout, or written YACAL with release 0.3.0?** Convert
+again: see
 [Upgrading from an earlier checkout](acal-converter/README.md#upgrading-from-an-earlier-checkout-reconvert).
 
 **New here?** **[Try it](TRYME.md)**: one small policy through every core task, in ten

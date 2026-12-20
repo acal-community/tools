@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
-from jsonschema import Draft202012Validator
+from acal_rules.ecma_regex import ECMAValidator, ecma_patterns
 from referencing import Registry, Resource
 
 from acal_rules.schema_errors import explain as explain_schema_error
@@ -71,8 +71,31 @@ def validate(
     if not result.valid:
         return result
 
+    oversize: list[str] = []
     try:
-        document = _load_json_strict(content)
+        document = _load_json_strict(content, oversize)
+    except RecursionError:
+        # Nesting deeper than this validator's parser can follow: an input acceptance limit of
+        # the validator (ACAL Core 2.1.2, Annex C.2.6), not a fault of the document.
+        result.add_issue(ValidationIssue(
+            severity=Severity.WARNING,
+            message="The document nests deeper than this validator can read; it was not validated.",
+            path="$", rule_id="json:nesting-not-evaluated",
+        ))
+        result.constraints_skipped += 1
+        return result
+    except _NonJsonToken as exc:
+        result.add_issue(ValidationIssue(
+            severity=Severity.ERROR,
+            message=(
+                f"{exc.token} is not a JSON token (RFC 8259); JACAL writes infinity and "
+                "not-a-number in the typed object form (JACAL 5.2.2.1 item 3)."
+            ),
+            path="$",
+            rule_id="json:non-standard-number",
+            spec_ref=_JACAL_SPEC_REF,
+        ))
+        return result
     except json.JSONDecodeError as exc:
         result.add_issue(ValidationIssue(
             severity=Severity.ERROR,
@@ -81,6 +104,20 @@ def validate(
             rule_id="parse:json-syntax",
         ))
         return result
+
+    for text in oversize:
+        result.add_issue(ValidationIssue(
+            severity=Severity.WARNING,
+            message=(
+                f"An integer of {len(text.lstrip('-'))} decimal digits exceeds what this "
+                "validator can convert; the document was not fully validated. ACAL lets an "
+                "implementation document such an input acceptance limit (Annex C.2.6)."
+            ),
+            path="$",
+            rule_id="json:integer-not-evaluated",
+            spec_ref="ACAL Core Annex C.2.6",
+        ))
+    result.constraints_skipped += len(oversize)
 
     if document is None or not isinstance(document, dict):
         result.add_issue(ValidationIssue(
@@ -97,9 +134,12 @@ def validate(
     )
     root_schema = _composed_root(ids, profiles)
     registry = registry.with_resource(root_schema["$id"], Resource.from_contents(root_schema))
-    validator = Draft202012Validator({"$ref": root_schema["$id"]}, registry=registry)
+    # ECMA-262 pattern semantics, as JSON Schema and ACAL 7.1.2.2 require (acal_rules.ecma_regex).
+    validator = ECMAValidator({"$ref": root_schema["$id"]}, registry=registry)
 
-    for error in validator.iter_errors(document):
+    with ecma_patterns():
+        schema_errors = list(validator.iter_errors(document))
+    for error in schema_errors:
         # The failing place and reason, not the whole instance (acal_rules.schema_errors).
         for cause in explain_schema_error(error):
             result.add_issue(ValidationIssue(
@@ -122,16 +162,41 @@ def validate(
         )
         result.constraints_total = total
         result.constraints_evaluated = evaluated
-        result.constraints_skipped = skipped
+        result.constraints_skipped += skipped
         for issue in issues:
             result.add_issue(issue)
 
     return result
 
 
-def _load_json_strict(content: str) -> Any:
-    """Parse JSON, detecting duplicate object keys."""
+class _NonJsonToken(ValueError):
+    """NaN, Infinity or -Infinity: tokens Python's json module accepts but RFC 8259 does not."""
+
+    def __init__(self, token: str) -> None:
+        self.token = token
+        super().__init__(token)
+
+
+def _reject_constant(token: str) -> Any:
+    raise _NonJsonToken(token)
+
+
+def _load_json_strict(content: str, oversize: list[str] | None = None) -> Any:
+    """Parse RFC 8259 JSON, detecting duplicate object keys.
+
+    An integer too long for CPython to convert (a guard against quadratic conversion) is a
+    limit of this validator, not a fault of the document: it is replaced by 0 and its text
+    recorded in *oversize*, so the caller can report the run as incomplete.
+    """
     duplicate_keys: list[str] = []
+
+    def parse_int(text: str) -> int:
+        try:
+            return int(text)
+        except ValueError:
+            if oversize is not None:
+                oversize.append(text)
+            return 0
 
     def object_pairs_hook(pairs: list[tuple[str, Any]]) -> dict:
         seen: dict[str, Any] = {}
@@ -141,7 +206,8 @@ def _load_json_strict(content: str) -> Any:
             seen[key] = value
         return seen
 
-    obj = json.loads(content, object_pairs_hook=object_pairs_hook)
+    obj = json.loads(content, object_pairs_hook=object_pairs_hook,
+                     parse_constant=_reject_constant, parse_int=parse_int)
     if duplicate_keys:
         raise _DuplicateKeyError(duplicate_keys)
     return obj
@@ -210,7 +276,7 @@ def _lint_json_features(content: str) -> list[ValidationIssue]:
                 rule_id="json:duplicate-key",
                 spec_ref=_JACAL_SPEC_REF,
             ))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, _NonJsonToken, RecursionError):
         pass  # reported separately
 
     # Comments and trailing commas can only occur outside string literals, so blank every

@@ -29,7 +29,11 @@ from functools import lru_cache
 from pathlib import Path
 
 from ._vendor import xmlschema
-from ._vendor.xmlschema.exceptions import XMLResourceForbidden, XMLResourceParseError
+from ._vendor.xmlschema.exceptions import (
+    XMLResourceForbidden,
+    XMLResourceParseError,
+    XMLSchemaKeyError,
+)
 from ._vendor.xmlschema.validators import XsdAssert
 
 from .base import Severity, ValidationIssue, ValidationResult
@@ -130,8 +134,20 @@ def validate(
             rule_id="xml:fragment-root",
         ))
 
-    for error in schema.iter_errors(resource, use_location_hints=False):
-        result.add_issue(_schema_issue(error))
+    try:
+        for error in schema.iter_errors(resource, use_location_hints=False):
+            result.add_issue(_schema_issue(error))
+    except XMLSchemaKeyError as exc:
+        # An xsi:type naming no type definition: the element is not valid (XSD 1.1 Part 1,
+        # cvc-elt 4.1). The engine raises instead of reporting it, ending the schema pass.
+        if "not found" not in str(exc):
+            raise
+        result.add_issue(ValidationIssue(
+            severity=Severity.ERROR,
+            message=f"An xsi:type names a type the schemas do not define: {exc}",
+            path=f"/{local}",
+            rule_id="xsd:xsi-type",
+        ))
 
     if result.valid:
         _run_model_rules(result, xml_path, catalog, core_constraints_path, include_paths or [])
@@ -358,7 +374,11 @@ def _run_model_rules(
     include_paths: list[Path],
 ) -> None:
     """Layer 2: the ACAL model rules over the document read into the document model."""
-    from acal_core.readers.xacml import XACMLInvalidValueError, load as read_xacml
+    from acal_core.readers.xacml import (
+        XACML4ConformanceError,
+        XACMLInvalidValueError,
+        load as read_xacml,
+    )
     from acal_rules.constraints import evaluate
     from acal_rules.shortids import ShortIdSets
 
@@ -366,7 +386,7 @@ def _run_model_rules(
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         try:
-            document = read_xacml(str(xml_path))
+            document = read_xacml(str(xml_path), for_validation=True)
         except XACMLInvalidValueError as exc:
             # A value outside the lexical space of its type, explicit or taken from context:
             # a defect in the document, not a form the reader lacks.
@@ -378,6 +398,19 @@ def _run_model_rules(
                         "were not run.",
                 rule_id="xacml:value-representation-matches-datatype",
                 spec_ref="ACAL §7.15, Annex C.2 (lexical forms)",
+            ))
+            return
+        except XACML4ConformanceError as exc:
+            # A form XACML 4.0 does not allow, which the schemas cannot see (a <Body> in the wrong
+            # form for its media type, element content in a lexical <Value>): a defect in the
+            # document, reported as one.
+            result.constraints_total = rules
+            result.constraints_skipped = max(rules, 1)
+            result.add_issue(ValidationIssue(
+                severity=Severity.ERROR,
+                message=f"Not an XACML 4.0 form: {exc} The other model rules were not run.",
+                rule_id="xacml:document-form",
+                spec_ref="XACML 4.0 §5; ACAL §7.36",
             ))
             return
         except ValueError as exc:
@@ -400,7 +433,7 @@ def _run_model_rules(
     extra_docs = []
     for path in include_paths:
         try:
-            extra_docs.append(read_xacml(str(path)))
+            extra_docs.append(read_xacml(str(path), for_validation=True))
         except ValueError as exc:
             raise SchemaLoadError(f"cannot read --include file {path}: {exc}") from exc
 
@@ -408,7 +441,7 @@ def _run_model_rules(
     for filename in PREDEFINED_SHORT_ID_SETS.values():
         path = catalog_path.parent / filename
         if path.exists():
-            sets.add_predefined(path, lambda p: read_xacml(str(p)))
+            sets.add_predefined(path, lambda p: read_xacml(str(p), for_validation=True))
     sets.add_document(document)
     for doc in extra_docs:
         sets.add_document(doc)

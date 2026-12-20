@@ -44,12 +44,13 @@ def _value4(dt: str, text: str) -> str:
     ("boolean", "1", True),
     ("boolean", "false", False),
     # An explicit DataType is kept: the model rules compare it (→ the typed form).
-    ("integer", " 42 ", {"DataType": DT + "integer", "Value": "42"}),
+    ("integer", "42", {"DataType": DT + "integer", "Value": "42"}),
     ("integer", "9007199254740993", {"DataType": DT + "integer", "Value": "9007199254740993"}),
     ("double", "1.0", {"DataType": DT + "double", "Value": "1.0"}),
     ("double", "INF", {"DataType": DT + "double", "Value": "INF"}),
     ("date", "2026-01-01", {"DataType": DT + "date", "Value": "2026-01-01"}),
-    ("anyURI", " https://example.com/x ", {"DataType": DT + "anyURI", "Value": "https://example.com/x"}),
+    # anyURI's lexical space is every character sequence (ACAL Annex C.2.6): its text is kept.
+    ("anyURI", " https://example.com/x ", {"DataType": DT + "anyURI", "Value": " https://example.com/x "}),
 ])
 def test_xacml4_value_keeps_its_type(tmp_path, dt, text, expected):
     (arg,) = _arguments(tmp_path, _policy4(_value4(dt, text)))
@@ -74,6 +75,9 @@ def test_xacml3_value_keeps_its_type(tmp_path):
 
 @pytest.mark.parametrize("dt, text", [
     ("boolean", "yes"), ("integer", "1_000"), ("integer", "4.2"), ("double", "infinity"),
+    # XACML 4.0 element content is the lexical form itself (ACAL Annex C.2.6 takes the lexical
+    # space and mapping only, not XML Schema's whiteSpace facet; XACML 4.0 Section 5.2.3).
+    ("integer", " 42 "), ("boolean", " true"), ("double", "1.0 "),
 ])
 def test_text_outside_the_type_is_refused(tmp_path, dt, text):
     with pytest.raises(XACMLInvalidValueError):
@@ -85,7 +89,7 @@ def test_a_short_identifier_datatype_keeps_the_typed_form():
 
 
 @pytest.mark.parametrize("dt, texts, expected", [
-    ("integer", ["5", " 6 "], [5, 6]),
+    ("integer", ["5", "6"], [5, 6]),
     ("boolean", ["1", "false"], [True, False]),
     ("date", ["2026-01-01"], ["2026-01-01"]),
     ("double", ["1.5"], [1.5]),
@@ -101,6 +105,18 @@ def test_request_attribute_values_take_the_attribute_datatype(tmp_path, dt, text
     path.write_text(xml, encoding="utf-8")
     attr = load_xacml(str(path))["Request"]["RequestEntity"][0]["RequestAttribute"][0]
     assert attr["Value"] == expected
+
+
+def test_xacml4_request_attribute_value_keeps_its_whitespace_as_a_fault(tmp_path):
+    xml = (
+        f'<Request xmlns="{XACML4}"><RequestEntity Category="urn:oasis:names:tc:acal:1.0:'
+        f'subject-category:access-subject"><RequestAttribute AttributeId="urn:example:a" '
+        f'DataType="{DT}integer"><Value> 6 </Value></RequestAttribute></RequestEntity></Request>'
+    )
+    path = tmp_path / "r.xml"
+    path.write_text(xml, encoding="utf-8")
+    with pytest.raises(XACMLInvalidValueError):
+        load_xacml(str(path))
 
 
 def test_converted_typed_values_pass_the_jacal_validator(tmp_path):

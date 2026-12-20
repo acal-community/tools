@@ -27,7 +27,10 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from .expressions import check_expressions
-from .values import bare_value_contradiction
+from . import content_rules as _content_rules
+from . import forms as _forms
+from . import shortid_rules as _shortid_rules
+from .values import DT_STRING as _DT_STRING, bare_value_contradiction
 from .issues import Severity, ValidationIssue
 from .shortids import IDENTIFIER_PROPERTIES, SCOPE_KEYS, ShortIdSets, Unresolvable, identifier_values
 
@@ -1363,6 +1366,7 @@ def _check_value_representation(
     absent one is left alone.
     """
     catalog = (context or {}).get("catalog") or {}
+    serialization = (context or {}).get("serialization")
     ids = _Identifiers(document, context)
     for rule in catalog.get("Rule", []) or []:
         if rule.get("Kind") != "propertyAgreement" or rule.get("Resolution"):
@@ -1375,9 +1379,14 @@ def _check_value_representation(
             continue
         for loc in applies_to.get("ContainerLocations", []) or []:
             for path_str, container in eval_path(document, loc):
-                if not isinstance(container, dict) or container.get(parent_prop) is None:
+                if not isinstance(container, dict):
                     continue
-                data_type = ids.decided(container[parent_prop], path_str)
+                if container.get(parent_prop) is None:
+                    # An omitted DataType "is treated as being set to" string (ACAL 7.29, 7.6),
+                    # and it is the values' expected type (7.15).
+                    data_type = _DT_STRING
+                else:
+                    data_type = ids.decided(container[parent_prop], path_str)
                 if not isinstance(data_type, str):
                     continue
                 if child_coll:
@@ -1393,15 +1402,15 @@ def _check_value_representation(
                         node = node.get(part) if isinstance(node, dict) else None
                     items = [(f"{path_str}.{child_expr}", node)] if node is not None else []
                 for child_path, child in items:
-                    if isinstance(child, dict):
+                    if isinstance(child, dict) and "DataType" in child:
                         continue  # the typed form; its explicit DataType is the catalog's to check
-                    found = bare_value_contradiction(child, data_type)
+                    found = bare_value_contradiction(child, data_type, serialization)
                     if found:
                         out.append(ValidationIssue(
                             severity=Severity.ERROR,
                             message=(
                                 f"{child_path} is {found} ({child!r}), which cannot denote a "
-                                f"value of DataType {container[parent_prop]!r}"
+                                f"value of DataType {container.get(parent_prop) or _DT_STRING!r}"
                             ),
                             path=child_path,
                             rule_id=f"acal:{_VALUE_REPRESENTATION_RULE}",
@@ -1478,6 +1487,15 @@ _SUPPLEMENTARY_CHECKS = [
     _check_short_identifiers_resolve,
     _check_uri_values_are_valid,
     _check_value_representation,
+    _forms.check_typed_value_forms,
+    _forms.check_yacal_quoting,
+    _forms.check_identifier_forms,
+    _forms.check_xpath_versions_determined,
+    _forms.check_selector_properties,
+    _forms.check_integer_properties,
+    _forms.check_entity_value_attributes,
+    _content_rules.check_content_bodies,
+    _shortid_rules.check_short_identifier_definitions,
     _check_xpath_version_supported,
     check_expressions,
     _check_rule_id_unique_within_policy,
@@ -1529,6 +1547,7 @@ def evaluate(
     context["predefined_set_files"] = predefined_set_files or {}
     context["catalog"] = catalog
     context["extra_docs"] = list(extra_docs or [])
+    context["serialization"] = prefix
 
     for rule in catalog.get("Rule", []) or []:
         kind = rule.get("Kind")

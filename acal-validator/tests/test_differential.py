@@ -56,6 +56,11 @@ def _load(path: Path):
     return ruamel.yaml.YAML(typ="safe").load(path.read_text(encoding="utf-8"))
 
 
+# Model rules about how a representation writes a value, not about the model: the same document
+# written as XACML 4.0 has no such form to get wrong (ACAL 7.36; JACAL 5.2.2.1; YACAL 5.1.3, 5.4.4).
+_REPRESENTATION_RULES = {"typed-value-form", "yacal-quoting", "integer-scalar", "content-body"}
+
+
 def _outcome(command, path: Path) -> tuple[str, set[str], list[str]]:
     result = CliRunner().invoke(command, ["--json", str(path)])
     data = json.loads(result.stdout)
@@ -72,6 +77,9 @@ def test_same_verdict_and_findings_in_xml(local_spec, source, path):
     verdict, findings, errors = _outcome(command, path)
     if any(e.startswith(_SERIALIZATION_PREFIXES) for e in errors):
         pytest.skip("fails its own serialization's syntax or structure; not a shared-rules case")
+    if findings & _REPRESENTATION_RULES:
+        pytest.skip("breaks a rule on how its own representation writes values (typed forms, "
+                    "YACAL quoting and scalars, Content body forms); XML writes them differently")
     try:
         xml = to_string(_load(path))
     except XACMLWriterError as exc:

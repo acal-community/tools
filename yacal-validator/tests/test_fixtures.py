@@ -119,7 +119,6 @@ YAML_INVALID_RULES = {
     "err40-yaml-anchor-alias.yaml": "yaml:disallowed-anchor",
     "err41-yaml-merge-key.yaml": "yaml:disallowed-merge-key",
     "err42-yaml-null.yaml": "yaml:null-value",
-    "err43-yaml-octal-integer.yaml": "yaml:octal-integer",
     "err44-yaml-multi-document.yaml": "yaml:multi-document-stream",
 }
 

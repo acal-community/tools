@@ -38,12 +38,43 @@ from .xacml import (
     XACML4ConformanceError,
     XACMLUnsupportedFeatureError,
     _literal,
+    _xsd_collapse,
 )
+
+
+class UntypedText(str):
+    """The text of a <Value> that has no DataType and whose position gives it none the reader
+    can see: its type comes from a context checked later (a parameter of a referenced policy or
+    shared variable). Its text is a lexical form, not a string value."""
+
+    xml_untyped = True
+
+
+# Attributes whose XML Schema type collapses whitespace (IdentifierType, xs:anyURI, xs:Name): "its
+# value is that collapsed form" (XACML 4.0 Section 5.1.2 on IdentifierType). Id and Value are
+# collapsing only on the elements listed; elsewhere they are LocalIdentifierType or
+# ShortIdValueType, which keep their text.
+_COLLAPSED_ATTRIBUTES = frozenset({
+    "AttributeId", "Category", "CombiningAlgId", "ContextSelectorId", "DataType", "FunctionId",
+    "XPathVersion", "PolicyId", "Issuer",
+})
+_COLLAPSED_ID_ELEMENTS = frozenset({
+    "PolicyReference", "ApplicablePolicyReference", "Notice", "NoticeExpression", "Function",
+    "ShortIdSet", "SharedVariableDefinition", "SharedVariableReference",
+})
+_COLLAPSED_VALUE_ELEMENTS = frozenset({"StatusCode"})
 
 _DT_STRING = "urn:oasis:names:tc:acal:1.0:data-type:string"
 _DT_BOOLEAN = "urn:oasis:names:tc:acal:1.0:data-type:boolean"
 
 _DT_XPATH_EXPRESSION = "urn:oasis:names:tc:acal:1.0:data-type:xpathExpression"
+_DT_ENTITY = "urn:oasis:names:tc:acal:1.0:data-type:entity"
+# The standard data types with a lexical form (ACAL Annex C.2): their <Value> holds text.
+_LEXICAL_DATATYPES = frozenset("urn:oasis:names:tc:acal:1.0:data-type:" + t for t in (
+    "string", "boolean", "integer", "double", "time", "date", "dateTime", "anyURI", "hexBinary",
+    "base64Binary", "dayTimeDuration", "yearMonthDuration", "x500Name", "rfc822Name",
+    "ipAddress", "dnsName",
+))
 # The XPath profile's structured value: an xpathExpression given by attributes of <Value>.
 _XPATH_VALUE_ATTRIBUTES = frozenset({"XPathCategory", "XPath", "XPathVersion"})
 
@@ -84,7 +115,9 @@ def _split(tag: str) -> tuple[str, str]:
 
 
 class Reader:
-    def __init__(self, in_scope: dict[ET.Element, dict[str, str]], strict: bool = False) -> None:
+    def __init__(self, in_scope: dict[ET.Element, dict[str, str]], strict: bool = False,
+                 for_validation: bool = False) -> None:
+        self.for_validation = for_validation
         self.in_scope = in_scope
         self.strict = strict
         # ShortIdSetReferences of the enclosing scope objects, innermost last.
@@ -259,17 +292,53 @@ class Reader:
             return self._xpath_value(elem)
         if unknown:
             raise XACML4ConformanceError(f"<Value> has no attribute {sorted(unknown)[0]!r}.")
+        data_type = elem.get("DataType")
         if any(isinstance(c.tag, str) for c in elem):
+            # Read only for validation: JACAL and YACAL have no form for an entity value yet
+            # (their schemas reject one), so a converter keeps refusing it.
+            if (data_type or inherited) == _DT_ENTITY and self.for_validation:
+                return self._entity_value(elem, data_type)
+            effective = data_type or inherited or _DT_STRING
+            if effective in _LEXICAL_DATATYPES:
+                # "the element content MUST conform to the lexical ... representation defined
+                # for that type" (XACML 4.0 5.2.3): a type with a lexical form holds text.
+                raise XACML4ConformanceError(
+                    f"A <Value> of data type {effective.rsplit(':', 1)[-1]} holds element "
+                    "content; its content is the value's lexical form."
+                )
             raise XACMLUnsupportedFeatureError(
                 "A <Value> with element content (a structured value) is not supported yet."
             )
         text = elem.text or ""
-        data_type = elem.get("DataType")
         if data_type is not None:
             return _explicit(text, data_type)
         if inherited is not None:
-            return _literal(text, inherited, inherited=True)
+            return _literal(text, inherited, inherited=True, collapse=False)
+        if self.for_validation:
+            return UntypedText(text)
         return _literal(text, _DT_STRING, inherited=False)
+
+    def _entity_value(self, elem: ET.Element, data_type: str | None) -> dict:
+        """An entity value: an EntityType object (ACAL 7.47, Annex C.2.5), written in XML as the
+        <Value>'s children, an optional <Content> then <Attribute> elements, as PolicyIssuer is.
+        An explicit DataType is kept, in the typed form, for the model rules to compare."""
+        self._no_text(elem, "Value")
+        out: dict[str, Any] = {"DataType": data_type} if data_type is not None else {}
+        attributes: list = []
+        for child in (c for c in elem if isinstance(c.tag, str)):
+            local = _split(child.tag)[1]
+            if local == "Content" and "Content" not in out and not attributes:
+                out["Content"] = self.content(child)
+            elif local == "Attribute":
+                attributes.append(self.element(child, "Attribute"))
+            else:
+                raise XACML4ConformanceError(
+                    f"<{local}> is not part of an entity value: an entity holds an optional "
+                    "<Content> and then <Attribute> elements."
+                )
+        if attributes:
+            out["Attribute"] = attributes
+        return out
 
     def _xpath_value(self, elem: ET.Element) -> dict:
         """An xpathExpression value: XPathCategory, XPath and an optional XPathVersion as
@@ -316,7 +385,8 @@ class Reader:
                     "<Body> holds character content here (a non-XML media type or an Encoding)."
                 )
             text = body.text or ""
-            if "Encoding" not in out and (media == "application/json" or media.endswith("+json")):
+            if ("Encoding" not in out and not self.for_validation
+                    and (media == "application/json" or media.endswith("+json"))):
                 try:
                     out["Body"] = json.loads(text)
                 except json.JSONDecodeError as exc:
@@ -344,6 +414,10 @@ class Reader:
                 return int(raw.strip())
             except ValueError:
                 raise XACML4ConformanceError(f"<{name}> {attr}={raw!r} is not an integer.") from None
+        if (attr in _COLLAPSED_ATTRIBUTES
+                or (attr == "Id" and name in _COLLAPSED_ID_ELEMENTS)
+                or (attr == "Value" and name in _COLLAPSED_VALUE_ELEMENTS)):
+            return _xsd_collapse(raw)
         return raw
 
     def _text(self, elem: ET.Element, name: str) -> str:
@@ -399,10 +473,10 @@ def _explicit(text: str, data_type: str) -> Any:
     a parent's DataType, with a parameter's, with what an iterant must be. Only Boolean and
     String, which the document model never writes in the typed form, are bare.
     """
-    value = _literal(text, data_type, inherited=False)
+    value = _literal(text, data_type, inherited=False, collapse=False)
     if data_type in (_DT_STRING, _DT_BOOLEAN) or isinstance(value, dict):
         return value
-    lexical = text.strip()  # Integer, the only other type _literal can return bare
+    lexical = text  # Integer, the only other type _literal can return bare
     return {"DataType": data_type, "Value": lexical}
 
 
@@ -419,6 +493,8 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
         ns, local = _split(tag)
         if not ns:
             return local
+        if ns == "http://www.w3.org/XML/1998/namespace":
+            return f"xml:{local}"  # bound in every document, never declared (XML Namespaces 3)
         for prefix, uri in element_scope.items():
             if uri == ns and prefix != "xml":
                 return f"{prefix}:{local}" if prefix else local
