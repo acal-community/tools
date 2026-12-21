@@ -658,6 +658,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 # Index of the other entries in force
 
 - [A keyword overridden with jsonschema.validators.extend is not used inside a $ref'd resource that declares $schema](records/lessons/extending-a-jsonschema-validator-class-does-not-reach-other-resources.md)
+- [Run an independent check through the same path the command runs (detection, validation, reading), not through an in-memory shortcut](records/lessons/run-an-oracle-through-the-path-the-command-runs.md)
 - [Fixtures written against an earlier draft can encode rules the current text removed or forbids; recheck them against the text when a check is added](records/lessons/valid-fixtures-must-be-rechecked-when-the-text-changes-a-value-rule.md)
 - [When conversion gives one value of an attribute a new data type, converted requests hold that attribute under two types; check every read of it, at evaluation, on a request for that value and on one for any other](records/lessons/a-value-that-changes-data-type-splits-its-attribute.md)
 - [A generator that finds spec table columns by exact header text drops a whole table when one document words the header differently; match the column by meaning, and test with an independent reading of the spec](records/lessons/read-spec-tables-by-column-meaning.md)

@@ -34,6 +34,7 @@ them, validating, and migrating XACML. **Why it works this way?** See
 | [`acal-rules`](acal-rules/) | The ACAL model rules every validator shares: the constraint-catalog engine, short-identifier resolution and the supplementary checks. No command line of its own. |
 | [`acal-convert`](acal-converter/) | `acal-convert`: converts XACML 1.0–3.0 into XACML 4.0, JACAL or YACAL, and between the three. |
 | [`acal-core`](acal-core/) | The library behind conversion: readers, writers, the language registry, and the capability matrices. |
+| [`acal-pdp`](acal-pdp/) | `acal-evaluate`: an ACAL policy decision point. Evaluates a request against a policy or bundle in any ACAL serialization and prints the Response. First increment: decision logic complete, part of Annex C. |
 | [`acal-explain`](acal-explain/) | `acal-explain`: describes in plain English what a policy does, and what its conversion changed, using a language model you configure. Optional. |
 
 The packages install from source, in dependency order (`acal-rules` first, then `acal-core`);

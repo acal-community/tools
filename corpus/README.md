@@ -74,10 +74,23 @@ and judged again with `--accept-semantic-changes`. The tests fail if a case give
 than its expectation, if a defective case is missing from the table, or if a table lists a case
 or document the corpus does not have.
 
+## Decisions
+
+`test_decisions.py` writes each converted case out as JACAL, YACAL and XACML 4.0, evaluates it
+through `acal-pdp`'s own loader (detection, validation of the JACAL, reading), and compares the
+Decision with the case's expected response (the OASIS 1.x and 2.0 suites, and AuthzForce's
+single-result cases). The three serializations must give the same decision. A case agrees, or the
+evaluation reached a function or object type `acal-pdp` does not implement or support (and is
+then Indeterminate), or it is listed in `EXPLAINED` with its reason: a test that needs an
+attribute from outside the request, XACML 1.0's policy-combining deny-overrides (the converter
+reports the difference), and AuthzForce's expectation that NaN equals NaN (ACAL Core 8.6 says it
+does not). A listed case that agrees fails the test. A case the converter refuses, or whose
+conversion is not valid ACAL (which `acal-evaluate` refuses), is not evaluated.
+
 ## Limits
 
-Validity, and identity across the three hub serializations and across versions, do not show
-that a converted policy decides as its source did; there is no ACAL PDP here to evaluate the
-suites' requests against their expected responses. Where XACML and ACAL give one identifier
-different behaviour, the converter's tests check each difference against the specifications
-directly.
+Validity, identity across the three hub serializations and across versions, and agreement with
+the suites' expected decisions do not show that a converted policy decides as its source did
+for every request: only for the suites' requests, and only the Decision (not the status,
+notices or returned attributes). Where XACML and ACAL give one identifier different behaviour,
+the converter's tests check each difference against the specifications directly.

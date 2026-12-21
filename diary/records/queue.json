@@ -128,5 +128,44 @@
     "state": "applied",
     "subject": "xacml-validator-validates-xsd11-with-xmlschema",
     "suspects": []
+  },
+  {
+    "by": "pdp-decisions-are-checked-against-the-conformance-suites",
+    "evidence": "cannot show that a conversion decides as its source did: there is no ACAL PDP here.",
+    "found_by": "capture",
+    "id": "q-0011",
+    "opened_at": "92e5ffabd6ad8979ba4673ea6c96f2d066267842",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "xacml-conversion-is-tested-against-the-conformance-corpora-2",
+    "suspects": []
+  },
+  {
+    "by": "pdp-decisions-are-checked-against-the-conformance-suites",
+    "evidence": "The harness cannot show that a conversion decides as its source did; there is no ACAL PDP",
+    "found_by": "capture",
+    "id": "q-0012",
+    "opened_at": "92e5ffabd6ad8979ba4673ea6c96f2d066267842",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "xacml-conversion-is-tested-against-the-authzforce-corpus-2",
+    "suspects": []
+  },
+  {
+    "by": "pdp-decisions-are-checked-against-the-conformance-suites",
+    "evidence": "converter knows of, and that nothing yet shows a converted policy decides as its source.",
+    "found_by": "capture",
+    "id": "q-0013",
+    "opened_at": "92e5ffabd6ad8979ba4673ea6c96f2d066267842",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "docs-lead-with-xacml-migration-and-acal",
+    "suspects": []
   }
 ]

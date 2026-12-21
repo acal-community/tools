@@ -1093,7 +1093,11 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [acal-pdp (acal-evaluate) evaluates one request against one policy or bundle in XACML 4.0, JACAL or YACAL only, validated first, and prints the spec's Response in JACAL form beside its own record](records/decisions/acal-pdp-evaluates-only-the-hub.md)
 - [The JSON and YAML validators evaluate JSON Schema pattern with ECMA-262 semantics; the published schemas are unchanged](records/decisions/json-schema-patterns-are-ecma-262.md)
+- [corpus/test_decisions.py evaluates every converted OASIS and AuthzForce case through acal-evaluate's loader, in all three serializations, and compares the Decision with the suite's expected response; every difference is a gap, an unsupported feature, or listed with its reason](records/decisions/pdp-decisions-are-checked-against-the-conformance-suites.md)
+- [acal-evaluate exits 0 for any rendered decision, 3 when evaluation reached an unimplemented mandatory feature (a gap), 1 for a refused input, 2 for a tool error; unsupported optional features are not gaps](records/decisions/pdp-exit-codes-separate-gaps-from-results.md)
+- [Where the text leaves a choice open, acal-pdp takes one reading, names it in its README and code with the sentence it rests on, makes it configurable where cheap, and reports the configuration with every result](records/decisions/pdp-open-readings-are-named-and-reported.md)
 - [The XACML 4.0 reader's for_validation mode keeps what the model rules still check; xacml-validator uses it, converters do not](records/decisions/xacml-reader-has-a-validation-mode.md)
 - [yacal-validator builds the document from ruamel.yaml's event stream under the exact YAML 1.2.2 Core Schema, checking tags, anchors, nulls, merge keys and keys as nodes](records/decisions/yacal-is-read-from-parser-events.md)
 - [The YACAL writer double-quotes every URI-like string and every Version, and writes infinity and not-a-number as .inf, -.inf, .nan](records/decisions/yacal-writer-quotes-uris-and-writes-special-doubles-as-floats.md)

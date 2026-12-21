@@ -56,6 +56,7 @@ jobs:
           pip install -e ./jacal-validator
           pip install -e ./xacml-validator
           pip install -e ./acal-validator[dev]
+          pip install -e ./acal-pdp[dev]
 
       - name: Guard — Cedar and ALFA parsers must be importable (or their tests skip or fail)
         run: python -c "import cedarpy, lark; print('cedarpy', getattr(cedarpy, '__version__', '?'), 'lark', lark.__version__)"
@@ -111,9 +112,16 @@ jobs:
           ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
         run: pytest -q acal-validator
 
+      - name: acal-pdp
+        if: ${{ !cancelled() }}
+        env:
+          ACAL_SPEC_DIR: ${{ github.workspace }}/xacml-spec
+        run: pytest -q acal-pdp
+
       # The test corpora (AuthzForce's XACML 3.0 tests, the OASIS XACML 1.0/1.1 and 2.0
       # conformance tests), fetched at the commits corpus/fetch.py pins (not committed here),
-      # converted to XACML 4.0, JACAL and YACAL and judged against corpus/expectations*.toml.
+      # converted to XACML 4.0, JACAL and YACAL and judged against corpus/expectations*.toml,
+      # and evaluated by acal-pdp against the suites' expected responses (test_decisions.py).
       # CORPUS_REQUIRED turns a missing corpus into a failure, not a skip.
       - name: Fetch the test corpora
         if: ${{ !cancelled() }}
