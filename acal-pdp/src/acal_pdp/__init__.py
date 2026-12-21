@@ -5,7 +5,7 @@ It evaluates one request against one policy or bundle and returns the ACAL Respo
 choice open, the choice is named in README.md ("Readings") and, where it is cheap, configurable.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0.dev0"
 
 # The version of the JSON object acal-evaluate prints. It changes only when a field is removed
 # or changes meaning; a field may be added without changing it.

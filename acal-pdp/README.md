@@ -61,7 +61,7 @@ Standard output is one JSON object with two members:
   "evaluator": {
     "format": 1,
     "tool": "acal-evaluate",
-    "version": "0.3.0",
+    "version": "0.4.0.dev0",
     "configuration": { "...": "every setting above, as used" },
     "specification": "where the specification files came from",
     "inputs": { "request": { "file": "...", "format": "jacal", "validation": { "state": "valid", "issues": [] } },

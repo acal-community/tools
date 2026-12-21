@@ -1,6 +1,6 @@
 [project]
 name = "acal-pdp"
-version = "0.3.0"
+version = "0.4.0.dev0"
 description = "An ACAL policy decision point: evaluate one request against one policy or bundle, in any ACAL serialization"
 readme = "README.md"
 requires-python = ">=3.11"
