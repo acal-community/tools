@@ -37,6 +37,9 @@ why = "The Condition is an integer-subtract; a Condition is a Boolean expression
 [IIC014]
 expect = "fail"
 rules = ["value-representation-matches-datatype"]
+# XACML 4.0 states the String DataType on the literal, so there it is a disagreement of data
+# types (ACAL 7.15 rule 3); JACAL and YACAL can only write a bare string, a value in the wrong form.
+xacml_rules = ["function-argument-datatype"]
 why = "A string value passed to integer-add, which takes integers (ACAL Annex C.3.2); the suite's static type error."
 
 [IIE003]

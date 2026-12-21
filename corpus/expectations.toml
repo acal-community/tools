@@ -10,7 +10,8 @@
 #
 #   expect = "pass" | "fail" | "incomplete" | "refused"
 #   rules     = error rule ids every serialization must report (fail), or the skipped rule (incomplete)
-#   xacml_rules = where XACML 4.0 reports differently (its XSD's identity constraints run first)
+#   xacml_rules = where XACML 4.0 reports differently (its XSD's identity constraints run first,
+#                 or it states a DataType that JACAL and YACAL cannot write there)
 #   reason    = for "refused", text the reader's refusal must contain
 #   reference = for a defect in a referenced policy: {file, rules}
 #   accepted  = for a case refused by default as a semantic change: what it must give when
@@ -32,6 +33,9 @@ why = "The Condition is an integer-subtract; a Condition is a Boolean expression
 ["conformance/xacml-3.0-from-2.0-ct/mandatory/IIC014"]
 expect = "fail"
 rules = ["value-representation-matches-datatype"]
+# XACML 4.0 states the String DataType on the literal, so there it is a disagreement of data
+# types (ACAL 7.15 rule 3); JACAL and YACAL can only write a bare string, a value in the wrong form.
+xacml_rules = ["function-argument-datatype"]
 why = "A string value passed to integer-add, which takes integers (ACAL Annex C.3.2)."
 
 ["conformance/xacml-3.0-from-2.0-ct/mandatory/IIE003"]

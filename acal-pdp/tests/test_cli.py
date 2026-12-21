@@ -324,3 +324,82 @@ def test_an_invalid_xml_literal_is_invalid_syntax_without_validation(spec_dir, t
     code, out = run(spec_dir, str(req), str(pol), "--invalid", "indeterminate", "--no-validate")
     assert code == 0
     assert out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"] == SYNTAX
+
+
+# --- A static data type error is processing-error; a value's wrong form is syntax-error ---------
+# Section 8.17.2. A DataType stated on a literal that differs from the type its position expects
+# is a disagreement of data types (Section 7.15 rule 3): processing-error. A value written in a
+# form its data type does not have (a lexical form outside the type's lexical space, or a JSON or
+# YAML form JACAL 5.2.2.1 and YACAL 5.4.4 do not allow there) is invalid syntax: syntax-error.
+
+def _integer_add_policy(tmp: Path, fmt: str, literal_json, literal_xml: str) -> Path:
+    if fmt == "xacml":
+        path = tmp / "pol.xml"
+        path.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:p" '
+            'Version="1" CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">'
+            '<Rule Id="r" Effect="Permit"><Condition>'
+            '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">'
+            '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-add">'
+            f'{literal_xml}<Value>3</Value></Apply><Value>5</Value></Apply>'
+            '</Condition></Rule></Policy>\n', encoding="utf-8")
+        return path
+    p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
+        "integer-equal", apply("integer-add", {"Value": literal_json}, val(3)), val(5))))
+    return write(tmp, f"pol.{'json' if fmt == 'jacal' else 'yaml'}", {"Policy": p}, fmt)
+
+
+STATED_TYPE_DISAGREES = [
+    # (JACAL/YACAL literal, XACML 4.0 literal)
+    ({"DataType": dt("date"), "Value": "2020-01-01"},
+     f'<Value DataType="{dt("date")}">2020-01-01</Value>'),
+    ({"DataType": dt("double"), "Value": "2.5"},
+     f'<Value DataType="{dt("double")}">2.5</Value>'),
+]
+XML_ONLY_STATED_TYPE_DISAGREES = [
+    f'<Value DataType="{dt("string")}">2</Value>',
+    f'<Value DataType="{dt("boolean")}">true</Value>',
+]
+WRONG_FORM = [
+    # (format, JACAL/YACAL literal or XACML 4.0 literal)
+    ("jacal", "2"),        # a JSON string where an integer is inherited (JACAL 5.2.2.1 item 5)
+    ("yacal", "2"),        # a YAML string there (YACAL 5.4.4)
+    ("jacal", {"DataType": dt("integer"), "Value": "2.5"}),  # not an xs:integer lexical form
+    ("xacml", f'<Value DataType="{dt("integer")}">2.5</Value>'),
+    ("xacml", "<Value>abc</Value>"),
+]
+
+
+def _status(spec_dir, tmp_path, pol: Path) -> tuple[str, list]:
+    req = write(tmp_path, "req.json", age_request(30))
+    code, out = run(spec_dir, str(req), str(pol), "--invalid", "indeterminate")
+    assert code == 0, out["evaluator"]
+    assert decision_of(out) == "Indeterminate"
+    issues = out["evaluator"]["inputs"]["policy"]["validation"]["issues"]
+    return out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"], issues
+
+
+@pytest.mark.parametrize("fmt", ["jacal", "yacal", "xacml"])
+@pytest.mark.parametrize("literal_json,literal_xml", STATED_TYPE_DISAGREES)
+def test_a_stated_data_type_that_disagrees_is_processing_error(spec_dir, tmp_path, fmt,
+                                                                literal_json, literal_xml):
+    pol = _integer_add_policy(tmp_path, fmt, literal_json, literal_xml)
+    code, issues = _status(spec_dir, tmp_path, pol)
+    assert code == PROCESSING, issues
+
+
+@pytest.mark.parametrize("literal_xml", XML_ONLY_STATED_TYPE_DISAGREES)
+def test_a_stated_string_or_boolean_that_disagrees_is_processing_error_in_xml(spec_dir, tmp_path,
+                                                                               literal_xml):
+    pol = _integer_add_policy(tmp_path, "xacml", None, literal_xml)
+    code, issues = _status(spec_dir, tmp_path, pol)
+    assert code == PROCESSING, issues
+
+
+@pytest.mark.parametrize("fmt,literal", WRONG_FORM)
+def test_a_value_in_the_wrong_form_is_syntax_error(spec_dir, tmp_path, fmt, literal):
+    pol = (_integer_add_policy(tmp_path, fmt, None, literal) if fmt == "xacml"
+           else _integer_add_policy(tmp_path, fmt, literal, ""))
+    code, issues = _status(spec_dir, tmp_path, pol)
+    assert code == SYNTAX, issues

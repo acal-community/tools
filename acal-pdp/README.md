@@ -156,7 +156,9 @@ code at the place it applies.
 1. **R1 Invalid input.** An input that fails validation is refused by default.
    - With `--invalid indeterminate`, the decision is Indeterminate (Section 8.17.2).
    - The status is processing-error if every error is a static type error (by the validator's
-     rule identifier), and syntax-error otherwise.
+     rule identifier), and syntax-error otherwise. A DataType stated on a literal that differs
+     from the type its position expects (Section 7.15 rule 3) is a static type error in every
+     serialization; a value written in a form its data type does not have is a syntax error.
    - A value outside its data type's lexical space, or a form XACML 4.0 forbids, that the XML
      reader stops at is invalid syntax too, so the answer is the same in all three
      serializations, with or without `--no-validate`.

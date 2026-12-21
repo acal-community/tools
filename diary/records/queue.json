@@ -167,5 +167,18 @@
     "state": "open",
     "subject": "docs-lead-with-xacml-migration-and-acal",
     "suspects": []
+  },
+  {
+    "by": "xacml-validation-mode-keeps-a-stated-string-or-boolean-type",
+    "evidence": "- an entity value (`<Value>` holding `<Content>` and `<Attribute>`) is read as an EntityType object.",
+    "found_by": "capture",
+    "id": "q-0015",
+    "opened_at": "2e1cdf8598cda8ff2c03e6f6b58ba9a168a0d3e8",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "xacml-reader-has-a-validation-mode",
+    "suspects": []
   }
 ]

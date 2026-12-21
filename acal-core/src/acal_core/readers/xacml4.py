@@ -311,7 +311,7 @@ class Reader:
             )
         text = elem.text or ""
         if data_type is not None:
-            return _explicit(text, data_type)
+            return _explicit(text, data_type, keep_typed=self.for_validation)
         if inherited is not None:
             return _literal(text, inherited, inherited=True, collapse=False)
         if self.for_validation:
@@ -466,15 +466,20 @@ class Reader:
         return dict(sorted(bindings.items())) or None
 
 
-def _explicit(text: str, data_type: str) -> Any:
+def _explicit(text: str, data_type: str, keep_typed: bool = False) -> Any:
     """A <Value> whose own DataType attribute says its type.
 
     The explicit DataType is kept, in the typed form, because the model rules compare it: with
-    a parent's DataType, with a parameter's, with what an iterant must be. Only Boolean and
-    String, which the document model never writes in the typed form, are bare.
+    a parent's DataType, with a parameter's, with what an iterant must be. Boolean and String,
+    which the document model never writes in the typed form, are bare, except when reading for
+    validation (*keep_typed*): there the typed form keeps the fact that the type was stated, so
+    a String or Boolean stated where another type is expected is reported as the disagreement
+    of data types it is (ACAL 7.15 rule 3), not as a bare value of the wrong form.
     """
     value = _literal(text, data_type, inherited=False, collapse=False)
-    if data_type in (_DT_STRING, _DT_BOOLEAN) or isinstance(value, dict):
+    if data_type in (_DT_STRING, _DT_BOOLEAN):
+        return {"DataType": data_type, "Value": text} if keep_typed else value
+    if isinstance(value, dict):
         return value
     lexical = text  # Integer, the only other type _literal can return bare
     return {"DataType": data_type, "Value": lexical}

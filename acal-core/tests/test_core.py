@@ -2048,6 +2048,23 @@ def test_xacml4_explicit_datatype_is_kept_for_the_validator_to_judge(tmp_path):
     assert cond["Argument"][1] == {"Value": 7}
 
 
+def test_xacml4_explicit_string_and_boolean_stay_typed_when_read_for_validation(tmp_path):
+    # Read for validation, a stated String or Boolean keeps its DataType, so the model rules see
+    # the disagreement of data types (ACAL 7.15 rule 3) rather than a bare value.
+    path = tmp_path / "p.xml"
+    path.write_text(_X4_POLICY.format(refs="", condition=(
+        '<Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:integer-equal">'
+        '<Value DataType="urn:oasis:names:tc:acal:1.0:data-type:string">5</Value>'
+        '<Value DataType="urn:oasis:names:tc:acal:1.0:data-type:boolean">true</Value></Apply>')),
+        encoding="utf-8")
+    cond = load_xacml(str(path), for_validation=True)["Policy"]["CombinerInput"][0]["Rule"][
+        "Condition"]["Apply"]
+    assert cond["Argument"] == [
+        {"Value": {"DataType": "urn:oasis:names:tc:acal:1.0:data-type:string", "Value": "5"}},
+        {"Value": {"DataType": "urn:oasis:names:tc:acal:1.0:data-type:boolean", "Value": "true"}},
+    ]
+
+
 def test_xacml4_untyped_value_outside_its_argument_type_is_refused(tmp_path):
     from acal_core.readers.xacml import XACMLInvalidValueError
     with pytest.raises(XACMLInvalidValueError, match="not a valid integer"):

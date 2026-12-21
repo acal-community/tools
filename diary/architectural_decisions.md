@@ -1093,6 +1093,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [Read for validation, an XACML 4.0 <Value> that states the String or Boolean DataType stays in the typed form, so a stated type that disagrees with its position is reported as a data type error, not a value in the wrong form](records/decisions/xacml-validation-mode-keeps-a-stated-string-or-boolean-type.md)
 - [acal-pdp (acal-evaluate) evaluates one request against one policy or bundle in XACML 4.0, JACAL or YACAL only, validated first, and prints the spec's Response in JACAL form beside its own record](records/decisions/acal-pdp-evaluates-only-the-hub.md)
 - [The JSON and YAML validators evaluate JSON Schema pattern with ECMA-262 semantics; the published schemas are unchanged](records/decisions/json-schema-patterns-are-ecma-262.md)
 - [corpus/test_decisions.py evaluates every converted OASIS and AuthzForce case through acal-evaluate's loader, in all three serializations, and compares the Decision with the suite's expected response; every difference is a gap, an unsupported feature, or listed with its reason](records/decisions/pdp-decisions-are-checked-against-the-conformance-suites.md)

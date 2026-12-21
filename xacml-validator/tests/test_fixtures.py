@@ -77,6 +77,7 @@ INVALID: dict[str, set[str]] = {
     "catalog-bag-in-single-value-function.xml": {"xacml:no-bag-in-single-value-function"},
     "catalog-single-value-in-bag-argument.xml": {"xacml:bag-argument-is-bag"},
     "catalog-untyped-value-not-its-argument-type.xml": {"xacml:value-representation-matches-datatype"},
+    "catalog-explicit-datatype-not-its-argument-type.xml": {"xacml:function-argument-datatype"},
     "catalog-identifier-collapses-to-a-duplicate.xml": {"xacml:request-attribute-id-unique-within-entity"},
     "catalog-integer-text-with-whitespace.xml": {"xacml:value-representation-matches-datatype"},
     "catalog-entity-value-empty.xml": {"xacml:value-representation-matches-datatype"},
