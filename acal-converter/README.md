@@ -49,6 +49,16 @@ was written as `{DataType: double, Value: INF}`, where YACAL requires the scalar
 and `.nan` (YACAL 5.4.4.3). The policy each document denotes is unchanged: reconvert YACAL output,
 or convert it once more from YACAL to YACAL. JACAL and XACML 4.0 output is not affected.
 
+**After release 0.3.0: XACML 4.0 written from JACAL or YACAL.** An integer literal whose
+inherited data type is Double is a Double (JACAL 5.2.2.1). Release 0.3.0 wrote it in XACML 4.0
+with the Integer DataType, which the validator rejects. That covered a JSON or YAML integer as
+an argument where a function takes a Double, as the default of a Double parameter, and as the
+argument for a Double parameter of a policy or shared variable in the same document. The policy
+each source denotes is unchanged: convert its JACAL or YACAL again. The writer knows a
+parameter's type only when the referenced definition is in the document it writes, so an integer
+argument for a Double parameter of a policy in another document still needs its `DataType`
+stated in the source.
+
 Conversions also now report one more difference: a rule with both a Target and a Condition
 (see [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning)).
 Converted documents stamped with `--provenance` name the converter version that wrote them:

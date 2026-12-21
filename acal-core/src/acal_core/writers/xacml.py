@@ -31,7 +31,7 @@ import sys
 import xml.etree.ElementTree as ET
 from typing import Any, TextIO
 
-from .._signatures import SCOPES, argument_types
+from .._signatures import CORE_SET, SCOPES, argument_types
 
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
@@ -244,6 +244,9 @@ class _Writer:
     def __init__(self, document: dict) -> None:
         # ShortIdSetReferences of the enclosing scope objects, innermost last.
         self._scopes: list[list[str]] = []
+        # The policies and shared variable definitions in this document that a reference can
+        # select (ACAL 8.13: not nested ones), for their parameters' data types.
+        self._definitions = _referenceable(document)
         bindings = _bindings(document)
         self.prefixes = {
             XACML4_NS: "",
@@ -282,8 +285,48 @@ class _Writer:
             if (isinstance(item, dict) and set(item) == {"Value"} and isinstance(item["Value"], str)
                     and types[i] in (_DT_INTEGER, _DT_DOUBLE, _DT_BOOLEAN)):
                 node.attrs.insert(0, ("DataType", _DT + "string"))
+            _as_inherited_double(item, node, types[i])
             nodes.append(node)
         return nodes
+
+    def _reference_arguments(self, name: str, ref: dict, arguments: list, where: str) -> list[_Node]:
+        """A PolicyReference's or SharedVariableReference's arguments. Each takes its parameter's
+        data type (ACAL 7.11, 7.26), known when the referenced definition is in this document."""
+        params = self._parameters(name, ref)
+        nodes = []
+        for i, item in enumerate(arguments):
+            node = self.one_key(item, f"{where}[{i}]")
+            if isinstance(item, dict) and isinstance(item.get("NamedArgument"), dict):
+                named = item["NamedArgument"]
+                expected = params.get(named.get("Name")) if params is not None else None
+                expression_nodes = [c for c in node.children if c.name != "Description"]
+                if expression_nodes:
+                    _as_inherited_double(named.get("Expression"), expression_nodes[-1], expected)
+            elif params is not None:
+                _as_inherited_double(item, node, params.get(i))
+            nodes.append(node)
+        return nodes
+
+    def _parameters(self, name: str, ref: dict) -> dict | None:
+        """The data type of each parameter of the definition *ref* selects, by position and by
+        name; None when no definition in this document is selected."""
+        from acal_rules.expressions import _Checker
+
+        kind = "policies" if name == "PolicyReference" else "shared"
+        key = "PolicyId" if kind == "policies" else "Id"
+        candidates = [d for d in self._definitions[kind] if d.get(key) == ref.get("Id")]
+        if not candidates:
+            return None
+        chosen, _ = _Checker._select(candidates, ref.get("Version"), "the reference")
+        if chosen is None:
+            return None
+        types: dict = {}
+        for i, param in enumerate(chosen.get("Parameter") or []):
+            if isinstance(param, dict):
+                declared = _full_type(param.get("DataType") or _DT + "string", self._scopes)
+                types[i] = declared
+                types[param.get("Name")] = declared
+        return types
 
     def _element(self, name: str, obj: Any, where: str) -> _Node:
         if name not in ELEMENTS:
@@ -329,6 +372,17 @@ class _Writer:
                     raise XACMLWriterError(f"{where}.{key}: must be an array")
                 if name == "Apply" and key == "Argument":
                     node.children.extend(self._arguments(obj, value, f"{where}.{key}"))
+                    continue
+                if name in ("PolicyReference", "SharedVariableReference") and key == "Argument":
+                    node.children.extend(
+                        self._reference_arguments(name, obj, value, f"{where}.{key}"))
+                    continue
+                if name == "Parameter" and key == "Expression":
+                    # A default value takes its parameter's data type (ACAL 7.6).
+                    expr_node = self.expression(value, f"{where}.{key}")
+                    declared = _full_type(obj.get("DataType") or _DT + "string", self._scopes)
+                    _as_inherited_double(value, expr_node, declared)
+                    node.children.append(expr_node)
                     continue
                 node.children.extend(self.children(key, kind, value, f"{where}.{key}"))
         return node
@@ -499,6 +553,7 @@ _STANDARD_DATATYPES = frozenset(_DT + t for t in (
     "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration", "x500Name",
     "rfc822Name", "ipAddress", "dnsName", "xpathExpression",
 ))
+_STANDARD_NAMES = frozenset(t[len(_DT):] for t in _STANDARD_DATATYPES)
 
 
 def _bare_contradiction(value: Any, declared: str) -> str | None:
@@ -545,6 +600,46 @@ def _value_element(value: Any, where: str, *, inherited: bool) -> _Node:
             node.attrs.append(("DataType", _DT_DOUBLE))
     node.text = _scalar(value, where)
     return node
+
+
+def _as_inherited_double(expr: Any, node: _Node, expected: str | None) -> None:
+    """A bare integer whose inherited data type is double is a double (JACAL 5.2.2.1 item 3), so
+    its <Value> is written with the Double DataType, not the Integer one its form alone gives."""
+    if expected != _DT_DOUBLE or not (isinstance(expr, dict) and set(expr) == {"Value"}):
+        return
+    value = expr["Value"]
+    if isinstance(value, int) and not isinstance(value, bool):
+        node.attrs = [(k, _DT_DOUBLE if k == "DataType" else v) for k, v in node.attrs]
+
+
+def _full_type(identifier: Any, scopes: list[list[str]]) -> str | None:
+    """A DataType as a full URI where it can be told without a short identifier set: written in
+    full, or the core set's own name for a standard type where the scope references that set."""
+    if not isinstance(identifier, str):
+        return None
+    if identifier.startswith(_DT):
+        return identifier
+    refs = scopes[-1] if scopes else []
+    name = identifier[1:-1] if identifier.startswith("{") and identifier.endswith("}") else identifier
+    if CORE_SET in refs and name in _STANDARD_NAMES:
+        return _DT + name
+    return None
+
+
+def _referenceable(document: dict) -> dict[str, list[dict]]:
+    """The top-level policies and shared variable definitions of a document (a reference cannot
+    select a nested policy, ACAL 8.13)."""
+    out: dict[str, list[dict]] = {"policies": [], "shared": []}
+    for key, value in document.items():
+        if key == "Policy" and isinstance(value, dict):
+            out["policies"].append(value)
+        elif key == "SharedVariableDefinition" and isinstance(value, dict):
+            out["shared"].append(value)
+        elif key == "Bundle" and isinstance(value, dict):
+            out["policies"].extend(p for p in value.get("Policy") or [] if isinstance(p, dict))
+            out["shared"].extend(d for d in value.get("SharedVariableDefinition") or []
+                                 if isinstance(d, dict))
+    return out
 
 
 def _is_xml_media(media: str) -> bool:

@@ -279,3 +279,66 @@ def test_a_string_that_its_argument_types_stays_untyped(tmp_path):
     assert "<Value>2026-01-01</Value>" in xml
     back = _read_xml(xml, tmp_path)["Policy"]["CombinerInput"][0]["Rule"]["Condition"]["Apply"]
     assert back["Argument"][0] == {"Value": "2026-01-01"}
+
+
+# --- A JSON integer whose inherited data type is double (JACAL 5.2.2.1 item 3) ------------------
+
+_DOUBLE = DT + "double"
+
+
+def _parameterized_bundle(target_argument, named_argument, shared_argument, default, apply_value):
+    target = {
+        "PolicyId": "urn:example:t", "Version": "1",
+        "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides",
+        "Parameter": [{"Name": "x", "DataType": _DOUBLE, "Expression": {"Value": default}}],
+        "CombinerInput": [{"Rule": {"Id": "r", "Effect": "Permit", "Condition": {"Apply": {
+            "FunctionId": "urn:oasis:names:tc:acal:1.0:function:double-greater-than",
+            "Argument": [{"VariableReference": {"VariableId": "x"}}, {"Value": apply_value}]}}}}],
+    }
+    top = {
+        "PolicyId": "urn:example:top", "Version": "1",
+        "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:first-applicable",
+        "VariableDefinition": [{"VariableId": "v", "Expression": {"SharedVariableReference": {
+            "Id": "urn:example:sv", "Argument": [{"Value": shared_argument}]}}}],
+        "CombinerInput": [
+            {"PolicyReference": {"Id": "urn:example:t", "Argument": [{"Value": target_argument}]}},
+            {"PolicyReference": {"Id": "urn:example:t", "Argument": [
+                {"NamedArgument": {"Name": "x", "Expression": {"Value": named_argument}}}]}},
+        ],
+    }
+    shared = {"Id": "urn:example:sv", "Version": "1", "Parameter": [{"Name": "y", "DataType": _DOUBLE}],
+              "Expression": {"VariableReference": {"VariableId": "y"}}}
+    return {"Bundle": {"SharedVariableDefinition": [shared], "Policy": [top, target],
+                       "PolicyReference": {"Id": "urn:example:top"}}}
+
+
+def test_an_integer_literal_where_a_double_is_inherited_is_written_as_a_double(schema_check, tmp_path):
+    # Every place a value inherits its data type: a function argument, a parameter's default,
+    # a policy reference's positional and named arguments, a shared variable reference's argument.
+    document = _parameterized_bundle(3, 4, 5, 2, 1)
+    xml = to_string(document)
+    for n in (1, 2, 3, 4, 5):
+        assert f'<Value DataType="{_DOUBLE}">{n}</Value>' in xml, xml
+    assert f'{DT}integer' not in xml
+    assert schema_check(xml, tmp_path) == [], xml
+
+
+def test_an_inherited_double_reads_back_as_the_same_double(tmp_path):
+    back = _read_xml(to_string(_parameterized_bundle(3, 4, 5, 2, 1)), tmp_path)
+    target = back["Bundle"]["Policy"][1]
+    default = target["Parameter"][0]["Expression"]["Value"]
+    assert default in ({"DataType": _DOUBLE, "Value": "2"}, 2.0)
+    apply_value = target["CombinerInput"][0]["Rule"]["Condition"]["Apply"]["Argument"][1]["Value"]
+    assert apply_value in ({"DataType": _DOUBLE, "Value": "1"}, 1.0)
+
+
+def test_an_integer_literal_keeps_its_type_where_no_double_is_inherited():
+    xml = to_string(_apply_policy("integer-equal", 5, 7))
+    assert f'<Value DataType="{DT}integer">5</Value>' in xml
+    # A reference to a policy outside the document: its parameters are unknown here.
+    document = {"Policy": {
+        "PolicyId": "urn:example:top", "Version": "1",
+        "CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:first-applicable",
+        "CombinerInput": [{"PolicyReference": {"Id": "urn:example:elsewhere",
+                                               "Argument": [{"Value": 3}]}}]}}
+    assert f'<Value DataType="{DT}integer">3</Value>' in to_string(document)
