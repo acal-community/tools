@@ -239,8 +239,9 @@ by pattern:
 ### How conversion treats differences in meaning
 
 A conversion either fails or yields a conforming policy, and every difference from the source that
-the converter knows of is reported. (Nothing yet compares a converted policy's decisions with its
-source's; see the [roadmap](../ROADMAP.md).) What it does with a construct ACAL defines differently depends on when the difference
+the converter knows of is reported. (A converted policy's decisions are compared only for the
+OASIS and AuthzForce conformance tests' own requests, with those suites' expected ones; see the
+[roadmap](../ROADMAP.md).) What it does with a construct ACAL defines differently depends on when the difference
 can show:
 
 | The difference shows… | Constructs | Default | `--accept-semantic-changes` | `--strict` |

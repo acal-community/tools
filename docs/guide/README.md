@@ -29,8 +29,9 @@ for what changed and what to update.
 A conversion either produces a valid ACAL document or refuses, and it makes no change it knows
 of without reporting it: every difference from the source that the converter knows of is
 reported. That is
-not yet proof that a converted policy decides as its source; nothing yet compares their
-decisions (see the [roadmap](../../ROADMAP.md)). The report has three parts:
+not yet proof that a converted policy decides as its source. The decisions of the converted
+OASIS and AuthzForce conformance tests are compared with those suites' expected ones, for their
+own requests only (see the [roadmap](../../ROADMAP.md)). The report has three parts:
 
 - **content changes**: values the policy shares with requests and enforcement points (an
   issuer, an attribute id) that had to change so the output is valid ACAL. You must make the
