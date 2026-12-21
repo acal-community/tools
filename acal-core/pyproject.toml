@@ -1,6 +1,6 @@
 [project]
 name = "acal-core"
-version = "0.3.0"
+version = "0.4.0.dev0"
 description = "Readers and writers for ACAL (XACML 4.0, JACAL, YACAL), migration from XACML 1.0-3.0, and optional importers"
 readme = "README.md"
 requires-python = ">=3.11"

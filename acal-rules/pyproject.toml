@@ -1,6 +1,6 @@
 [project]
 name = "acal-rules"
-version = "0.3.0"
+version = "0.4.0.dev0"
 description = "The ACAL model rules shared by every validator: constraint catalog, short identifiers, supplementary checks"
 readme = "README.md"
 requires-python = ">=3.11"

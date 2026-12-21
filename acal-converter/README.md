@@ -62,8 +62,9 @@ stated in the source.
 Conversions also now report one more difference: a rule with both a Target and a Condition
 (see [How conversion treats differences in meaning](#how-conversion-treats-differences-in-meaning)).
 Converted documents stamped with `--provenance` name the converter version that wrote them:
-`acal-convert/0.3.0` or later has these changes. A stamp of `acal-convert/0.2.0` or earlier, or
-no stamp, means the document may predate them; reconvert it.
+`acal-convert/0.3.0` or later has the changes made before release 0.3.0, and
+`acal-convert/0.4.0.dev0` or later also has the two made after it. An earlier stamp, or no stamp,
+means the document may predate them; reconvert it.
 
 ---
 
@@ -465,7 +466,7 @@ Policy:
       - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:source-dialect"
         Value: [xacml-2.0]
       - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:tool"
-        Value: [acal-convert/0.3.0]
+        Value: [acal-convert/0.4.0.dev0]
       - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:fidelity"
         Value: [lossy]
       - AttributeId: "urn:oasis:names:tc:acal:1.0:provenance:conversion-report"
