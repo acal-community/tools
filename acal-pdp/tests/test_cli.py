@@ -238,3 +238,89 @@ def test_an_entity_value_in_an_xacml_4_request(spec_dir, tmp_path):
     assert out["evaluator"]["inputs"]["request"]["validation"]["state"] != "invalid", out["evaluator"]["inputs"]
     assert code == 0, out
     assert decision_of(out) == "Permit"
+
+
+# --- An invalid lexical form is invalid syntax in every serialization (Section 8.17.2) --------
+
+_XML_POLICY = """<?xml version="1.0" encoding="UTF-8"?>
+<Policy xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" PolicyId="urn:example:p" Version="1"
+        CombiningAlgId="urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides">
+  <Rule Id="r" Effect="Permit">
+    <Condition>
+      <Apply FunctionId="urn:oasis:names:tc:acal:1.0:function:{fn}">
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:{dt}">{bad}</Value>
+        <Value DataType="urn:oasis:names:tc:acal:1.0:data-type:{dt}">{good}</Value>
+      </Apply>
+    </Condition>
+  </Rule>
+</Policy>
+"""
+
+_YAML_POLICY = """Policy:
+  PolicyId: "urn:example:p"
+  Version: "1"
+  CombiningAlgId: "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides"
+  CombinerInput:
+  - Rule:
+      Id: r
+      Effect: Permit
+      Condition:
+        Apply:
+          FunctionId: "urn:oasis:names:tc:acal:1.0:function:{fn}"
+          Argument:
+          - Value:
+              DataType: "urn:oasis:names:tc:acal:1.0:data-type:{dt}"
+              Value: "{bad}"
+          - Value:
+              DataType: "urn:oasis:names:tc:acal:1.0:data-type:{dt}"
+              Value: "{good}"
+"""
+
+BAD_LITERALS = [
+    # (function, data type, a form outside the lexical space (Annex C.2.6), a valid form)
+    ("double-equal", "double", "Infinity", "1.5"),
+    ("double-equal", "double", "1.5.0", "1.5"),
+    ("integer-equal", "integer", "1.5", "2"),
+    ("integer-equal", "integer", "12a", "2"),
+    ("boolean-equal", "boolean", "yes", "true"),
+    ("time-equal", "time", "25:00:00", "10:00:00Z"),  # parsed lazily by every reader: a control
+]
+
+
+def _bad_policy(tmp: Path, fmt: str, fn: str, dt_name: str, bad: str, good: str) -> Path:
+    if fmt == "xacml":
+        path = tmp / "pol.xml"
+        path.write_text(_XML_POLICY.format(fn=fn, dt=dt_name, bad=bad, good=good), encoding="utf-8")
+    elif fmt == "yacal":
+        path = tmp / "pol.yaml"
+        path.write_text(_YAML_POLICY.format(fn=fn, dt=dt_name, bad=bad, good=good), encoding="utf-8")
+    else:
+        p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
+            fn, {"Value": {"DataType": dt(dt_name), "Value": bad}},
+            {"Value": {"DataType": dt(dt_name), "Value": good}})))
+        path = write(tmp, "pol.json", {"Policy": p})
+    return path
+
+
+@pytest.mark.parametrize("fmt", ["jacal", "yacal", "xacml"])
+@pytest.mark.parametrize("fn,data_type,bad,good", BAD_LITERALS)
+def test_an_invalid_lexical_form_is_invalid_syntax(spec_dir, tmp_path, fmt, fn, data_type, bad, good):
+    pol = _bad_policy(tmp_path, fmt, fn, data_type, bad, good)
+    req = write(tmp_path, "req.json", age_request(30))
+    code, out = run(spec_dir, str(req), str(pol), "--invalid", "indeterminate")
+    assert code == 0, out["evaluator"]
+    assert decision_of(out) == "Indeterminate"
+    assert out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"] == SYNTAX
+    assert out["evaluator"]["inputs"]["policy"]["validation"]["state"] == "invalid"
+    code, out = run(spec_dir, str(req), str(pol))
+    assert code == 1
+    assert out["evaluator"]["refused"]["validation"]["state"] == "invalid"
+
+
+def test_an_invalid_xml_literal_is_invalid_syntax_without_validation(spec_dir, tmp_path):
+    # The XML reader finds it even when validation is skipped.
+    pol = _bad_policy(tmp_path, "xacml", "double-equal", "double", "Infinity", "1.5")
+    req = write(tmp_path, "req.json", age_request(30))
+    code, out = run(spec_dir, str(req), str(pol), "--invalid", "indeterminate", "--no-validate")
+    assert code == 0
+    assert out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"] == SYNTAX

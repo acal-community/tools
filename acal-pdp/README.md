@@ -157,6 +157,9 @@ code at the place it applies.
    - With `--invalid indeterminate`, the decision is Indeterminate (Section 8.17.2).
    - The status is processing-error if every error is a static type error (by the validator's
      rule identifier), and syntax-error otherwise.
+   - A value outside its data type's lexical space, or a form XACML 4.0 forbids, that the XML
+     reader stops at is invalid syntax too, so the answer is the same in all three
+     serializations, with or without `--no-validate`.
 2. **R2 Incomplete validation** (a check the validator could not run) does not stop evaluation.
    It is recorded in `evaluator.inputs`.
 3. **R3 Status of a combined Indeterminate.** Annex E does not say which child's status a

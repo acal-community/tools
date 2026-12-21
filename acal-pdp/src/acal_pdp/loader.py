@@ -39,11 +39,15 @@ TYPE_ERROR_RULES = (
 class InputRefused(Exception):
     """An input that is not evaluated: not a hub serialization, unreadable as one, or invalid."""
 
-    def __init__(self, path: Path, reason: str, validation: "Validation | None" = None) -> None:
+    def __init__(self, path: Path, reason: str, validation: "Validation | None" = None,
+                 invalid_syntax: bool = False) -> None:
         super().__init__(reason)
         self.path = path
         self.reason = reason
         self.validation = validation
+        # The reader stopped at something the document may not contain (a value outside its data
+        # type's lexical space, a form XACML 4.0 forbids): invalid syntax, not an unreadable file.
+        self.invalid_syntax = invalid_syntax
 
 
 class ToolError(Exception):
@@ -70,7 +74,7 @@ class Validation:
 class Document:
     path: Path
     format: str
-    model: dict
+    model: dict | None  # None for an invalid document that cannot be read
     validation: Validation
 
     def describe(self) -> dict:
@@ -203,10 +207,21 @@ def read(path: Path, fmt: str) -> dict:
                 raise ValueError("; ".join(i.message for i in loaded.issues) or "unreadable")
             model = loaded.document
         else:
-            from acal_core.readers.xacml import load as load_xml
+            from acal_core.readers.xacml import (
+                XACML4ConformanceError, XACMLInvalidValueError, load as load_xml,
+            )
             # The reader's validation mode keeps what typing needs: an untyped parameter
             # argument's text, and entity values (reading R9).
-            model = load_xml(str(path), for_validation=True)
+            try:
+                model = load_xml(str(path), for_validation=True)
+            except (XACMLInvalidValueError, XACML4ConformanceError) as exc:
+                # The XML reader converts typed literals (double, integer, boolean) as it reads,
+                # so a lexical form outside the data type's lexical space stops it here, where the
+                # JSON and YAML readers keep the text for the model rules to report.
+                raise InputRefused(path, f"It is not valid {SERIALIZATIONS[fmt]}: {exc}",
+                                   invalid_syntax=True) from None
+    except InputRefused:
+        raise
     except Exception as exc:  # noqa: BLE001 - any failure to read is a refusal of the input
         raise InputRefused(path, f"It cannot be read as {SERIALIZATIONS[fmt]}: {exc}") from None
     if not isinstance(model, dict) or len(model) != 1:
@@ -219,7 +234,18 @@ def load(path: Path, includes: list[Path], spec: Spec, run_validation: bool) -> 
     same_format = [p for p in includes if _safe_detect(p) == fmt]
     validation = (validate(path, fmt, same_format, spec) if run_validation
                   else Validation("not-run"))
-    model = read(path, fmt)
+    try:
+        model = read(path, fmt)
+    except InputRefused as exc:
+        if not (exc.invalid_syntax or validation.state == "invalid"):
+            raise
+        # An invalid document, whichever serialization carries it: --invalid decides what it
+        # gives (Section 8.17.2), as for one the validator rejects. It has no model.
+        issues = list(validation.issues)
+        if exc.invalid_syntax:
+            issues.append({"severity": "error", "rule_id": "read:invalid-syntax", "path": None,
+                           "message": exc.reason})
+        return Document(path, fmt, None, Validation("invalid", issues))
     return Document(path, fmt, model, validation)
 
 
