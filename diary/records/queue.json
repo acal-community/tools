@@ -180,5 +180,18 @@
     "state": "applied",
     "subject": "xacml-reader-has-a-validation-mode",
     "suspects": []
+  },
+  {
+    "by": "xacml-writer-types-an-integer-that-inherits-double-as-double",
+    "evidence": "- A bare value in an expression gets the type its form denotes: a boolean, an integer or a",
+    "found_by": "capture",
+    "id": "q-0016",
+    "opened_at": "03628f33b7cb058d88efcc963b97328493d505f8",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "xacml-4-writer-is-table-driven-and-lossless",
+    "suspects": []
   }
 ]
