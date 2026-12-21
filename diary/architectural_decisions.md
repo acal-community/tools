@@ -41,6 +41,98 @@ type. No test had a typed value, so none of it showed. An XACML 4.0 writer canno
 on top of a reader that is not. The XACML 4.0 trimming was a carry-over from the XACML 3.0 reader;
 the CSD-02 text gives the hub no whitespace facet.
 
+## validators-check-schema-then-catalog-with-three-exit-codes-2 (December 20, 2026)
+
+The validators run in two layers. The constraint catalog runs only on a document that passed
+the first layer.
+
+1. **Structural validation** against the serialization's published schemas:
+   - JSON Schema (Draft 2020-12) for YACAL and JACAL;
+   - XSD 1.1 for XACML 4.0 (XML), including the schema's identity constraints and
+     `xs:assert` rules.
+2. **The constraint catalog**, with the supplementary model checks.
+
+They exit with one of three codes:
+
+- **0**: valid, and every constraint was evaluated.
+- **1**: invalid, with one or more errors.
+- **2**: incomplete, because at least one constraint was not evaluated. A tool error
+  (unreadable file, missing schemas) also exits 2.
+
+A constraint counts as not evaluated, and the run as incomplete, when:
+
+- it needs a cross-document reference that `--include` did not supply;
+- its catalog rule kind is one the evaluator does not implement;
+- evaluating it raised;
+- the document passes the schemas but is in a form the reader does not implement yet, so it
+  cannot be read into the document model and the catalog could not run;
+- the document meets one of the validator's input acceptance limits (ACAL Core Annex C.2.6):
+  an integer with more digits than the validator can convert, or nesting deeper than its parser
+  can follow.
+
+Each case also emits a warning naming the rule, so the outcome line never claims more
+coverage than the run had.
+
+A document the reader refuses because the document itself does not conform is **invalid**
+(exit 1), not incomplete: a value outside the lexical space of its data type, or a form XACML
+4.0 forbids that the schemas cannot see. The error names the rule; the catalog's other rules
+are not run and are counted as not evaluated.
+
+**WHY**: Constraint evaluation is expensive and meaningless on a structurally broken
+document, so the catalog may assume a well-formed one. The third exit code exists so that a
+gap is never reported as a pass. It used to cover only unresolved cross-document references.
+That left two silent holes: an unrecognised rule kind was dropped without a trace, and a rule
+that raised was still counted as evaluated. Against the CSD-02 catalog together they produced
+"42/42 constraints evaluated" while seven rules had crashed and a new kind had vanished. An
+unrecognised kind is exactly how an upstream catalog change first reaches the validators, so
+it has to be loud. The XML validator follows the same contract, and it is the first validator
+whose structural layer is not JSON Schema. Exit 2 is the validator's own gap, never the
+document's fault: a nonconforming document is an error even when the reader is what finds it
+(→ validators-report-nonconformance-as-an-error).
+
+## xacml-validator-validates-xsd11-with-xmlschema-2 (December 20, 2026)
+
+`xacml-validator` validates XACML 4.0 (XML) documents with `xmlschema` and its XPath engine
+`elementpath`. Both are MIT-licensed and pure Python. The core, XPath and JSONPath profile
+XSDs are loaded as published.
+
+**Both libraries are vendored** under `xacml_validator._vendor`. They are not dependencies,
+and they are kept under that private name, so they never mix with copies installed from PyPI.
+
+- **What the copies are.** Upstream releases (xmlschema 4.3.2, elementpath 5.1.4), whole,
+  with their licences. `_vendor/NOTICE.md` records the releases and every change.
+- **The fix.** One change to `elementpath`. The XPath kind test `element(*, T)` cast the
+  element's typed value to `T`; XPath 2.0 requires the element's type annotation to derive
+  from `T`. With a complex `T`, the published core schema failed to load. With that failure
+  suppressed, the assertions that keep `PolicyDefaults` and `RequestDefaults` elements
+  unique would pass every document.
+- **How the tree is built.** The fix is a patch in `xacml-validator/vendor/patches/`.
+  `vendor/sync.py` rebuilds the vendored tree from upstream checkouts: it copies, applies
+  the patches, rewrites the imports, and nothing else. Taking a later upstream release is a
+  re-run and a reviewed diff.
+- **Upstream.** The fix is offered upstream once it is fully tested and the bug is shown to
+  reproduce on the published release.
+
+The core and both profile schemas, and the constraint catalog, are all required: a missing
+one is a tool error. Loading is refused unless the assertions built match, by owning type and
+test, every `xs:assert` the schemas declare. A document that passes the schemas is then read
+into the ACAL document model by acal-core's XACML 4.0 reader and checked by the shared model
+rules, `acal-rules`, as the YAML and JSON validators are (GitHub issue #29); `--include`
+supplies definitions held in other files, and the reader runs in its validation mode
+(→ xacml-reader-has-a-validation-mode). A document the schemas accept but the reader refuses as
+nonconforming (a value outside its data type's lexical space, or a form XACML 4.0 forbids that the
+schemas cannot see) is an error. A document in a form the reader does not implement yet has its
+catalog reported as not evaluated (INCOMPLETE), never passed.
+
+**Why:** Saxon HE cannot validate against a schema at all, and Saxon PE/EE are commercial.
+Tested against the CSD-02 schemas, `xmlschema` handles XSD 1.1, apart from one specific,
+fixable `elementpath` bug. A runtime patch of the installed library was built first and
+rejected by the owner before it was committed. It needed a probe, a version gate and a source
+fingerprint to stay safe, and it stayed brittle against any upstream change. A fork removes
+all of that, and ACAL needs only the XSD 1.1 features its published schemas use. The cost is
+owning the code: upstream fixes, including security fixes for parsing untrusted XML, reach
+us only when we re-sync.
+
 ## readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2 (December 16, 2026)
 
 An attribute designator or selector yields a *bag*; most functions take *single* values. A reader
@@ -338,45 +430,6 @@ first XML document runs through the shared layer:
 specification repo. Inside the repo, duplication has a real cost. Every CSD-02 catalog change
 had to be made twice, and a third copy for XML would have made it three times.
 
-## validators-check-schema-then-catalog-with-three-exit-codes (December 10, 2026)
-
-The validators run in two layers. The constraint catalog runs only on a document that passed
-the first layer.
-
-1. **Structural validation** against the serialization's published schemas:
-   - JSON Schema (Draft 2020-12) for YACAL and JACAL;
-   - XSD 1.1 for XACML 4.0 (XML), including the schema's identity constraints and
-     `xs:assert` rules.
-2. **The constraint catalog**, with the supplementary model checks.
-
-They exit with one of three codes:
-
-- **0**: valid, and every constraint was evaluated.
-- **1**: invalid, with one or more errors.
-- **2**: incomplete, because at least one constraint was not evaluated. A tool error
-  (unreadable file, missing schemas) also exits 2.
-
-A constraint counts as not evaluated, and the run as incomplete, when:
-
-- it needs a cross-document reference that `--include` did not supply;
-- its catalog rule kind is one the evaluator does not implement;
-- evaluating it raised;
-- the document passes the schemas but cannot be read into the document model, so the
-  catalog could not run (an XACML 4.0 form acal-core does not read yet).
-
-Each case also emits a warning naming the rule, so the outcome line never claims more
-coverage than the run had.
-
-**WHY**: Constraint evaluation is expensive and meaningless on a structurally broken
-document, so the catalog may assume a well-formed one. The third exit code exists so that a
-gap is never reported as a pass. It used to cover only unresolved cross-document references.
-That left two silent holes: an unrecognised rule kind was dropped without a trace, and a rule
-that raised was still counted as evaluated. Against the CSD-02 catalog together they produced
-"42/42 constraints evaluated" while seven rules had crashed and a new kind had vanished. An
-unrecognised kind is exactly how an upstream catalog change first reaches the validators, so
-it has to be loud. The XML validator follows the same contract, and it is the first validator
-whose structural layer is not JSON Schema.
-
 ## validators-default-to-the-pinned-spec-release (December 10, 2026)
 
 Schema files are not vendored into the validators. Each validator resolves them at run time
@@ -437,46 +490,6 @@ reader only parses elements and attributes, which the stdlib does for any well-f
 1.1 validation turned out not to need Saxon either
 (→ xacml-validator-validates-xsd11-with-xmlschema). Pure Python keeps every tool in one
 ecosystem and pipeline: `--validate` runs a validator straight after conversion.
-
-## xacml-validator-validates-xsd11-with-xmlschema (December 10, 2026)
-
-`xacml-validator` validates XACML 4.0 (XML) documents with `xmlschema` and its XPath engine
-`elementpath`. Both are MIT-licensed and pure Python. The core, XPath and JSONPath profile
-XSDs are loaded as published.
-
-**Both libraries are vendored** under `xacml_validator._vendor`. They are not dependencies,
-and they are kept under that private name, so they never mix with copies installed from PyPI.
-
-- **What the copies are.** Upstream releases (xmlschema 4.3.2, elementpath 5.1.4), whole,
-  with their licences. `_vendor/NOTICE.md` records the releases and every change.
-- **The fix.** One change to `elementpath`. The XPath kind test `element(*, T)` cast the
-  element's typed value to `T`; XPath 2.0 requires the element's type annotation to derive
-  from `T`. With a complex `T`, the published core schema failed to load. With that failure
-  suppressed, the assertions that keep `PolicyDefaults` and `RequestDefaults` elements
-  unique would pass every document.
-- **How the tree is built.** The fix is a patch in `xacml-validator/vendor/patches/`.
-  `vendor/sync.py` rebuilds the vendored tree from upstream checkouts: it copies, applies
-  the patches, rewrites the imports, and nothing else. Taking a later upstream release is a
-  re-run and a reviewed diff.
-- **Upstream.** The fix is offered upstream once it is fully tested and the bug is shown to
-  reproduce on the published release.
-
-The core and both profile schemas, and the constraint catalog, are all required: a missing
-one is a tool error. Loading is refused unless the assertions built match, by owning type and
-test, every `xs:assert` the schemas declare. A document that passes the schemas is then read
-into the ACAL document model by acal-core's XACML 4.0 reader and checked by the shared model
-rules, `acal-rules`, as the YAML and JSON validators are (GitHub issue #29); `--include`
-supplies definitions held in other files. A document the schemas accept but the reader cannot
-read has its catalog reported as not evaluated (INCOMPLETE), never passed.
-
-**Why:** Saxon HE cannot validate against a schema at all, and Saxon PE/EE are commercial.
-Tested against the CSD-02 schemas, `xmlschema` handles XSD 1.1, apart from one specific,
-fixable `elementpath` bug. A runtime patch of the installed library was built first and
-rejected by the owner before it was committed. It needed a probe, a version gate and a source
-fingerprint to stay safe, and it stayed brittle against any upstream change. A fork removes
-all of that, and ACAL needs only the XSD 1.1 features its published schemas use. The cost is
-owning the code: upstream fixes, including security fixes for parsing untrusted XML, reach
-us only when we re-sync.
 
 ## validators-report-nonconformance-as-an-error (December 9, 2026)
 
@@ -1149,6 +1162,8 @@ Superseded or retired: history and what did not work, never current rules.
 - Readers of foreign languages bridge bags to single-value functions through one shared module; the XACML 4.0 hub reader never does — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions.md)
 - The XACML reader writes each value in the document model so that it, with its parent's DataType, gives back the exact value and type — superseded by [readers-keep-every-value-type-2](records/decisions/readers-keep-every-value-type-2.md)
 - Supplementary checks may enforce typing and resolve short identifiers strictly; written once, shared by every validator — superseded by [bag-checks-come-from-one-function-signature-table](records/decisions/bag-checks-come-from-one-function-signature-table.md)
+- Validators check the published structure schema (JSON Schema or XSD 1.1), then the catalog; exit 2 means a constraint was not evaluated — superseded by [validators-check-schema-then-catalog-with-three-exit-codes-2](records/decisions/validators-check-schema-then-catalog-with-three-exit-codes-2.md)
+- XACML 4.0 is validated in pure Python by vendored copies of xmlschema and elementpath, carrying one fix to elementpath — superseded by [xacml-validator-validates-xsd11-with-xmlschema-2](records/decisions/xacml-validator-validates-xsd11-with-xmlschema-2.md)
 - An identifier a spoke supplies or a reader invents stays as it is if it is a valid URI (RFC 8141 syntax for urn:); otherwise it is modified. — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-2.md)
 - Conversion drops an XPath version declaration that governs nothing and fails only when XPath is used with a version ACAL lacks; validation always fails such a declaration. — superseded by [xpath-declarations-are-judged-by-the-output-2](records/decisions/xpath-declarations-are-judged-by-the-output-2.md)
 - A supplementary check that backs up a catalog rule yields to the catalog's own finding — superseded by [supplementary-checks-yield-to-overlapping-catalog-findings](records/decisions/supplementary-checks-yield-to-overlapping-catalog-findings.md)
