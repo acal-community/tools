@@ -6,12 +6,19 @@ that produced it.
 """
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
 from fractions import Fraction
 
 # Optional functions (Section 11.2.8, marked O) this implementation evaluates. Any other
 # optional function is unsupported (Section 8.17.1).
-IMPLEMENTED_OPTIONAL_FUNCTIONS = frozenset({"is-empty", "is-not-empty"})
+IMPLEMENTED_OPTIONAL_FUNCTIONS = frozenset({
+    "is-empty", "is-not-empty",
+    # C.3.14
+    "string-minimum", "string-maximum", "integer-minimum", "integer-maximum", "integer-sum",
+    "integer-average", "double-minimum", "double-maximum", "double-sum", "double-average",
+    "dateTime-minimum", "dateTime-maximum", "date-minimum", "date-maximum",
+})
 
 INT64 = (-(2 ** 63), 2 ** 63 - 1)
 
@@ -64,6 +71,8 @@ class Config:
             "unsupported-functions": sorted(self.unsupported_functions),
             "invalid-input": self.invalid_input,
             "child-order": "document",
+            # Reading R26: regular expression character properties come from this version.
+            "unicode-version": unicodedata.unidata_version,
         }
 
 

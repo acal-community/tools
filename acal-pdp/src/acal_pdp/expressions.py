@@ -6,6 +6,7 @@ none), and returns a ``Value`` or a ``Bag``, or raises ``Indeterminate``.
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,8 +15,11 @@ from acal_rules.expressions import _Checker
 from .config import Config
 from .context import RequestContext, match_values
 from .errors import Indeterminate, MissingAttribute, missing_attribute, processing_error, syntax_error
+from acal_rules.functions import SINGLE as KIND_SINGLE
+
 from .functions import (
-    IMPLEMENTATIONS, IMPLEMENTED, Ctx, availability, check_argument, signature, unavailable,
+    HIGHER_ORDER, IMPLEMENTATIONS, IMPLEMENTED, ONE_BAG, TWO_BAGS, Ctx, availability,
+    check_argument, combine_and, combine_or, signature, unavailable,
 )
 from .ids import FUNCTION, type_name, type_uri
 from .scope import Scope
@@ -76,7 +80,7 @@ class Evaluator:
         self.context = context
         self.config = config
         self.findings = findings
-        self.fctx = Ctx(config)
+        self.fctx = Ctx(config, note_gap=findings.add_gap)
         self.root = Scope()
         self._active_shared: list[int] = []
 
@@ -133,8 +137,10 @@ class Evaluator:
             self._note(function_id, status)
             raise unavailable(function_id, status)
         sig = signature(function_id)
-        implementation = IMPLEMENTATIONS[function_id[len(FUNCTION):]]
+        implementation = IMPLEMENTATIONS.get(function_id[len(FUNCTION):])
         arguments = apply.get("Argument") or []
+        if function_id[len(FUNCTION):] in HIGHER_ORDER:
+            return self._higher_order(function_id, arguments, scope)
         if any(isinstance(a, dict) and "NamedArgument" in a for a in arguments):
             # Section 7.16: named arguments only for a function whose parameters all have names;
             # no ACAL 1.0 function has.
@@ -154,6 +160,90 @@ class Evaluator:
         # evaluated in order and the first Indeterminate is the one reported.
         values = [argument(i, e) for i, e in enumerate(arguments)]
         return implementation.call(self.fctx, *values)
+
+    # -- Annex C.3.12 ----------------------------------------------------------------------------
+
+    def _higher_order(self, function_id: str, arguments: list, scope: Scope) -> Value | Bag:
+        """A higher-order bag function: its first argument names a function (Section 7.17); the
+        others take their expected data types from that function's parameters (Section 7.16)."""
+        name = function_id[len(FUNCTION):]
+        if any(isinstance(a, dict) and "NamedArgument" in a for a in arguments):
+            raise processing_error(f"{function_id} takes no named arguments.")
+        if len(arguments) < 2 or (name in TWO_BAGS and len(arguments) != 3):
+            raise processing_error(
+                f"{function_id} takes a function and {'two bags' if name in TWO_BAGS else 'one or more arguments'}.")
+        first = arguments[0]
+        if not (isinstance(first, dict) and set(first) == {"Function"}
+                and isinstance(first["Function"], dict)):
+            raise processing_error(f"The first argument of {function_id} must be a Function (Section 7.17).")
+        inner_id = first["Function"].get("Id")
+        status = availability(inner_id, self.config)
+        if status != IMPLEMENTED:
+            self._note(inner_id, status)
+            raise unavailable(inner_id, status)
+        inner_name = inner_id[len(FUNCTION):]
+        if inner_name in HIGHER_ORDER:
+            raise processing_error(f"{function_id} cannot apply the higher-order function {inner_id}.")
+        inner_sig = signature(inner_id)
+        inner = IMPLEMENTATIONS[inner_name]
+        n = len(arguments) - 1
+        # The function is applied to n single values (one taken from each bag in turn).
+        if n < inner_sig.min_args or (inner_sig.max_args is not None and n > inner_sig.max_args) \
+                or any(inner_sig.kind_at(i) != KIND_SINGLE for i in range(n)):
+            raise processing_error(f"{inner_id} does not take {n} single values, as {function_id} applies it.")
+        if name == "map":
+            if inner_sig.returns != KIND_SINGLE:
+                raise processing_error(f"map needs a function that returns a single value, not {inner_id}.")
+        elif inner_sig.returns != KIND_SINGLE or inner_sig.return_type != "boolean":
+            raise processing_error(f"{function_id} needs a Boolean function, not {inner_id}.")
+
+        # Annex C.3: the arguments are evaluated in order; an Indeterminate one makes the
+        # function Indeterminate.
+        values: list[Value | Bag] = []
+        for i, expr in enumerate(arguments[1:]):
+            expected = inner_sig.type_at(i)
+            value = self.eval(expr, scope, expected)
+            if expected is not None and value.dt is not None and value.dt != expected:
+                raise processing_error(
+                    f"Argument {i + 2} of {function_id} must be of data type {expected}, not {value.dt}.")
+            values.append(value)
+        bags = [i for i, v in enumerate(values) if isinstance(v, Bag)]
+        if name in ONE_BAG and len(bags) != 1:
+            raise processing_error(f"{function_id} takes exactly one bag after its function, not {len(bags)}.")
+        if name in TWO_BAGS and len(bags) != 2:
+            raise processing_error(f"{function_id} takes two bags after its function.")
+
+        def apply(args: tuple[Value, ...]) -> Value:
+            if inner.lazy:
+                return inner.call(self.fctx, *[(lambda v=v: v) for v in args])
+            return inner.call(self.fctx, *args)
+
+        def thunk(args: tuple[Value, ...]):
+            return lambda: apply(args)
+
+        if name in ("any-of", "all-of", "map"):
+            k = bags[0]
+            tuples = [tuple(values[:k]) + (item,) + tuple(values[k + 1:]) for item in values[k].items]
+            if name == "map":
+                results = [apply(t) for t in tuples]
+                dt = inner_sig.return_type or (results[0].dt if results else None)
+                return Bag(dt, tuple(results))
+            combine = combine_or if name == "any-of" else combine_and
+            return combine(self.fctx, *[thunk(t) for t in tuples])
+        if name == "any-of-any":
+            pools = [v.items if isinstance(v, Bag) else (v,) for v in values]
+            return combine_or(self.fctx, *[thunk(t) for t in itertools.product(*pools)])
+        a, b = values[0].items, values[1].items
+        if name == "all-of-any":
+            # any-of applied to each value of the first bag and the whole second bag, and-ed.
+            return combine_and(self.fctx, *[
+                (lambda x=x: combine_or(self.fctx, *[thunk((x, y)) for y in b])) for x in a])
+        if name == "any-of-all":
+            # any-of applied to the whole first bag and each value of the second bag, and-ed.
+            return combine_and(self.fctx, *[
+                (lambda y=y: combine_or(self.fctx, *[thunk((x, y)) for x in a])) for y in b])
+        # all-of-all: every value of the first bag with every value of the second, and-ed.
+        return combine_and(self.fctx, *[thunk((x, y)) for x in a for y in b])
 
     def _note(self, function_id: str, status: str) -> None:
         from .functions import GAP, UNSUPPORTED

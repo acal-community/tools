@@ -12,7 +12,7 @@ from click.testing import CliRunner
 from acal_core.writers import write_to_string
 from acal_pdp.cli import main
 from helpers import (
-    OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, designator, dt, entity, fn, policy,
+    OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, designator, dt, entity, policy,
     reference, request, rule, val,
 )
 
@@ -124,15 +124,17 @@ def test_a_request_must_be_a_request(spec_dir, tmp_path):
 
 
 def test_a_gap_exits_3_and_is_named(spec_dir, tmp_path):
+    # A Unicode block escape in a regular expression is a gap (regex.py).
     p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
-        "string-starts-with", val("abc"), val("a"))))
+        "string-regexp-match", val("abc"), val("^\\p{IsBasicLatin}+$"))))
     pol = write(tmp_path, "pol.json", {"Policy": p})
     req = write(tmp_path, "req.json", age_request(30))
     code, out = run(spec_dir, str(req), str(pol))
     assert code == 3
     assert decision_of(out) == "Indeterminate"
     assert out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"] == PROCESSING
-    assert out["evaluator"]["gaps"] == [fn("string-starts-with")]
+    assert out["evaluator"]["gaps"] == [
+        "the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
 
 
 def test_a_tool_error_exits_2(tmp_path):

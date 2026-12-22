@@ -7,7 +7,8 @@ of one data type, unordered, duplicates allowed (Section 8.4.2).
 
 The twelve data types defined by reference to XML Schema (Annex C.2.6) are read with the XML
 Schema 1.1 lexical mappings. Date and time values are kept as their components and compared
-on the time line, with the PDP's implicit timezone for a value that has none (Annex C.2).
+on the time line, with the PDP's implicit timezone for a value that has none (Annex C.2). The
+four types C.2.1 to C.2.4 define by their own syntax are parsed by ``names``.
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ from typing import Any
 
 from .errors import Indeterminate, processing_error, syntax_error
 from .ids import DATA_TYPE, DATA_TYPES, type_name, type_uri
+from . import canonical, names
+from .temporal import Temporal, days_in_month
 
 
 class JsonNumber(str):
@@ -59,50 +62,6 @@ _DATE = re.compile(rf"{_YEAR}-{_MD}{_TZ}")
 _TIME = re.compile(rf"(?:{_HMS}){_TZ}")
 
 
-def _leap(year: int) -> bool:
-    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
-
-
-def _days_in_month(year: int, month: int) -> int:
-    if month == 2:
-        return 29 if _leap(year) else 28
-    return 30 if month in (4, 6, 9, 11) else 31
-
-
-def days_from_civil(year: int, month: int, day: int) -> int:
-    """Days from 1970-01-01 in the proleptic Gregorian calendar, astronomical year numbering
-    (year 0 is 1 BCE, as in XML Schema 1.1). Exact for every integer year."""
-    year -= month <= 2
-    era = year // 400
-    yoe = year - era * 400
-    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
-    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
-    return era * 146097 + doe - 719468
-
-
-@dataclass(frozen=True)
-class Temporal:
-    kind: str  # "dateTime", "date" or "time"
-    year: int
-    month: int
-    day: int
-    hour: int
-    minute: int
-    second: Fraction
-    tz: int | None  # minutes east of UTC, None when the value has no time zone
-
-    def instant(self, implicit_tz: int) -> Fraction:
-        """The value's position on the time line, in seconds (the starting instant of a date;
-        a time on the reference date 1972-12-31, as XPath and XQuery Functions compare times)."""
-        tz = implicit_tz if self.tz is None else self.tz
-        if self.kind == "time":
-            days = days_from_civil(1972, 12, 31)
-        else:
-            days = days_from_civil(self.year, self.month, self.day)
-        return (Fraction(days * 86400 + self.hour * 3600 + self.minute * 60)
-                + self.second - tz * 60)
-
-
 def _tz_minutes(text: str | None) -> int | None:
     if not text:
         return None
@@ -120,7 +79,7 @@ def _temporal(kind: str, text: str) -> Temporal | None:
     year = month = day = 0
     if kind != "time":
         year, month, day = int(m["y"]), int(m["m"]), int(m["d"])
-        if day > _days_in_month(year, month):
+        if day > days_in_month(year, month):
             return None
     if kind == "date":
         hour = minute = 0
@@ -187,20 +146,19 @@ def _double(text: str) -> float | None:
     return float(text)
 
 
-def _rfc822(text: str) -> tuple[str, str] | None:
-    local, at, domain = text.rpartition("@")
-    if not at or not local or not domain:
-        return None
-    return local, domain
-
-
 def parse_lexical(dt: str, text: str) -> Value:
     """A value of data type *dt* from its lexical form, or Indeterminate syntax-error
     (Annex D.8: "a syntax error ... in an attribute value, such as a letter in a numeric
     field")."""
     v: Any = None
-    if dt in ("string", "anyURI", "x500Name", "ipAddress", "dnsName"):
+    if dt in ("string", "anyURI"):
         v = text
+    elif dt == "x500Name":
+        v = names.parse_x500(text)
+    elif dt == "ipAddress":
+        v = names.parse_ip_address(text)
+    elif dt == "dnsName":
+        v = names.parse_dns_name(text)
     elif dt == "boolean":
         v = {"true": True, "1": True, "false": False, "0": False}.get(text)
     elif dt == "integer":
@@ -222,7 +180,7 @@ def parse_lexical(dt: str, text: str) -> Value:
             except (binascii.Error, ValueError):
                 v = None
     elif dt == "rfc822Name":
-        v = _rfc822(text)
+        v = names.parse_rfc822(text)
     if v is None:
         raise syntax_error(f"{text!r} is not in the lexical space of {type_uri(dt)}.")
     return Value(dt, v, text)
@@ -330,7 +288,9 @@ def equal(a: Value, b: Value, implicit_tz: int) -> bool:
     if dt in ("dateTime", "date", "time"):
         return a.v.instant(implicit_tz) == b.v.instant(implicit_tz)
     if dt == "rfc822Name":
-        return a.v[0] == b.v[0] and a.v[1].lower() == b.v[1].lower()
+        return names.rfc822_equal(a.v, b.v)
+    if dt == "x500Name":
+        return names.x500_equal(a.v, b.v)
     raise processing_error(f"{type_uri(dt)} has no equality function.")
 
 
@@ -347,6 +307,33 @@ def compare(a: Value, b: Value, implicit_tz: int) -> int:
     else:
         raise processing_error(f"{type_uri(dt)} has no order.")
     return (x > y) - (x < y)
+
+
+def canonical_text(value: Value) -> str:
+    """The canonical representation of a value (XS 1.1 Part 2), or for the data types C.2.1 to
+    C.2.4 define and for string and anyURI, the character sequence the value keeps."""
+    dt, v = value.dt, value.v
+    if dt == "boolean":
+        return canonical.boolean(v)
+    if dt == "integer":
+        return canonical.integer(v)
+    if dt == "double":
+        return canonical.double(v)
+    if dt in ("dateTime", "date", "time"):
+        return canonical.temporal(v)
+    if dt == "dayTimeDuration":
+        return canonical.day_time_duration(v)
+    if dt == "yearMonthDuration":
+        return canonical.year_month_duration(v)
+    if dt == "hexBinary":
+        return v.hex().upper()  # hexBinary's canonical form uses upper-case digits
+    if dt == "base64Binary":
+        return base64.b64encode(v).decode("ascii")
+    if dt in ("string", "anyURI"):
+        return v
+    if value.lex is not None:
+        return value.lex  # x500Name, rfc822Name, ipAddress, dnsName: the original string
+    raise processing_error(f"{type_uri(dt)} has no string form.")
 
 
 # --- Writing a value into a response (JACAL 5.2.2) ----------------------------------------------
@@ -372,7 +359,7 @@ def to_json(value: Value) -> Any:
         return dict(value.v)
     if value.lex is not None:
         return value.lex
-    return str(value.v)
+    return canonical_text(value)
 
 
 __all__ = [

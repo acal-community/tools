@@ -43,6 +43,14 @@ EXPLAINED = {
     # argument is NaN.
     "conformance/xacml-3.0-from-2.0-ct/mandatory/IIC350": "NaN is not equal to itself (Section 8.6)",
     "conformance/xacml-3.0-from-2.0-ct/mandatory/IIC358": "NaN is not equal to itself (Section 8.6)",
+    # The request's x500Name values ("  cn=Anne,OU=Sun Labs, o=Sun, c=US") are outside the
+    # RFC 4514 syntax that ACAL Annex C.2.1 makes the lexical space (spaces before the name and
+    # after the separators), so reading them is a syntax error; the converter carries them over
+    # unchanged, and the validators do not check x500Name values.
+    "IIC158": "x500Name values outside RFC 4514 syntax (Annex C.2.1)",
+    "IIC160": "x500Name values outside RFC 4514 syntax (Annex C.2.1)",
+    "conformance/xacml-3.0-from-2.0-ct/mandatory/IIC158": "x500Name values outside RFC 4514 syntax (Annex C.2.1)",
+    "conformance/xacml-3.0-from-2.0-ct/mandatory/IIC160": "x500Name values outside RFC 4514 syntax (Annex C.2.1)",
 }
 
 SUITES = {

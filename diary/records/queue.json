@@ -193,5 +193,18 @@
     "state": "applied",
     "subject": "xacml-4-writer-is-table-driven-and-lossless",
     "suspects": []
+  },
+  {
+    "by": "pdp-translates-xpath-regular-expressions-itself",
+    "evidence": "Before a policy is\nevaluated, its own content is checked for unsupported features, gaps and integer literals outside\nthe supported interval, each of which makes the policy Indeterminate whether or not evaluation\nreaches it (Section 8.17.1, Annex C.2.6).",
+    "found_by": "capture",
+    "id": "q-0017",
+    "opened_at": "b56885c6ce25a84ca9f696d139a443d1e9e12f5a",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "pdp-exit-codes-separate-gaps-from-results",
+    "suspects": []
   }
 ]

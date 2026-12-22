@@ -6,9 +6,12 @@ each function does. A function the specification defines that is not implemented
 unsupported, if Section 11.2.8 marks it optional, or a gap, if it is mandatory
 (``availability``).
 
-Implemented in this increment: C.3.1 equality (all but ``x500Name-equal``), C.3.2 arithmetic,
-C.3.3 and C.3.4 conversions, C.3.5 logical, C.3.6 numeric and C.3.8 non-numeric comparison,
-C.3.10 bag and C.3.11 set functions (all but those of ``x500Name``).
+Every function of Annex C.3 is implemented but ``access-permitted`` (C.3.16, optional): C.3.1
+equality, C.3.2 arithmetic, C.3.3 and C.3.4 conversions, C.3.5 logical, C.3.6 and C.3.8
+comparisons, C.3.7 date and time arithmetic, C.3.9 string functions, C.3.10 bag and C.3.11 set
+functions, C.3.12 higher-order bag functions (evaluated by ``expressions.Evaluator``, since their
+first argument names a function), C.3.13 regular expressions, the optional C.3.14 aggregates, and
+C.3.15 special match functions. A Unicode block escape in a regular expression is a gap.
 """
 from __future__ import annotations
 
@@ -23,7 +26,10 @@ from acal_rules.functions import SINGLE as KIND_SINGLE
 
 from .config import IMPLEMENTED_OPTIONAL_FUNCTIONS, Config
 from .errors import Indeterminate, gap, processing_error
-from .values import Bag, Value, compare, equal, nfc
+from . import names
+from .regex import RegexGap, RegexInvalid, matches
+from .temporal import plus_duration
+from .values import Bag, Value, canonical_text, compare, equal, nfc, parse_lexical
 
 # Section 11.2.8: the functions marked O. The XPath Profile's functions belong to an optional
 # profile this evaluator does not implement.
@@ -41,6 +47,8 @@ class Ctx:
     """What a function needs from the evaluation beyond its arguments."""
 
     config: Config
+    # Records a gap a function reaches while it runs (a regular expression feature, for one).
+    note_gap: Callable[[str], None] = lambda what: None
 
     @property
     def tz(self) -> int:
@@ -81,8 +89,8 @@ def _bool(b: bool) -> Value:
 # --- C.3.1 Equality predicates ------------------------------------------------------------------
 
 for _t in ("string", "boolean", "integer", "double", "date", "time", "dateTime",
-           "dayTimeDuration", "yearMonthDuration", "anyURI", "rfc822Name", "hexBinary",
-           "base64Binary"):
+           "dayTimeDuration", "yearMonthDuration", "anyURI", "x500Name", "rfc822Name",
+           "hexBinary", "base64Binary"):
     _put(f"{_t}-equal", lambda ctx, a, b: _bool(equal(a, b, ctx.tz)))
 
 
@@ -303,6 +311,15 @@ def _ternary_if(ctx: Ctx, cond: Thunk, then: Thunk, otherwise: Thunk) -> Value:
     return then() if cond().v else otherwise()
 
 
+# The higher-order bag functions of C.3.12 are evaluated by the evaluator itself, since their
+# first argument is a function, not a value; it combines the applications with these.
+combine_or = _or
+combine_and = _and
+HIGHER_ORDER = frozenset({"any-of", "all-of", "any-of-any", "all-of-any", "any-of-all",
+                          "all-of-all", "map"})
+ONE_BAG = frozenset({"any-of", "all-of", "map"})
+TWO_BAGS = frozenset({"all-of-any", "any-of-all", "all-of-all"})
+
 _put("or", _or, lazy=True)
 _put("and", _and, lazy=True)
 _put("n-of", _n_of, lazy=True)
@@ -349,6 +366,130 @@ def _time_in_range(ctx: Ctx, t: Value, low: Value, high: Value) -> Value:
 _put("time-in-range", _time_in_range)
 
 
+# --- C.3.7 Date and time arithmetic (XS 1.1 Appendix E.3.3) ------------------------------------
+
+def _plus(t: Value, months: int, seconds: Fraction) -> Value:
+    result = plus_duration(t.v, months, seconds)
+    value = Value(t.dt, result, None)
+    return Value(t.dt, result, canonical_text(value))
+
+
+def _add(ctx: Ctx, t: Value, d: Value) -> Value:
+    if d.dt == "yearMonthDuration":
+        return _plus(t, d.v, Fraction(0))
+    return _plus(t, 0, d.v)
+
+
+def _subtract(ctx: Ctx, t: Value, d: Value) -> Value:
+    # "If the second argument is equal to a zero duration under the equality function of its
+    # type, the function SHALL return the first argument"; otherwise the negated duration is
+    # added (a negative one, as if the add function had been applied to its magnitude). Reading
+    # R28: the first argument itself is returned, its lexical form included.
+    if d.v == 0:
+        return t
+    if d.dt == "yearMonthDuration":
+        return _plus(t, -d.v, Fraction(0))
+    return _plus(t, 0, -d.v)
+
+
+for _t, _d in (("dateTime", "dayTimeDuration"), ("dateTime", "yearMonthDuration"),
+               ("date", "yearMonthDuration")):
+    _put(f"{_t}-add-{_d}", _add)
+    _put(f"{_t}-subtract-{_d}", _subtract)
+
+
+# --- C.3.9 String functions ---------------------------------------------------------------------
+
+_STRING_TYPES = ("boolean", "integer", "double", "time", "date", "dateTime", "anyURI",
+                 "dayTimeDuration", "yearMonthDuration", "x500Name", "rfc822Name", "ipAddress",
+                 "dnsName")
+
+
+def _from_string(dt: str) -> Callable[..., Value]:
+    def convert(ctx: Ctx, a: Value) -> Value:
+        # The lexical mapping of the data type, as for a literal: text outside the lexical
+        # space is syntax-error (no whitespace is trimmed, C.2.6).
+        value = parse_lexical(dt, a.v)
+        if dt == "integer":
+            return ctx.integer(value.v, "integer-from-string")
+        return value
+    return convert
+
+
+def _to_string(ctx: Ctx, a: Value) -> Value:
+    # The canonical form specified in [XS]; the original string for x500Name, rfc822Name,
+    # ipAddress and dnsName; the character sequence of an anyURI.
+    return Value("string", canonical_text(a), None)
+
+
+for _t in _STRING_TYPES:
+    _put(f"{_t}-from-string", _from_string(_t))
+    _put(f"string-from-{_t}", _to_string)
+
+_put("string-concatenate", lambda ctx, *args: Value("string", "".join(a.v for a in args), None))
+
+
+def _text(a: Value) -> str:
+    # The anyURI functions convert the URI with string-from-anyURI: its character sequence.
+    return a.v
+
+
+# Reading R22: "Equality testing SHALL be done as defined for string-equal", which behaves as if
+# both strings were NFC (Section 8.1.1, R13); so both strings are taken in NFC before the test.
+_put("string-starts-with", lambda ctx, a, b: _bool(nfc(_text(a)).startswith(nfc(b.v))))
+_put("anyURI-starts-with", lambda ctx, a, b: _bool(nfc(_text(a)).startswith(nfc(b.v))))
+_put("string-ends-with", lambda ctx, a, b: _bool(nfc(_text(a)).endswith(nfc(b.v))))
+_put("anyURI-ends-with", lambda ctx, a, b: _bool(nfc(_text(a)).endswith(nfc(b.v))))
+_put("string-contains", lambda ctx, a, b: _bool(nfc(b.v) in nfc(_text(a))))
+_put("anyURI-contains", lambda ctx, a, b: _bool(nfc(b.v) in nfc(_text(a))))
+
+
+def _substring(ctx: Ctx, a: Value, begin: Value, end: Value) -> Value:
+    """Positions count characters (code points) from zero; an end of -1 is the end of the
+    string (reading R23: positions in the string as it is, not normalized)."""
+    text = _text(a)
+    n, b, e = len(text), begin.v, end.v
+    if not 0 <= b <= n or not (e == -1 or b <= e <= n):
+        raise processing_error(f"substring: the positions {b} and {e} are out of bounds for a "
+                               f"string of length {n}.")
+    return Value("string", text[b:] if e == -1 else text[b:e], None)
+
+
+_put("string-substring", _substring)
+_put("anyURI-substring", _substring)
+
+
+# --- C.3.13 Regular-expression-based functions (fn:matches, XF 3.1 5.6.3) ----------------------
+
+def _regexp(ctx: Ctx, a: Value, pattern: Value) -> Value:
+    try:
+        return _bool(matches(_regexp_subject(a), pattern.v))
+    except RegexInvalid as exc:
+        # Reading R24: an invalid regular expression (XF err:FORX0002) is an operational error
+        # of the function, processing-error.
+        raise processing_error(f"An invalid regular expression: {exc}.") from None
+    except RegexGap as exc:
+        what = f"{exc} in a regular expression"
+        ctx.note_gap(what)
+        raise gap(what) from None
+
+
+def _regexp_subject(a: Value) -> str:
+    # string-from-anyURI, string-from-ipAddress, string-from-dnsName, string-from-rfc822Name,
+    # string-from-x500Name: the character sequence, or the string it was originally written as.
+    return a.v if a.dt in ("string", "anyURI") else a.lex
+
+
+for _t in ("string", "anyURI", "ipAddress", "dnsName", "rfc822Name", "x500Name"):
+    _put(f"{_t}-regexp-match", _regexp)
+
+
+# --- C.3.15 Special match functions -------------------------------------------------------------
+
+_put("x500Name-match", lambda ctx, a, b: _bool(names.x500_match(a.v, b.v)))
+_put("rfc822Name-match", lambda ctx, a, b: _bool(names.rfc822_match(a.v, b.v)))
+
+
 # --- C.3.10 Bag functions -----------------------------------------------------------------------
 
 _BAG_TYPES = ("string", "boolean", "integer", "double", "time", "date", "dateTime", "anyURI",
@@ -357,7 +498,7 @@ _BAG_TYPES = ("string", "boolean", "integer", "double", "time", "date", "dateTim
 # The types whose equality function is implemented: is-in and the set functions use it.
 _EQUALITY_TYPES = ("string", "boolean", "integer", "double", "time", "date", "dateTime",
                    "anyURI", "hexBinary", "base64Binary", "dayTimeDuration",
-                   "yearMonthDuration", "rfc822Name")
+                   "yearMonthDuration", "x500Name", "rfc822Name")
 
 
 def _one_and_only(ctx: Ctx, bag: Bag) -> Value:
@@ -404,6 +545,94 @@ for _t in _EQUALITY_TYPES:
         and all(_member(ctx, x, a.items) for x in b.items)))
 
 
+# --- C.3.14 Aggregate functions (optional, Section 11.2.8) --------------------------------------
+
+def _empty(name: str, default: Value | None) -> Value:
+    # "If the first argument evaluates to an empty bag and the second argument is absent, then
+    # the function SHALL return Indeterminate." Reading R37: with processing-error.
+    if default is None:
+        raise processing_error(f"{name}: the bag is empty and no default value is given.")
+    return default
+
+
+def _ordered_extreme(name: str, least: bool) -> Callable[..., Value]:
+    def extreme(ctx: Ctx, bag: Bag, default: Value | None = None) -> Value:
+        if not bag.items:
+            return _empty(name, default)
+        best = bag.items[0]
+        for item in bag.items[1:]:
+            c = compare(item, best, ctx.tz)
+            if (c < 0 if least else c > 0):
+                best = item
+            elif c == 0 and best.dt in ("dateTime", "date") and best.v.tz is None \
+                    and item.v.tz is not None:
+                best = item  # "a value with a time-zone MUST be preferred over one without"
+        return best  # returned as it is, without a time zone if it has none
+    return extreme
+
+
+def _double_extreme(name: str, least: bool) -> Callable[..., Value]:
+    def extreme(ctx: Ctx, bag: Bag, default: Value | None = None) -> Value:
+        if not bag.items:
+            return _empty(name, default)
+        xs = [item.v for item in bag.items]
+        if any(math.isnan(x) for x in xs):
+            return _double(math.nan)
+        best = min(xs) if least else max(xs)
+        if best == 0:
+            zeros = [x for x in xs if x == 0]
+            signs = {math.copysign(1, x) for x in zeros}
+            # -0 is the least of +0 and -0, and +0 the greatest.
+            best = (-0.0 if -1.0 in signs else 0.0) if least else (0.0 if 1.0 in signs else -0.0)
+        return _double(best)
+    return extreme
+
+
+def _integer_sum(ctx: Ctx, bag: Bag) -> Value:
+    return ctx.integer(sum(item.v for item in bag.items), "integer-sum")
+
+
+def _integer_average(ctx: Ctx, bag: Bag, default: Value | None = None) -> Value:
+    if not bag.items:
+        return _empty("integer-average", default)
+    # The exact quotient, rounded once; the sum need not be in the supported interval.
+    return _double(_round_exact(Fraction(sum(item.v for item in bag.items), len(bag.items))))
+
+
+def _double_sum(ctx: Ctx, bag: Bag) -> Value:
+    if not bag.items:
+        return _double(0.0)
+    if len(bag.items) == 1:
+        return _double(bag.items[0].v)
+    return _double_add(ctx, *bag.items)  # the exact sum rounded once, Section 8.6 otherwise
+
+
+def _double_average(ctx: Ctx, bag: Bag, default: Value | None = None) -> Value:
+    if not bag.items:
+        return _empty("double-average", default)
+    xs = [item.v for item in bag.items]
+    if any(math.isnan(x) for x in xs):
+        return _double(math.nan)
+    infinities = {x for x in xs if math.isinf(x)}
+    if infinities:
+        return _double(math.nan if len(infinities) == 2 else infinities.pop())
+    if all(x == 0 and math.copysign(1, x) < 0 for x in xs):
+        return _double(-0.0)
+    exact = sum((Fraction(x) for x in xs), Fraction(0)) / len(xs)
+    return _double(_round_exact(exact) if exact else 0.0)
+
+
+for _t in ("string", "integer", "dateTime", "date"):
+    _put(f"{_t}-minimum", _ordered_extreme(f"{_t}-minimum", True))
+    _put(f"{_t}-maximum", _ordered_extreme(f"{_t}-maximum", False))
+_put("double-minimum", _double_extreme("double-minimum", True))
+_put("double-maximum", _double_extreme("double-maximum", False))
+_put("integer-sum", _integer_sum)
+_put("integer-average", _integer_average)
+_put("double-sum", _double_sum)
+_put("double-average", _double_average)
+
+
 # --- Availability --------------------------------------------------------------------------------
 
 IMPLEMENTED = "implemented"
@@ -413,12 +642,13 @@ UNKNOWN = "unknown"  # not a function the specification defines
 
 
 def availability(function_id: str, config: Config) -> str:
-    if not function_id.startswith(FUNCTION_PREFIX) or function_id not in SIGNATURES:
+    if not isinstance(function_id, str) or not function_id.startswith(FUNCTION_PREFIX) \
+            or function_id not in SIGNATURES:
         return UNKNOWN
     name = function_id[len(FUNCTION_PREFIX):]
     if name in config.unsupported_functions and name in IMPLEMENTED_OPTIONAL_FUNCTIONS:
         return UNSUPPORTED
-    if name in IMPLEMENTATIONS:
+    if name in IMPLEMENTATIONS or name in HIGHER_ORDER:
         return IMPLEMENTED
     return UNSUPPORTED if name in OPTIONAL_FUNCTIONS else GAP
 

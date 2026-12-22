@@ -14,10 +14,11 @@ from typing import Any, Callable
 from .combining import (
     ALGORITHMS, DENY, DP, INDETERMINATE, NOT_APPLICABLE, PERMIT, Result, combine, indeterminate,
 )
-from .errors import Indeterminate, Status, processing_error, syntax_error
+from .errors import Indeterminate, Status, gap, processing_error, syntax_error
 from .expressions import Bundle, Evaluator, Findings, QUANTIFIED, is_selector, select_definition
-from .functions import GAP, IMPLEMENTED, UNSUPPORTED, availability, unavailable
-from .ids import type_name, type_uri
+from .functions import GAP, HIGHER_ORDER, IMPLEMENTED, UNSUPPORTED, availability, unavailable
+from .ids import FUNCTION, type_name, type_uri
+from .regex import RegexGap, RegexInvalid, compile_pattern
 from .scope import Scope
 from .values import Bag, JsonNumber, Value, to_json
 
@@ -220,6 +221,7 @@ class PolicyEvaluator:
                     continue  # read only by selectors, which are unsupported (reading R16)
                 if k == "Apply" and isinstance(v, dict):
                     self._function(v.get("FunctionId"), found)
+                    self._regex_literals(v, found)
                 if k == "Function" and isinstance(v, dict):
                     self._function(v.get("Id"), found)
                 if k == "Value":
@@ -240,6 +242,36 @@ class PolicyEvaluator:
             self.findings.add_unsupported(function_id)
         found.append(unavailable(function_id, status))
 
+    def _regex_literals(self, apply: dict, found: list[Indeterminate]) -> None:
+        """A regular expression the policy writes as a literal is translated before the policy
+        is evaluated, so a feature it uses that is not implemented yet (a Unicode block escape)
+        is a gap of the whole policy, as an unimplemented function is (Section 8.17.1, R15).
+        Reading R38: a pattern that arrives only at evaluation (from an attribute or a variable)
+        is translated when it is evaluated, and its gap is that expression's Indeterminate."""
+        function_id = apply.get("FunctionId")
+        arguments = apply.get("Argument") or []
+        if not isinstance(function_id, str) or not isinstance(arguments, list):
+            return
+        name = function_id[len(FUNCTION):] if function_id.startswith(FUNCTION) else ""
+        position = None
+        if name.endswith("-regexp-match"):
+            position = 1
+        elif name in HIGHER_ORDER and arguments and isinstance(arguments[0], dict):
+            inner = (arguments[0].get("Function") or {}).get("Id")
+            if isinstance(inner, str) and inner.endswith("-regexp-match"):
+                position = 2  # the applied function's second parameter
+        if position is None or len(arguments) <= position:
+            return
+        for pattern in _literal_strings(arguments[position]):
+            try:
+                compile_pattern(pattern)
+            except RegexGap as exc:
+                what = f"{exc} in a regular expression"
+                self.findings.add_gap(what)
+                found.append(gap(what))
+            except RegexInvalid:
+                pass  # an invalid expression is the function's processing-error when evaluated
+
     def _integer_literal(self, raw: Any, found: list[Indeterminate]) -> None:
         if self.config.integer_interval is None:
             return
@@ -259,6 +291,21 @@ class PolicyEvaluator:
         if n is not None and not self.config.in_interval(n):
             found.append(processing_error(
                 f"The policy holds the integer literal {n}, outside the supported integer interval."))
+
+
+def _literal_strings(expr: Any) -> list[str]:
+    """The string literals an argument holds: a Value, or a string-bag Apply of Values."""
+    if not isinstance(expr, dict):
+        return []
+    if "Value" in expr:
+        raw = expr["Value"]
+        if isinstance(raw, dict) and isinstance(raw.get("Value"), str):
+            return [raw["Value"]]
+        return [raw] if isinstance(raw, str) else []
+    body = expr.get("Apply")
+    if isinstance(body, dict) and body.get("FunctionId") == FUNCTION + "string-bag":
+        return [s for a in body.get("Argument") or [] for s in _literal_strings(a)]
+    return []
 
 
 __all__ = ["PolicyEvaluator", "Bundle", "Findings", "Result", "INDETERMINATE", "Status", "Value"]

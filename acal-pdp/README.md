@@ -4,10 +4,10 @@
 or bundle and prints the ACAL Response, following the published ACAL Core specification
 (CSD-02, tag `v1.0-csd02`). It is built and tested from that text alone.
 
-**Status: first increment.** It decides with every combining algorithm, rules, policies, policy
-references, variables, shared variables, attribute designators, notices and status codes. It
-implements part of Annex C (listed below). Anything it reaches but does not implement yet is
-reported as a **gap**, never passed off as a result the specification defines.
+**Status: second increment.** It decides with every combining algorithm, rules, policies, policy
+references, variables, shared variables, attribute designators, notices and status codes, and
+every function of Annex C.3 but the optional `access-permitted`. Anything it reaches but does not
+implement yet is reported as a **gap**, never passed off as a result the specification defines.
 
 ```bash
 pip install -e ./acal-rules ./acal-core ./yacal-validator ./jacal-validator ./xacml-validator \
@@ -115,14 +115,20 @@ Standard output is one JSON object with two members:
 | Sections 7.18 to 7.20, 8.4 | Attribute designators and entity attribute designators, Issuer matching, MustBePresent, environment attributes (8.4.6). |
 | Section 8.16 | Notices, and their effect on a rule's or policy's value. |
 | Sections 8.17, 7.42 to 7.45, Annex D.8 | Status codes, missing-attribute detail. |
-| Annex C.2 | All sixteen data types and entity values are read; `x500Name`, `ipAddress` and `dnsName` are kept as lexical values. |
-| Annex C.3 | C.3.1 equality (not `x500Name-equal`), C.3.2 arithmetic, C.3.3 and C.3.4 conversions, C.3.5 logical, C.3.6 and C.3.8 comparisons, C.3.10 bag and C.3.11 set functions (not those of `x500Name`), and the optional `is-empty` and `is-not-empty`. |
+| Annex C.2 | All sixteen data types and entity values are read. The twelve XML Schema types by their XS 1.1 lexical mappings; `x500Name` by RFC 4514 Section 3, `rfc822Name` as an RFC 5321 Mailbox, `ipAddress` and `dnsName` by the syntax of C.2.3 and C.2.4. A value outside its lexical space is a syntax error. |
+| Annex C.3.1 to C.3.6, C.3.8 | Equality (with `x500Name-equal` by RFC 5280 Section 7.1 and RFC 4518), arithmetic, conversions, logical functions, comparisons. |
+| Annex C.3.7 | Date and time arithmetic by XML Schema 1.1 Appendix E.3.3: months added and the day pinned to the month's end, then seconds carried; the time zone kept. |
+| Annex C.3.9 | String functions: concatenation; every conversion to string in the XS 1.1 canonical form (the original string for the four name types) and from string by the data type's lexical mapping; starts-with, ends-with, contains and substring. |
+| Annex C.3.10, C.3.11 | Bag and set functions, for every data type, `x500Name` included. |
+| Annex C.3.12, Section 7.16 | Higher-order bag functions; the arguments after the function take their data types from its parameters. |
+| Annex C.3.13 | Regular expressions: `fn:matches` of XPath and XQuery Functions 3.1 with no flags, in its own syntax, translated to code point sets (not Python's or ECMA-262's meaning of `\s`, `\w`, `.` or `$`). |
+| Annex C.3.14 (optional) | The aggregate functions. Each can be declared unsupported with `--unsupported-function`. |
+| Annex C.3.15 | `x500Name-match` and `rfc822Name-match`. |
+| Optional | `is-empty` and `is-not-empty`. |
 
-**Not implemented yet (gaps, exit 3):**
-- the other mandatory functions: C.3.7 date and time arithmetic, C.3.9 string functions,
-  C.3.12 higher-order bag functions, C.3.13 regular expressions, C.3.15 `x500Name-match` and
-  `rfc822Name-match`;
-- `x500Name-equal`, which the `x500Name` bag and set functions need.
+**Not implemented yet (a gap, exit 3):** a Unicode block escape (`\p{IsBasicLatin}`) in a regular
+expression, named in `gaps`. A pattern the policy writes as a literal is checked before the
+policy is evaluated; one that comes from the request only when it is evaluated (R38).
 
 **Optional, not supported** (Section 8.17.1: syntax-error for an object type, processing-error
 for a function):
@@ -131,7 +137,6 @@ for a function):
 - quantified expressions;
 - `PolicyIssuer` (the administration profile);
 - the Multiple Decision Profile;
-- the aggregate functions of C.3.14;
 - `access-permitted`.
 
 ## Implementation-defined conditions (Annex C.2.6)
@@ -217,6 +222,53 @@ code at the place it applies.
     - An Indeterminate Target with an Indeterminate combining value carries the Target's status.
 21. **R21 A native JSON or YAML integer literal** is checked against the interval as an integer,
     even where the context would make it a double.
+22. **R22 starts-with, ends-with and contains** test "as defined for string-equal", which
+    behaves as if both strings were NFC (Section 8.1.1, R13): both strings are taken in NFC
+    first. (The NFC of a prefix need not be a prefix of the NFC of the whole.)
+23. **R23 Substring positions** count characters (code points) in the string as it is, not
+    normalized.
+24. **R24 An invalid regular expression** (XF 3.1 err:FORX0002) is an operational error of the
+    function: processing-error.
+25. **R25 Canonical double.** XS 1.1 3.3.5.2 gives doubleCanonicalMap as one mapping that does not
+    produce unnecessarily long forms and permits others; the digits used are the shortest that
+    convert back to the same double, in its scientific form (`1.5E2`, `0.0E0`, `-0.0E0`).
+26. **R26 Regular expression character properties** (`\p{..}`, `\d`, `\w`) are those of the
+    Unicode version Python's `unicodedata` carries (XF 3.1 leaves the version open). It is
+    reported with every result, as `unicode-version` in the configuration.
+27. **R27 `\i` and `\c`** are XML 1.0 (Fifth Edition) NameStartChar and NameChar.
+28. **R28 `dateTime-subtract-*` and `date-subtract-*` with a zero duration** return the first
+    argument itself, as the text says, including its lexical form.
+29. **R29 A multi-valued RDN** matches as a set of naming attributes (RFC 5280 Section 7.1: "for
+    each naming attribute in RDN1 there is a matching naming attribute in RDN2"). C.3.1 step 2
+    re-orders them by their DER encodings to pair them, an encoding an RFC 4514 string does not
+    fix; pairing in that order can fail where the sets match.
+30. **R30 x500Name syntax** is RFC 4514's string form only. Its Section 3 "MAY recognize other
+    DN string representations" is not taken up: no spaces before a name or around separators.
+31. **R31 x500Name values.** A string value is compared after the RFC 4518 caseIgnoreMatch
+    preparation RFC 5280 7.1 requires, for every attribute type. A `#`-hex value holding a
+    UTF8String, PrintableString, IA5String, BMPString or UniversalString is compared as that
+    string; any other `#`-hex value by its octets. A descriptor RFC 4514 lists is the same type
+    as its OID; other descriptors compare without regard to case.
+32. **R32 A preparation that fails** (RFC 4518: "the assertion ... evaluate[s] to Undefined",
+    for a prohibited character) makes the attributes not match.
+33. **R33 rfc822Name syntax** is the Mailbox of RFC 5321 Section 4.1.2 (with 4.1.3's address
+    literals). The length limits of 4.5.3.1 are not part of it.
+34. **R34 `rfc822Name-match` with a leading "."** matches the domain itself and its subdomains,
+    as the text's examples do (".east.sun.com" matches "Anderson@east.sun.com").
+35. **R35 An `rfc822Name-match` pattern** holding "@" that is not a Mailbox matches nothing.
+36. **R36 `x500Name-match` with the empty name** as its second argument is true: the empty
+    sequence is a terminal sequence of every name.
+37. **R37 An aggregate of an empty bag with no default** is Indeterminate with processing-error.
+38. **R38 Regular expressions are checked before evaluation where the policy writes them.** A
+    literal pattern (directly, or in a `string-bag` of literals that a higher-order function
+    applies a `*-regexp-match` to) is translated when its policy is checked (R15), so a gap in it
+    makes the whole policy Indeterminate. A pattern that arrives only at evaluation, from an
+    attribute or a variable, is translated then; its gap is that expression's Indeterminate,
+    which `or` or `n-of` can settle around. Either way the gap is named in `gaps` (exit 3).
+39. **R39 The canonical dayTimeDuration.** XS 1.1's dayTimeDurationCanonicalMap, as printed,
+    reads the month property and the year-month fragment map, which a dayTimeDuration does not
+    have; the evident intent is followed: the sign and the day-time fragments of the seconds
+    (`P1DT12H`, `PT0S` for zero).
 
 ## Tests
 
@@ -224,8 +276,10 @@ code at the place it applies.
 `../xacml-spec`, or `ACAL_SPEC_DIR`). The tests are written from the text, one file per area:
 `test_combining.py` (Annex E), `test_policy.py` (8.7 to 8.12), `test_references.py` (7.6 to 7.14,
 7.26, 8.8, 8.13), `test_attributes.py` (7.18 to 7.20, 8.4, 8.17.3), `test_notices.py` (8.16),
-`test_status.py` (8.17, D.8, C.2.6), `test_functions.py` (C.3, 8.6), `test_values.py` (7.15,
-C.2), `test_cli.py` (the interface).
+`test_status.py` (8.17, D.8, C.2.6), `test_functions.py` (C.3, 8.6), `test_date_arithmetic.py`
+(C.3.7), `test_strings.py` (C.3.9), `test_higher_order.py` (C.3.12, 7.16), `test_regex.py`
+(C.3.13), `test_aggregates.py` (C.3.14), `test_names.py` (C.2.1 to C.2.4, C.3.1, C.3.15),
+`test_values.py` (7.15, C.2), `test_cli.py` (the interface).
 
 [`corpus/test_decisions.py`](../corpus/test_decisions.py) is the independent check. It converts
 the OASIS XACML 1.x and 2.0 conformance suites and AuthzForce's XACML 3.0 tests, writes each in

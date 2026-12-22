@@ -22,7 +22,7 @@ YACAL), and to let policies written in **earlier versions of XACML** (1.0, 1.1, 
 | [`docs/guide/`](docs/guide/README.md) | User guide: setup, validation, migrating XACML, use cases. Its examples are tested; it is revised as the tools change. |
 | [`docs/design/why-a-deterministic-converter.md`](docs/design/why-a-deterministic-converter.md) | Why conversion is done by explicit rules, not a model; what a conversion promises and what it does not yet show. |
 | `acal-explain` | Optional: a plain-English description of a policy and of what its conversion changed, using a language model the user configures. |
-| `acal-pdp` | `acal-evaluate`, an ACAL policy decision point, first increment: every combining algorithm, rules, policies, references, variables, shared variables, designators, notices and status codes, and part of Annex C. Its decisions on converted OASIS and AuthzForce tests are checked against those suites' expected responses. |
+| `acal-pdp` | `acal-evaluate`, an ACAL policy decision point: every combining algorithm, rules, policies, references, variables, shared variables, designators, notices and status codes, and every Annex C function but the optional `access-permitted`. Its decisions on converted OASIS and AuthzForce tests are checked against those suites' expected responses. |
 | PDP API schema filters | For PEP implementers: cut the full XML and JSON schemas down to the request/response subset (jq, XSLT, and a Python alternative to the XSLT), tested against the current specification. |
 
 ## Next: the rest of ACAL Core for XACML 3.0
@@ -54,9 +54,8 @@ AuthzForce tests with `acal-pdp` and compares each Decision with the suite's exp
 Showing in general that a converted policy decides as its source needs:
 
 - **an ACAL policy decision point**: an evaluator for ACAL policies and requests, following the
-  specification's evaluation rules. The first increment is `acal-pdp`. Still to come: the rest of
-  Annex C (string, regular-expression, date arithmetic and higher-order functions,
-  `x500Name` equality), then the optional selectors, quantified expressions and the Multiple
+  specification's evaluation rules. This is `acal-pdp`. Still to come: Unicode block escapes in
+  regular expressions, then the optional selectors, quantified expressions and the Multiple
   Decision Profile;
 - **a decision harness** that runs each source policy under an XACML PDP and its conversion under
   the ACAL one, against requests converted with the same content changes, and compares
