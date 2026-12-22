@@ -1,6 +1,6 @@
 """Shared fixtures for acal-validator tests.
 
-The spec checkout is found as in the validators' tests: ACAL_SPEC_DIR, or ../xacml-spec
+The spec checkout is found as in the validators' tests: ACAL_SPEC_DIR, or ../acal-spec
 beside the repo. Tests that need it are skipped when it is absent.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "xacml-spec"))
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "acal-spec"))
 
 
 @pytest.fixture

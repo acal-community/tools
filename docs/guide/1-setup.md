@@ -72,7 +72,7 @@ create `acal-validator.toml` in the current directory, or `~/.config/acal-valida
 
 ```toml
 [schemas]
-source = "/path/to/xacml-spec"   # or a repository URL
+source = "/path/to/acal-spec"   # or a repository URL
 branch = "v1.0-csd02"            # the default; any other branch draws a warning
 ```
 

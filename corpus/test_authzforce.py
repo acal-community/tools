@@ -3,7 +3,7 @@
 Every case gives the outcome expectations.toml says, or by default converts, passes all three
 validators, and reads back the same in each serialization and as the source. Skipped unless the
 corpus has been fetched (python corpus/fetch.py) and the spec is checked out (ACAL_SPEC_DIR or
-../xacml-spec).
+../acal-spec).
 """
 from __future__ import annotations
 

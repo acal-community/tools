@@ -7,7 +7,7 @@ and writes the {XACML identifier: ACAL identifier} mapping the XACML 2.0/3.0 rea
 
     python acal-core/scripts/generate_xacml_equivalents.py [SPEC_DIR]
 
-SPEC_DIR defaults to $ACAL_SPEC_DIR, then ../xacml-spec beside this repo, and should be the
+SPEC_DIR defaults to $ACAL_SPEC_DIR, then ../acal-spec beside this repo, and should be the
 checkout of the pinned spec tag. A test re-reads the tables and fails if the module differs.
 """
 from __future__ import annotations
@@ -87,7 +87,7 @@ def main() -> None:
     if len(sys.argv) > 1:
         spec_dir = Path(sys.argv[1])
     else:
-        spec_dir = Path(os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[3] / "xacml-spec"))
+        spec_dir = Path(os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[3] / "acal-spec"))
     OUTPUT.write_text(render(*read_tables(spec_dir)), encoding="utf-8")
     print(f"wrote {OUTPUT}")
 

@@ -28,7 +28,7 @@ from acal_core.readers.xacml import load as load_xacml
 from acal_core.writers.xacml import XACMLWriterError, to_string
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "xacml-spec"))
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "acal-spec"))
 XACML4_FIXTURES = Path(__file__).parent / "fixtures" / "xacml4"
 YACAL_VALID = REPO / "yacal-validator" / "tests" / "fixtures" / "valid"
 JACAL_VALID = REPO / "jacal-validator" / "tests" / "fixtures" / "valid"

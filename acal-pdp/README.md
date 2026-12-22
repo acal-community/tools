@@ -294,7 +294,7 @@ code at the place it applies.
 ## Tests
 
 `pytest -q acal-pdp` (the interface tests need the specification checkout at `v1.0-csd02`:
-`../xacml-spec`, or `ACAL_SPEC_DIR`). The tests are written from the text, one file per area:
+`../acal-spec`, or `ACAL_SPEC_DIR`). The tests are written from the text, one file per area:
 `test_combining.py` (Annex E), `test_policy.py` (8.7 to 8.12), `test_references.py` (7.6 to 7.14,
 7.26, 8.8, 8.13), `test_attributes.py` (7.18 to 7.20, 8.4, 8.17.3), `test_notices.py` (8.16),
 `test_status.py` (8.17, D.8, C.2.6), `test_functions.py` (C.3, 8.6), `test_date_arithmetic.py`

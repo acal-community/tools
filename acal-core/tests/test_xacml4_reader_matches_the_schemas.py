@@ -10,7 +10,7 @@ Before this test existed, two fixtures used elements that XACML 4.0 had removed,
 reader converted them without complaint.
 
 Needs xacml-validator, installed in CI, and a spec checkout: ACAL_SPEC_DIR, or
-../xacml-spec beside the repo. Skipped without either, like the validators' own spec tests.
+../acal-spec beside the repo. Skipped without either, like the validators' own spec tests.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ xacml_validator = pytest.importorskip("xacml_validator.validator")
 
 FIXTURES = Path(__file__).parent / "fixtures" / "xacml4"
 SPEC_DIR = Path(os.environ.get(
-    "ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "xacml-spec"
+    "ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "acal-spec"
 ))
 
 

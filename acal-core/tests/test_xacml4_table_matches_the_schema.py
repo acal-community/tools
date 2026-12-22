@@ -21,7 +21,7 @@ from acal_core.writers.xacml import (
 validator = pytest.importorskip("xacml_validator.validator")
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "xacml-spec"))
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "acal-spec"))
 NAMESPACES = {
     "urn:oasis:names:tc:xacml:4.0:core:schema",
     "urn:oasis:names:tc:xacml:4.0:xpath:schema",

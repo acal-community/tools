@@ -125,7 +125,7 @@ def test_converted_typed_values_pass_the_jacal_validator(tmp_path):
     import json
     import os
 
-    spec = Path(os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "xacml-spec"))
+    spec = Path(os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "acal-spec"))
     if not spec.is_dir():
         pytest.skip("spec checkout not found")
     from jacal_validator.schemas import SCHEMA_FILES

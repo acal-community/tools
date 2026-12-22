@@ -105,7 +105,7 @@ To change the source, create `xacml-validator.toml` in the current directory or
 
 ```toml
 [schemas]
-source = "/path/to/xacml-spec"   # a local checkout, read in place and never cached,
+source = "/path/to/acal-spec"   # a local checkout, read in place and never cached,
                                  # or a GitHub URL
 branch = "v1.0-csd02"            # for a GitHub URL: the release, fetched by its pinned
                                  # commit; any other reference draws a warning
@@ -118,5 +118,5 @@ can change the rules being applied. Each result using one carries the warning
 ## Tests
 
 ```bash
-ACAL_SPEC_DIR=/path/to/xacml-spec pytest -q
+ACAL_SPEC_DIR=/path/to/acal-spec pytest -q
 ```

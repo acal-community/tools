@@ -24,7 +24,7 @@ from acal_core.writers import write_to_string
 
 FORMATS = {"xacml": ".xml", "jacal": ".json", "yacal": ".yaml"}
 _REPO = Path(__file__).resolve().parents[1]
-SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", _REPO.parent / "xacml-spec"))
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", _REPO.parent / "acal-spec"))
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 """Shared fixtures for yacal-validator tests.
 
 By default, tests that need the normative spec files look for an
-xacml-spec checkout alongside this repo (../xacml-spec relative to the
+acal-spec checkout alongside this repo (../acal-spec relative to the
 repo root).  Override with the ACAL_SPEC_DIR environment variable to run
 in CI or on other machines.  Tests that depend on the spec directory are
 automatically skipped when it is not present.
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 # conftest.py -> tests -> yacal-validator -> <repo root> -> <parent of repo>
-_DEFAULT_SPEC_DIR = Path(__file__).resolve().parents[3] / "xacml-spec"
+_DEFAULT_SPEC_DIR = Path(__file__).resolve().parents[3] / "acal-spec"
 SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", _DEFAULT_SPEC_DIR))
 
 

@@ -66,4 +66,4 @@ pytest -q
 ```
 
 Tests that compare against the specification need a checkout of it beside this repository
-(`../xacml-spec`) or `ACAL_SPEC_DIR`.
+(`../acal-spec`) or `ACAL_SPEC_DIR`.

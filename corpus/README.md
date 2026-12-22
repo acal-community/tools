@@ -11,7 +11,7 @@ commit into `corpus/.cache/` (git-ignored).
 
 ```bash
 python corpus/fetch.py                  # every source; or name some: python corpus/fetch.py oasis-xacml2
-pytest -q corpus                        # needs the spec: ACAL_SPEC_DIR, or ../xacml-spec
+pytest -q corpus                        # needs the spec: ACAL_SPEC_DIR, or ../acal-spec
 ```
 
 Each source's checkout can be moved with an environment variable: `AUTHZFORCE_CORPUS`,

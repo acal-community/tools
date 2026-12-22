@@ -17,7 +17,7 @@ from acal_core.readers.xacml import XACMLUnsupportedFeatureError, load as load_x
 from acal_rules.functions import SIGNATURES
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "xacml-spec"))
+SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", REPO.parent / "acal-spec"))
 ACAL = "urn:oasis:names:tc:acal:1.0:"
 X1, X3 = "urn:oasis:names:tc:xacml:1.0:", "urn:oasis:names:tc:xacml:3.0:"
 

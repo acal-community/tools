@@ -1563,7 +1563,7 @@ def test_xacml3_response_is_refused_clearly(tmp_path):
 
 
 _SPEC_DIR_FOR_SHORT_IDS = Path(
-    os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "xacml-spec")
+    os.environ.get("ACAL_SPEC_DIR", Path(__file__).resolve().parents[2].parent / "acal-spec")
 )
 
 

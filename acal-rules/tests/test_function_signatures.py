@@ -9,7 +9,7 @@ import pytest
 
 from acal_rules.functions import BAG, FUNCTION, SIGNATURES, SINGLE, Signature
 
-_DEFAULT_SPEC_DIR = Path(__file__).resolve().parents[3] / "xacml-spec"
+_DEFAULT_SPEC_DIR = Path(__file__).resolve().parents[3] / "acal-spec"
 SPEC_DIR = Path(os.environ.get("ACAL_SPEC_DIR", _DEFAULT_SPEC_DIR))
 
 # Every function identifier the spec publishes, in the YAML identifier files (the JSON and

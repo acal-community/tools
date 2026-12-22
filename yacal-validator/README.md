@@ -100,7 +100,7 @@ reflects the checkout as it is:
 
 ```toml
 [schemas]
-source = "/path/to/your/xacml-spec"
+source = "/path/to/your/acal-spec"
 ```
 
 ---
@@ -160,8 +160,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Tests that require the normative spec files look for a `xacml-spec` checkout alongside this repo (`../xacml-spec` relative to the repo root) by default, and skip if it is absent. Override with the `ACAL_SPEC_DIR` environment variable:
+Tests that require the normative spec files look for a `acal-spec` checkout alongside this repo (`../acal-spec` relative to the repo root) by default, and skip if it is absent. Override with the `ACAL_SPEC_DIR` environment variable:
 
 ```bash
-ACAL_SPEC_DIR=/path/to/xacml-spec pytest
+ACAL_SPEC_DIR=/path/to/acal-spec pytest
 ```

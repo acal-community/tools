@@ -372,7 +372,7 @@ def _jacal_valid(tmp_path, doc):
     from jacal_validator.schemas import SCHEMA_FILES
 
     spec = Path(os.environ.get("ACAL_SPEC_DIR",
-                               Path(__file__).resolve().parents[2].parent / "xacml-spec"))
+                               Path(__file__).resolve().parents[2].parent / "acal-spec"))
     if not spec.is_dir():
         pytest.skip("spec checkout not found")
     out = tmp_path / "out.json"
