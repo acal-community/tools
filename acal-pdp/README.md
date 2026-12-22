@@ -115,7 +115,7 @@ Standard output is one JSON object with two members:
 | Sections 7.18 to 7.20, 8.4 | Attribute designators and entity attribute designators, Issuer matching, MustBePresent, environment attributes (8.4.6). |
 | Section 8.16 | Notices, and their effect on a rule's or policy's value. |
 | Sections 8.17, 7.42 to 7.45, Annex D.8 | Status codes, missing-attribute detail. |
-| Annex C.2 | All sixteen data types and entity values are read. The twelve XML Schema types by their XS 1.1 lexical mappings; `x500Name` by RFC 4514 Section 3, `rfc822Name` as an RFC 5321 Mailbox, `ipAddress` and `dnsName` by the syntax of C.2.3 and C.2.4. A value outside its lexical space is a syntax error. |
+| Annex C.2 | All sixteen data types and entity values are read. The twelve XML Schema types by their XS 1.1 lexical mappings; `x500Name` by RFC 4514 Section 3, `rfc822Name` as an RFC 5321 Mailbox, `ipAddress` and `dnsName` by the syntax of C.2.3 and C.2.4, with the parsers the validators use (`acal_rules.names`). A value outside its lexical space is a syntax error. |
 | Annex C.3.1 to C.3.6, C.3.8 | Equality (with `x500Name-equal` by RFC 5280 Section 7.1 and RFC 4518), arithmetic, conversions, logical functions, comparisons. |
 | Annex C.3.7 | Date and time arithmetic by XML Schema 1.1 Appendix E.3.3: months added and the day pinned to the month's end, then seconds carried; the time zone kept. |
 | Annex C.3.9 | String functions: concatenation; every conversion to string in the XS 1.1 canonical form (the original string for the four name types) and from string by the data type's lexical mapping; starts-with, ends-with, contains and substring. |

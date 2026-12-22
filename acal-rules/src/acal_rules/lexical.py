@@ -1,4 +1,6 @@
-"""The lexical spaces of the ACAL data types defined by reference to XML Schema (ACAL Annex C.2.6).
+"""The lexical spaces of the ACAL data types defined by reference to XML Schema (ACAL Annex C.2.6),
+and of the four that Annex C.2.1 to C.2.4 define by their own syntax (x500Name, rfc822Name,
+ipAddress, dnsName), whose parsers are in ``names``.
 
 ACAL takes value space, lexical space and lexical mapping from XML Schema "only" (C.2.6): an XML
 Schema whiteSpace facet, which a schema processor applies to text before the lexical space is
@@ -14,6 +16,8 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+
+from . import names
 
 ACAL_DT = "urn:oasis:names:tc:acal:1.0:data-type:"
 
@@ -66,6 +70,12 @@ _CHECKS = {
     "yearMonthDuration": lambda t: bool(_YEARMONTH.fullmatch(t)) and t not in ("P", "-P"),
     "hexBinary": lambda t: bool(_HEX.fullmatch(t)),
     "base64Binary": lambda t: bool(_BASE64.fullmatch(t)) and _decodes(t),
+    # Annex C.2.1 to C.2.4: RFC 4514's string form, an RFC 5321 Mailbox, and the syntax C.2.3
+    # and C.2.4 give. The empty string is the empty distinguished name.
+    "x500Name": lambda t: names.parse_x500(t) is not None,
+    "rfc822Name": lambda t: names.parse_rfc822(t) is not None,
+    "ipAddress": lambda t: names.parse_ip_address(t) is not None,
+    "dnsName": lambda t: names.parse_dns_name(t) is not None,
 }
 
 

@@ -22,9 +22,13 @@ import xml.etree.ElementTree as ET
 from enum import Enum
 from typing import Any
 
+from acal_rules.lexical import lexical_problem
+
 from ._attribute_ids import is_valid_identifier_uri
 from ._local_ids import LOCAL_ID_RE, to_local_id
+
 from ..report import ContentChangeWarning
+from ._x500 import legacy_to_rfc4514
 from ._swapped import SWAPPED_FUNCTIONS
 from ._xacml_identifiers import ERRORS, RESULTS, classify, optional_datatype, remap_identifier
 
@@ -340,6 +344,9 @@ _COLLAPSING_DATATYPES = frozenset(_ACAL_DT + t for t in (
     "hexBinary", "base64Binary", "dayTimeDuration", "yearMonthDuration",
 ))
 _XSD_DOUBLE_SPECIALS = frozenset({"INF", "+INF", "-INF", "NaN"})
+# The data types ACAL Annex C.2.1 to C.2.4 define by their own syntax.
+_NAME_SECTIONS = {"x500Name": 1, "rfc822Name": 2, "ipAddress": 3, "dnsName": 4}
+_NAME_DATATYPES = frozenset(_ACAL_DT + t for t in _NAME_SECTIONS)
 # The XSD lexical spaces, checked exactly: Python's int() and float() also accept forms such
 # as 1_000 and "infinity" that are not valid XML Schema values.
 _XSD_INTEGER = re.compile(r"[+-]?[0-9]+")
@@ -780,6 +787,35 @@ class _Converter:
             self._semantic_change(RESULTS, message)
             warnings.warn(message, UserWarning, stacklevel=3)
         return policy
+
+    def _name_value(self, text: str, data_type: str | None) -> str:
+        """The text of an x500Name, rfc822Name, ipAddress or dnsName value as ACAL needs it: in
+        its type's lexical space (ACAL Annex C.2.1 to C.2.4), which the validators check.
+
+        An x500Name in the forms RFC 1779 and RFC 2253 allowed (spaces around separators or at
+        the ends, ";" between RDNs) is written in RFC 4514 form, reported as a content change and
+        refused under --strict. Any other value outside its type's lexical space is refused."""
+        if data_type not in _NAME_DATATYPES:
+            return text
+        local = data_type[len(_ACAL_DT):]
+        if local == "x500Name":
+            rewritten = legacy_to_rfc4514(text)
+            if rewritten is None:
+                raise XACMLInvalidValueError(
+                    f"{text!r} is not a valid x500Name (an RFC 4514 distinguished name, ACAL Annex C.2.1).")
+            if rewritten != text:
+                msg = (f"The x500Name {text!r} is not in RFC 4514's form, which ACAL requires "
+                       f"(Annex C.2.1); it was written as {rewritten!r}. x500Name-equal compares "
+                       "the two alike; string-from-x500Name and x500Name-regexp-match see the new "
+                       "string.")
+                if self._strict:
+                    raise XACMLUnsupportedFeatureError(f"{msg} Refused under --strict.")
+                warnings.warn(ContentChangeWarning(msg, "x500Name value", text, rewritten), stacklevel=3)
+            return rewritten
+        if lexical_problem(text, data_type):
+            raise XACMLInvalidValueError(
+                f"{text!r} is not a valid {local} (ACAL Annex C.2.{_NAME_SECTIONS[local]}).")
+        return text
 
     def _content_change(self, message: str) -> None:
         """Report a rewrite that keeps what the source meant: a note, or refused under --strict."""
@@ -1683,7 +1719,8 @@ class _Converter:
             return {"Value": self._xpath_expression_value(elem)}
         if data_type == _ACAL_ENTITY_DT:
             raise XACMLUnsupportedFeatureError(f"An entity-typed <AttributeValue>: {_ENTITY_VALUE_REFUSAL}")
-        return {"Value": _literal(elem.text or "", data_type, inherited=False)}
+        return {"Value": _literal(self._name_value(elem.text or "", data_type), data_type,
+                                  inherited=False)}
 
     def _quantified(self, elem: ET.Element, name: str) -> dict:
         """An Entities Profile quantified expression (ForAny, ForAll, Map, Select) as ACAL's.
@@ -2175,7 +2212,8 @@ class _Converter:
             self._reject_xpath_expression_value(aa.get("DataType"), "An <AttributeAssignment>")
             _set_if(entry, "DataType", self._dt(aa.get("DataType")))
             data_type = self._value_datatype(aa.get("DataType"))
-            entry["Expression"] = {"Value": _literal(aa.text or "", data_type, inherited=False)}
+            entry["Expression"] = {"Value": _literal(self._name_value(aa.text or "", data_type),
+                                                     data_type, inherited=False)}
             result.append(entry)
         return result
 
@@ -2379,7 +2417,8 @@ class _Converter:
             elif data_type == _ACAL_XPATH_EXPRESSION_DT:
                 value = self._xpath_expression_value(av)
             else:
-                value = _literal(av.text or "", data_type, inherited=True)
+                value = _literal(self._name_value(av.text or "", data_type), data_type,
+                                 inherited=True)
             key = (attribute_id, data_type, issuer)
             if key not in groups:
                 group: dict = {"AttributeId": attribute_id}

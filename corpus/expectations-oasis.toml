@@ -387,34 +387,34 @@ why = "AuthzForce's 3.0 copy changed the whitespace inside a string value."
 ".Request.RequestEntity[0].RequestAttribute[1].Value[0][1]" = "a1e89f73666ade0c"
 
 [cross-version-3."IIC211Request.xml"]
-why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing; conversion writes both in RFC 4514 form, so only the case (OU, ou) still differs."
 
 [cross-version-3."IIC211Request.xml".paths]
-".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "ca14c0bcedb9eb0d"
 
 [cross-version-3."IIC212Request.xml"]
-why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing; conversion writes both in RFC 4514 form, so only the case (OU, ou) still differs."
 
 [cross-version-3."IIC212Request.xml".paths]
-".Request.RequestEntity[0].RequestAttribute[1].Value[0][1]" = "f0a86ef86f044064"
+".Request.RequestEntity[0].RequestAttribute[1].Value[0][1]" = "ca14c0bcedb9eb0d"
 
 [cross-version-3."IIC213Request.xml"]
-why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing; conversion writes both in RFC 4514 form, so only the case (OU, ou) still differs."
 
 [cross-version-3."IIC213Request.xml".paths]
-".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "ca14c0bcedb9eb0d"
 
 [cross-version-3."IIC214Request.xml"]
-why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing; conversion writes both in RFC 4514 form, so only the case (OU, ou) still differs."
 
 [cross-version-3."IIC214Request.xml".paths]
-".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "ca14c0bcedb9eb0d"
 
 [cross-version-3."IIC215Request.xml"]
-why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing."
+why = "AuthzForce's 3.0 copy changed an x500Name value's case and spacing; conversion writes both in RFC 4514 form, so only the case (OU, ou) still differs."
 
 [cross-version-3."IIC215Request.xml".paths]
-".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "f0a86ef86f044064"
+".Request.RequestEntity[0].RequestAttribute[1].Value[1][1]" = "ca14c0bcedb9eb0d"
 
 [cross-version-3."IIC216Request.xml"]
 why = "AuthzForce's 3.0 copy changed an rfc822Name value's domain case."

@@ -131,3 +131,55 @@ def test_disagreeing_include_in_result_is_refused_by_default_in_either_order(fir
     with pytest.warns(UserWarning, match="different IncludeInResult"):
         request = load(str(path), "xacml", accept_semantic_changes=True)["Request"]
     assert request["RequestEntity"][0]["RequestAttribute"][0]["IncludeInResult"] is True
+
+
+# --- ACAL Annex C.2.1 to C.2.4: name-type values must be in their lexical space -----------------
+
+X500 = "urn:oasis:names:tc:xacml:1.0:data-type:x500Name"
+RFC822 = "urn:oasis:names:tc:xacml:1.0:data-type:rfc822Name"
+IPADDRESS = "urn:oasis:names:tc:xacml:2.0:data-type:ipAddress"
+DNSNAME = "urn:oasis:names:tc:xacml:2.0:data-type:dnsName"
+
+
+def _name_request(tmp_path, data_type, value):
+    return _request(tmp_path, (
+        f'<Attributes Category="{SUBJECT}">'
+        f'<Attribute AttributeId="urn:example:a" IncludeInResult="false">'
+        f'<AttributeValue DataType="{data_type}">{value}</AttributeValue></Attribute>'
+        f'</Attributes>'))
+
+
+@pytest.mark.parametrize("value, written", [
+    # The forms RFC 1779 and RFC 2253 allowed: spaces around separators and at the ends, ";".
+    ("cn=Julius Hibbert, o=Medico Corp, c=US", "cn=Julius Hibbert,o=Medico Corp,c=US"),
+    ("  cn=Anne,OU=Sun Labs, o=Sun, c=US", "cn=Anne,OU=Sun Labs,o=Sun,c=US"),
+    ("cn = a + ou = b ; o = c", "cn=a+ou=b,o=c"),
+    # Escaped spaces belong to the value and stay.
+    ("cn=\\ a\\ , o=b", "cn=\\ a\\ ,o=b"),
+])
+def test_an_x500_name_in_a_legacy_form_is_written_in_rfc4514_form(tmp_path, value, written):
+    path = _name_request(tmp_path, X500, value)
+    doc, report = load_with_report(str(path), "xacml")
+    attribute = doc["Request"]["RequestEntity"][0]["RequestAttribute"][0]
+    assert attribute["Value"] == [written]
+    assert ("x500Name value", value, written) in report.content_changes()
+    with pytest.raises(XACMLUnsupportedFeatureError, match="Refused under --strict"):
+        load(str(path), "xacml", strict=True)
+
+
+def test_an_x500_name_already_in_rfc4514_form_is_kept_without_a_note(tmp_path):
+    path = _name_request(tmp_path, X500, "cn=Julius Hibbert,o=Medico Corp,c=US")
+    doc, report = load_with_report(str(path), "xacml")
+    assert doc["Request"]["RequestEntity"][0]["RequestAttribute"][0]["Value"] == [
+        "cn=Julius Hibbert,o=Medico Corp,c=US"]
+    assert report.content_changes() == []
+
+
+@pytest.mark.parametrize("data_type, value", [
+    (X500, "not a name"), (X500, "cn=a,,o=b"),
+    (RFC822, "anne"), (IPADDRESS, "256.0.0.1"), (DNSNAME, "a.*.example.com"),
+])
+def test_a_name_value_outside_its_lexical_space_is_refused(tmp_path, data_type, value):
+    from acal_core.readers.xacml import XACMLInvalidValueError
+    with pytest.raises(XACMLInvalidValueError, match="Annex C.2"):
+        _read(_name_request(tmp_path, data_type, value))

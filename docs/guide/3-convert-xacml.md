@@ -64,8 +64,10 @@ Content changed so the output conforms (old value -> new value):
 ```
 
 XACML allowed some values that ACAL does not: an issuer that is a URL (ACAL requires an XML Name),
-a relative attribute id, category, policy id or obligation id (ACAL requires absolute URIs). The
-converter rewrites such a value so the output is valid. But these values are matched against what
+a relative attribute id, category, policy id or obligation id (ACAL requires absolute URIs), an
+`x500Name` written with spaces around its separators, as in `cn=Julius Hibbert, o=Medico Corp`
+(ACAL requires RFC 4514's form, `cn=Julius Hibbert,o=Medico Corp`). The converter rewrites such a
+value so the output is valid. But these values are matched against what
 requests and enforcement points send, so **they must change there too**, or the converted policy
 will not match. Each line gives the old value and the new one, and a line after them names the
 kinds you must change elsewhere. A request converted with the same options gets the same rewrites.

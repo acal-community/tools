@@ -8,7 +8,8 @@ of one data type, unordered, duplicates allowed (Section 8.4.2).
 The twelve data types defined by reference to XML Schema (Annex C.2.6) are read with the XML
 Schema 1.1 lexical mappings. Date and time values are kept as their components and compared
 on the time line, with the PDP's implicit timezone for a value that has none (Annex C.2). The
-four types C.2.1 to C.2.4 define by their own syntax are parsed by ``names``.
+four types C.2.1 to C.2.4 define by their own syntax are parsed by ``acal_rules.names``,
+as the validators parse them.
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from typing import Any
 
 from .errors import Indeterminate, processing_error, syntax_error
 from .ids import DATA_TYPE, DATA_TYPES, type_name, type_uri
+from acal_rules import names as lexical_names
+
 from . import canonical, names
 from .temporal import Temporal, days_in_month
 
@@ -154,11 +157,11 @@ def parse_lexical(dt: str, text: str) -> Value:
     if dt in ("string", "anyURI"):
         v = text
     elif dt == "x500Name":
-        v = names.parse_x500(text)
+        v = lexical_names.parse_x500(text)
     elif dt == "ipAddress":
-        v = names.parse_ip_address(text)
+        v = lexical_names.parse_ip_address(text)
     elif dt == "dnsName":
-        v = names.parse_dns_name(text)
+        v = lexical_names.parse_dns_name(text)
     elif dt == "boolean":
         v = {"true": True, "1": True, "false": False, "0": False}.get(text)
     elif dt == "integer":
@@ -180,7 +183,7 @@ def parse_lexical(dt: str, text: str) -> Value:
             except (binascii.Error, ValueError):
                 v = None
     elif dt == "rfc822Name":
-        v = names.parse_rfc822(text)
+        v = lexical_names.parse_rfc822(text)
     if v is None:
         raise syntax_error(f"{text!r} is not in the lexical space of {type_uri(dt)}.")
     return Value(dt, v, text)

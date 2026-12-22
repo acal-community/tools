@@ -50,6 +50,20 @@ def _policy(rule_extra=None, **extra):
     ("INF", "double", False), (".inf", "double", True), ("2026-02-30", "date", True),
     ("2024-02-29", "date", False), ("25:00:00", "time", True), ("P1Y", "dayTimeDuration", True),
     ("P1DT2H", "dayTimeDuration", False), ("TRUE", "boolean", True),
+    # Annex C.2.1 to C.2.4: the types with their own syntax (names.py, shared with acal-pdp).
+    ("cn=John Smith,o=Medico Corp,c=US", "x500Name", False), ("", "x500Name", False),
+    ("OU=Sales+CN=J. Smith,DC=example", "x500Name", False), ("cn=a\\, b", "x500Name", False),
+    ("1.3.6.1.4.1.1466.0=#04024869", "x500Name", False),
+    ("  cn=Anne,OU=Sun Labs, o=Sun, c=US", "x500Name", True), ("cn=a, o=b", "x500Name", True),
+    ("cn=x ", "x500Name", True), ("cn", "x500Name", True), ("cn=#0", "x500Name", True),
+    ("Anne@example.com", "rfc822Name", False), ('"a b"@example.com', "rfc822Name", False),
+    ("anne@[IPv6:2001:db8::1]", "rfc822Name", False), ("anne", "rfc822Name", True),
+    ("an ne@example.com", "rfc822Name", True), ("anne@-x.com", "rfc822Name", True),
+    ("10.0.0.1/255.0.0.0:80-90", "ipAddress", False), ("[::1]:", "ipAddress", False),
+    ("01.0.0.1", "ipAddress", True), ("::1", "ipAddress", True),
+    ("10.0.0.1:70000", "ipAddress", True), ("10.0.0.1/[::]", "ipAddress", True),
+    ("*.example.com:443", "dnsName", False), ("example.com.", "dnsName", False),
+    ("*", "dnsName", True), ("a.*.example.com", "dnsName", True), ("a_b.com", "dnsName", True),
 ])
 def test_lexical_spaces(text, dt, bad):
     assert bool(lexical_problem(text, DT + dt)) is bad
