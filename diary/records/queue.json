@@ -195,28 +195,28 @@
     "suspects": []
   },
   {
-    "by": "pdp-translates-xpath-regular-expressions-itself",
+    "by": "pdp-exit-codes-separate-gaps-from-results-2",
     "evidence": "Before a policy is\nevaluated, its own content is checked for unsupported features, gaps and integer literals outside\nthe supported interval, each of which makes the policy Indeterminate whether or not evaluation\nreaches it (Section 8.17.1, Annex C.2.6).",
     "found_by": "capture",
     "id": "q-0017",
     "opened_at": "b56885c6ce25a84ca9f696d139a443d1e9e12f5a",
-    "outcome": null,
-    "reason": null,
+    "outcome": "restated",
+    "reason": "found as overridden by pdp-translates-xpath-regular-expressions-itself",
     "source": null,
-    "state": "open",
+    "state": "applied",
     "subject": "pdp-exit-codes-separate-gaps-from-results",
     "suspects": []
   },
   {
-    "by": "native-literals-keep-their-fixed-type",
+    "by": "expression-checks-come-from-one-function-signature-table-2",
     "evidence": "`value-representation-matches-\ndatatype` also covers a bare value in a function argument, a quantified Iterant and a parameter's\nargument: its expected type comes from the table there.",
     "found_by": "capture",
     "id": "q-0018",
     "opened_at": "71b89b9760faf54f5fd3e6693e485a80237bccf9",
-    "outcome": null,
-    "reason": null,
+    "outcome": "restated",
+    "reason": "found as overridden by native-literals-keep-their-fixed-type",
     "source": null,
-    "state": "open",
+    "state": "applied",
     "subject": "expression-checks-come-from-one-function-signature-table",
     "suspects": []
   }

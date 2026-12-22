@@ -4,6 +4,73 @@ Generated from `diary/records/`; edit the records.
 
 # Principles in force
 
+## expression-checks-come-from-one-function-signature-table-2 (December 22, 2026)
+
+Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
+and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
+serialization's validator. It is written once, in the shared `acal-rules` package
+(→ one-validator-per-serialization-sharing-model-code).
+
+**The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
+as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
+references. Each name must belong to a set referenced by the *nearest* containing Policy,
+SharedVariableDefinition, Request or Response, followed through the sets' own references. There
+is no inheritance, so a nested Policy declares its own references. Sets come from the document
+itself, from `--include` documents, and from the predefined sets shipped with the spec. The
+predefined sets apply only where a document references them.
+
+- A name in none of the available referenced sets is an error (`short-identifier-resolves`).
+- A name that may come from a referenced set this run does not have makes the result incomplete.
+  The warning names the predefined file that failed to load, or suggests `--include`.
+- A name defined differently in two referenced sets is an error, not a guess.
+
+The identifier-typed properties are listed in `shortids.py`, and a test derives them from the core
+and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
+excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
+
+**Expressions are checked from a table of function signatures** (`acal_rules.functions`). For
+every function the core spec and the XPath profile define, it records each argument position's
+kind (single value, bag or function) and data type, the arity, and the result's kind and type;
+the higher-order functions and `is-empty` leave value types open, as the spec does. A test
+compares the table with the spec's identifier files in both directions, and another requires a
+type for every position the spec types.
+
+`acal_rules.expressions` works out each expression's kind and, where the document states it, its
+data type: designators and selectors are bags; `Select` and `Map` are bags; `Apply` returns what
+its signature says; a `VariableReference` takes the kind and type of its definition, of its
+parameter (`IsBag`; `DataType`, default string), or of a quantified variable (one value of the
+Domain's type); a `SharedVariableReference` takes its definition's, when that is in the document
+or an `--include`. An omitted `DataType` takes the expected type from its context (§7.15), so it
+never disagrees. Function identifiers resolve strictly through the short identifier sets, and an
+unresolved name concludes nothing. Every property the schemas type `BooleanExpressionType`
+(`Condition`, `Policy.Target`) must be a single Boolean.
+
+Rules: `no-bag-in-single-value-function`, `bag-argument-is-bag`, `function-arity`,
+`function-argument-kind`, `higher-order-function-one-bag`, `function-argument-datatype`,
+`boolean-expression-datatype`, `parameter-bag-agreement`, `parameter-datatype-agreement`,
+`variable-reference-resolves`, `variable-reference-acyclic` and `policy-reference-acyclic` (any
+reference that leads into a cycle, wherever the cycle lies). `value-representation-matches-
+datatype` also covers a bare string in a function argument, a quantified Iterant and a parameter's
+argument whose type, from the table, has a native form; a native literal of another fixed type
+there is a type error of that position (`function-argument-datatype`,
+`boolean-expression-datatype` or `parameter-datatype-agreement`;
+→ native-literals-keep-their-fixed-type). Each reports only a definite
+contradiction.
+
+The readers use the same table. acal-core's `_bags` decides from it that an expression is a bag;
+the ALFA reader reduces a named call's argument where the signature takes a single value; the
+XACML 4.0 reader reads an untyped `<Value>` in a function argument as the type that argument takes.
+
+**Why:** The upstream catalog does not type-check function arguments, so a document that passes
+every catalog rule can still be unevaluatable. Short identifiers used to be left unresolved
+because nothing needed them; CSD-02 made comparisons depend on expanded identifiers, and strict
+conformance means the core set is never implied. The XACML 3.0 conformance tests, run through the
+converter, showed what checking only bags left open: a Condition that was an integer, a string
+passed to `integer-add`, circular and undefined references, all passing every validator. They
+also showed why types must come from the table rather than from the value's form alone: XACML 4.0
+writes every value as text, so an untyped `<Value>5</Value>` under `integer-add` is the integer 5,
+and reading it as a string made valid XACML 4.0 fail and its JACAL conversion invalid.
+
 ## xacml-4-writer-is-table-driven-and-lossless-2 (December 21, 2026)
 
 `acal-core` writes XACML 4.0 (`acal-convert --to xacml`, always 4.0) from the document model.
@@ -235,70 +302,6 @@ lifted because their bag behaviour is existential; a written-out function names 
 takes single values, so it is reduced. Converting the XPath call as written left those XACML 3.0
 policies with output that fails validation; lifting with `any-of-any` is what the profile itself
 shows, but it gives meaning to a source type error, so it needs the submitter's consent. One module keeps every reader's bridging identical.
-
-## expression-checks-come-from-one-function-signature-table (December 15, 2026)
-
-Supplementary constraint checks in the validators may enforce *typing* rules, not only structural
-and uniqueness ones. A rule belonging to the ACAL model behaves identically in every
-serialization's validator. It is written once, in the shared `acal-rules` package
-(→ one-validator-per-serialization-sharing-model-code).
-
-**The validators resolve short identifiers, strictly.** Every identifier-typed value is evaluated
-as ACAL Core 8.3 defines it: an absolute URI, a short identifier name, or text containing `{name}`
-references. Each name must belong to a set referenced by the *nearest* containing Policy,
-SharedVariableDefinition, Request or Response, followed through the sets' own references. There
-is no inheritance, so a nested Policy declares its own references. Sets come from the document
-itself, from `--include` documents, and from the predefined sets shipped with the spec. The
-predefined sets apply only where a document references them.
-
-- A name in none of the available referenced sets is an error (`short-identifier-resolves`).
-- A name that may come from a referenced set this run does not have makes the result incomplete.
-  The warning names the predefined file that failed to load, or suggests `--include`.
-- A name defined differently in two referenced sets is an error, not a guess.
-
-The identifier-typed properties are listed in `shortids.py`, and a test derives them from the core
-and profile schemas so that the list cannot drift. The XPath namespace `Prefix` is deliberately
-excluded: pre-CSD-02 schemas typed it as an identifier, and it is not one.
-
-**Expressions are checked from a table of function signatures** (`acal_rules.functions`). For
-every function the core spec and the XPath profile define, it records each argument position's
-kind (single value, bag or function) and data type, the arity, and the result's kind and type;
-the higher-order functions and `is-empty` leave value types open, as the spec does. A test
-compares the table with the spec's identifier files in both directions, and another requires a
-type for every position the spec types.
-
-`acal_rules.expressions` works out each expression's kind and, where the document states it, its
-data type: designators and selectors are bags; `Select` and `Map` are bags; `Apply` returns what
-its signature says; a `VariableReference` takes the kind and type of its definition, of its
-parameter (`IsBag`; `DataType`, default string), or of a quantified variable (one value of the
-Domain's type); a `SharedVariableReference` takes its definition's, when that is in the document
-or an `--include`. An omitted `DataType` takes the expected type from its context (§7.15), so it
-never disagrees. Function identifiers resolve strictly through the short identifier sets, and an
-unresolved name concludes nothing. Every property the schemas type `BooleanExpressionType`
-(`Condition`, `Policy.Target`) must be a single Boolean.
-
-Rules: `no-bag-in-single-value-function`, `bag-argument-is-bag`, `function-arity`,
-`function-argument-kind`, `higher-order-function-one-bag`, `function-argument-datatype`,
-`boolean-expression-datatype`, `parameter-bag-agreement`, `parameter-datatype-agreement`,
-`variable-reference-resolves`, `variable-reference-acyclic` and `policy-reference-acyclic` (any
-reference that leads into a cycle, wherever the cycle lies). `value-representation-matches-
-datatype` also covers a bare value in a function argument, a quantified Iterant and a parameter's
-argument: its expected type comes from the table there. Each reports only a definite
-contradiction.
-
-The readers use the same table. acal-core's `_bags` decides from it that an expression is a bag;
-the ALFA reader reduces a named call's argument where the signature takes a single value; the
-XACML 4.0 reader reads an untyped `<Value>` in a function argument as the type that argument takes.
-
-**Why:** The upstream catalog does not type-check function arguments, so a document that passes
-every catalog rule can still be unevaluatable. Short identifiers used to be left unresolved
-because nothing needed them; CSD-02 made comparisons depend on expanded identifiers, and strict
-conformance means the core set is never implied. The XACML 3.0 conformance tests, run through the
-converter, showed what checking only bags left open: a Condition that was an integer, a string
-passed to `integer-add`, circular and undefined references, all passing every validator. They
-also showed why types must come from the table rather than from the value's form alone: XACML 4.0
-writes every value as text, so an untyped `<Value>5</Value>` under `integer-add` is the integer 5,
-and reading it as a string made valid XACML 4.0 fail and its JACAL conversion invalid.
 
 ## constraint-coverage-is-always-reported (December 12, 2026)
 
@@ -1099,6 +1102,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 # Index of the other entries in force
 
 - [A native JSON or YAML literal (boolean, integer, float) at a function argument, parameter argument or Iterant of another type is a static data type error, reported under that position's type rule; a string where the type has a native form stays a representation error](records/decisions/native-literals-keep-their-fixed-type.md)
+- [acal-evaluate exits 0 for any rendered decision, 3 when evaluation reached an unimplemented mandatory feature (a gap), 1 for a refused input, 2 for a tool error; a gap in a policy's own content makes it Indeterminate before evaluation, one reached only during evaluation is that expression's Indeterminate; unsupported optional features are not gaps](records/decisions/pdp-exit-codes-separate-gaps-from-results-2.md)
 - [acal-pdp takes the string inputs of every normalization-sensitive Annex C operation in NFC (Core 8.1.1): equality, ordering, starts/ends/contains, substring positions, from-string conversions, set membership, regular expressions (subject and expression), the rfc822Name-match pattern; the insensitive ones keep the written strings](records/decisions/pdp-normalization-sensitive-operations-take-nfc.md)
 - [User-facing docs and CLI help lead with XACML 1.0-3.0 migration, conversion between the ACAL serializations and validation; ALFA and Cedar appear only as optional importers, marked alpha; further languages are being considered for the future](records/decisions/docs-lead-with-xacml-migration-and-acal-2.md)
 - [x500Name (RFC 4514 form only), rfc822Name (RFC 5321 Mailbox), ipAddress and dnsName are parsed by acal_rules.names, which the validators and acal-pdp share; conversion writes an XACML x500Name in RFC 1779/2253 form in RFC 4514 form as a content change, and refuses any other value outside its type's syntax](records/decisions/name-type-values-are-parsed-once-in-acal-rules.md)
@@ -1111,7 +1115,6 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 - [acal-pdp (acal-evaluate) evaluates one request against one policy or bundle in XACML 4.0, JACAL or YACAL only, validated first, and prints the spec's Response in JACAL form beside its own record](records/decisions/acal-pdp-evaluates-only-the-hub.md)
 - [The JSON and YAML validators evaluate JSON Schema pattern with ECMA-262 semantics; the published schemas are unchanged](records/decisions/json-schema-patterns-are-ecma-262.md)
 - [corpus/test_decisions.py evaluates every converted OASIS and AuthzForce case through acal-evaluate's loader, in all three serializations, and compares the Decision with the suite's expected response; every difference is a gap, an unsupported feature, or listed with its reason](records/decisions/pdp-decisions-are-checked-against-the-conformance-suites.md)
-- [acal-evaluate exits 0 for any rendered decision, 3 when evaluation reached an unimplemented mandatory feature (a gap), 1 for a refused input, 2 for a tool error; unsupported optional features are not gaps](records/decisions/pdp-exit-codes-separate-gaps-from-results.md)
 - [Where the text leaves a choice open, acal-pdp takes one reading, names it in its README and code with the sentence it rests on, makes it configurable where cheap, and reports the configuration with every result](records/decisions/pdp-open-readings-are-named-and-reported.md)
 - [yacal-validator builds the document from ruamel.yaml's event stream under the exact YAML 1.2.2 Core Schema, checking tags, anchors, nulls, merge keys and keys as nodes](records/decisions/yacal-is-read-from-parser-events.md)
 - [The YACAL writer double-quotes every URI-like string and every Version, and writes infinity and not-a-number as .inf, -.inf, .nan](records/decisions/yacal-writer-quotes-uris-and-writes-special-doubles-as-floats.md)
@@ -1156,6 +1159,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 Superseded or retired: history and what did not work, never current rules.
 
 - acal-pdp reads x500Name by RFC 4514's string form only, rfc822Name as an RFC 5321 Mailbox, ipAddress and dnsName by C.2.3 and C.2.4; a value outside its syntax is a syntax error; x500Name-equal follows RFC 5280 7.1 with RFC 4518 preparation — superseded by [name-type-values-are-parsed-once-in-acal-rules](records/decisions/name-type-values-are-parsed-once-in-acal-rules.md)
+- acal-evaluate exits 0 for any rendered decision, 3 when evaluation reached an unimplemented mandatory feature (a gap), 1 for a refused input, 2 for a tool error; unsupported optional features are not gaps — superseded by [pdp-exit-codes-separate-gaps-from-results-2](records/decisions/pdp-exit-codes-separate-gaps-from-results-2.md)
 - The XACML 4.0 reader's for_validation mode keeps what the model rules still check; xacml-validator uses it, converters do not — superseded by [xacml-reader-has-a-validation-mode-2](records/decisions/xacml-reader-has-a-validation-mode-2.md)
 - All eight packages carry one version; a release is a vX.Y.Z tag on main, made only after CI passes on the pushed commits, with release notes on GitHub; the first release is v0.3.0 — superseded by [packages-share-one-version-and-a-release-tag-2](records/decisions/packages-share-one-version-and-a-release-tag-2.md)
 - XACML conversion is tested on three corpora fetched at pinned commits (AuthzForce's 3.0 tests, the OASIS 1.0/1.1 and 2.0 conformance tests), against expectations tables that justify every non-default outcome, with the 1.x and 2.0 suites, and the 2.0 suite and AuthzForce's 3.0 copies of it, as each other's oracles — superseded by [xacml-conversion-is-tested-against-the-conformance-corpora-3](records/decisions/xacml-conversion-is-tested-against-the-conformance-corpora-3.md)
@@ -1170,6 +1174,7 @@ Superseded or retired: history and what did not work, never current rules.
 - Conversion drops an XPath declaration that governs nothing, converts XPath 1.0 to 2.0 where every governed expression is in a location-path subset that means the same under stated preconditions, and fails otherwise; validation always fails an unsupported declaration — superseded by [xpath-declarations-are-judged-by-the-output-4](records/decisions/xpath-declarations-are-judged-by-the-output-4.md)
 - Supplementary checks enforce typing and resolve short identifiers strictly; bag versus single value is decided from one function-signature table that the readers' bridging also uses — superseded by [expression-checks-come-from-one-function-signature-table](records/decisions/expression-checks-come-from-one-function-signature-table.md)
 - A value changed so the output conforms is a content change, reported as kind, old and new, apart from the notes about how the source's meaning was carried across — superseded by [conversions-report-content-changes-apart-2](records/decisions/conversions-report-content-changes-apart-2.md)
+- Supplementary checks resolve short identifiers strictly and check every expression's kind, data type and references from one function-signature table, which the readers also use — superseded by [expression-checks-come-from-one-function-signature-table-2](records/decisions/expression-checks-come-from-one-function-signature-table-2.md)
 - Foreign readers bridge bags to single-value functions through one module; XACML 3.0 XPath functions handed a bag are lifted; the XACML 4.0 hub reader never bridges — superseded by [readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2](records/decisions/readers-of-foreign-languages-bridge-bags-and-lift-xpath-functions-2.md)
 - An identifier a spoke supplies or a reader invents stays if valid (RFC 8141 syntax for urn:); otherwise attribute, policy, category and notice ids are qualified with a base, issuers encoded as XML Names, others refused — superseded by [spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3](records/decisions/spoke-identifiers-stay-if-valid-and-are-qualified-otherwise-3.md)
 - XACML 3.0 conversion is tested on AuthzForce's ~500 test policies, fetched at a pinned commit (never committed), against an expectations table that justifies every non-default outcome — superseded by [xacml-conversion-is-tested-against-the-authzforce-corpus-2](records/decisions/xacml-conversion-is-tested-against-the-authzforce-corpus-2.md)

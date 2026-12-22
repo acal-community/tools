@@ -100,7 +100,7 @@ Standard output is one JSON object with two members:
 | Code | Meaning |
 |---|---|
 | 0 | A Response was rendered: any Decision, Indeterminate included. |
-| 3 | A Response was rendered, but the evaluation reached a mandatory feature this evaluator does not implement yet. `gaps` names it, and the Decision is the one the specification gives for an unsupported function (Indeterminate, processing-error, Section 8.17.1). |
+| 3 | A Response was rendered, but the evaluation reached a mandatory feature this evaluator does not implement yet. `gaps` names it. A gap in a policy's own content makes that policy Indeterminate with processing-error, as Section 8.17.1 treats an unsupported function; one reached only during evaluation (a regular expression from the request) is the Indeterminate of the expression that reached it, so the Decision may be any (R38). |
 | 1 | An input was refused: it is not XACML 4.0, JACAL or YACAL, cannot be read, or fails validation (with the default `--invalid refuse`). |
 | 2 | Tool error: a file or the specification files could not be read. |
 
