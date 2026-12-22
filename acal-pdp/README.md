@@ -163,7 +163,10 @@ code at the place it applies.
    - The status is processing-error if every error is a static type error (by the validator's
      rule identifier), and syntax-error otherwise. A DataType stated on a literal that differs
      from the type its position expects (Section 7.15 rule 3) is a static type error in every
-     serialization; a value written in a form its data type does not have is a syntax error.
+     serialization. So is a native JSON or YAML literal (boolean, integer, float) at an
+     argument whose type is another: it keeps its fixed data type (7.15 rule 2(b), 7.16). A
+     string written where the type has a native form (`"5"` for an integer), or a value in a
+     form its data type does not have, is a syntax error.
    - A value outside its data type's lexical space, or a form XACML 4.0 forbids, that the XML
      reader stops at is invalid syntax too, so the answer is the same in all three
      serializations, with or without `--no-validate`.

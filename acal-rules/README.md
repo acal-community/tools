@@ -31,9 +31,9 @@ quantified variables, and shared variables and policies defined in the document 
 | `function-arity` | the wrong number of arguments |
 | `function-argument-kind` | a `Function` object anywhere but a higher-order function's first argument, or one naming a function it cannot apply |
 | `higher-order-function-one-bag` | `any-of`, `all-of` or `map` without exactly one bag after the function |
-| `function-argument-datatype` | an argument whose stated data type is not the one the function takes |
+| `function-argument-datatype` | an argument whose stated data type is not the one the function takes, including a native JSON or YAML literal (boolean, integer, float), which keeps its fixed data type (Core 7.15 rule 2(b), 7.16) |
 | `boolean-expression-datatype` | a `Condition`, `Target` or quantified `Iterant` whose data type is not Boolean |
-| `value-representation-matches-datatype` | a bare value that cannot be written for the type its context gives it, such as the string `"5"` where `integer-add` takes an integer |
+| `value-representation-matches-datatype` | a bare string that cannot be written for the type its context gives it, such as `"5"` where `integer-add` takes an integer. A native literal of another fixed type at a function argument, parameter argument or Iterant is a type error of that position instead (`function-argument-datatype`, `parameter-datatype-agreement`, `boolean-expression-datatype`) |
 | `parameter-bag-agreement`, `parameter-datatype-agreement` | an argument or parameter default that disagrees with the parameter's `IsBag` or `DataType` |
 | `variable-reference-resolves` | a `VariableReference` naming no variable, parameter or quantified variable in scope |
 | `variable-reference-acyclic` | a variable definition that refers back to itself |
@@ -50,7 +50,7 @@ expression whose kind or type depends on something outside the document is left 
 
 | Rule | Reports | Text |
 |---|---|---|
-| `value-representation-matches-datatype` | also: a string outside its type's lexical space (`" 42"`, `2026-02-30`, an `x500Name` not in RFC 4514's form), a float where YACAL needs an integer scalar, an octal or hexadecimal scalar under Double, a structured value under a lexical type, an omitted attribute `DataType` (string) against a native number or boolean | ACAL Annex C.2.1 to C.2.4, C.2.6, 7.15, 7.29; JACAL 5.2.2.1; YACAL 5.4.4 |
+| `value-representation-matches-datatype` | also: a string outside its type's lexical space (`" 42"`, `2026-02-30`, an `x500Name` not in RFC 4514's form), where a parent states the `DataType` (a request attribute's values, a typed assignment): a float where YACAL needs an integer scalar and a native number or boolean against another type; an octal or hexadecimal scalar under Double, a structured value under a lexical type, an omitted attribute `DataType` (string) against a native number or boolean | ACAL Annex C.2.1 to C.2.4, C.2.6, 7.15, 7.29; JACAL 5.2.2.1; YACAL 5.4.4 |
 | `typed-value-form` | a standard Boolean or String in the `{DataType, Value}` form (also by short identifier), an Integer whose typed `Value` is not a string, a typed `Value` outside the lexical space, a non-finite typed Double in YACAL | JACAL 5.2.2.1; YACAL 5.4.4 |
 | `identifier-form` | an `IdentifierType` value that is neither an absolute URI, a short identifier name, nor a bracketed form | ACAL 7.1.2.3.8; JACAL 5.1.2.1 |
 | `yacal-quoting` | a URI or version written as a plain YAML scalar | YACAL 5.1.3, 5.3.3 |

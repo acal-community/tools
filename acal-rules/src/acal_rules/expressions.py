@@ -64,6 +64,20 @@ def _is_designator_or_selector(key: str) -> bool:
     return key.endswith("AttributeDesignator") or key.endswith("AttributeSelector")
 
 
+
+def _native_literal_type(value: Any) -> str | None:
+    """The fixed data type of a native JSON or YAML literal, or None for anything else: a
+    boolean is Boolean, an integer Integer, any other number Double (JACAL 5.2.2.1 items 1 to 3,
+    YACAL 5.4.4.1 to 5.4.4.3). Where an integer stands for a Double (an inherited Double), no
+    contradiction is found, so the Integer here is never compared with Double."""
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "double"
+    return None
+
 class _Env:
     """Variables in scope: name → a fixed kind, or a definition to resolve on demand."""
 
@@ -297,7 +311,8 @@ class _Checker:
         return inner
 
     def expect_representation(self, expr: Any, expected: str | None, path: str,
-                              what: str, env: "_Env | None" = None) -> None:
+                              what: str, env: "_Env | None" = None,
+                              type_rule: str = "function-argument-datatype") -> None:
         """A bare value must be writable as the type it takes from its context.
 
         A function argument, a quantified Iterant and a parameter's argument each inherit an
@@ -305,6 +320,13 @@ class _Checker:
         string for Integer, Double or Boolean, and a native number or Boolean for anything
         else. (Where the catalog names the parent DataType, the same rule runs over the
         catalog's locations instead.)
+
+        A native literal of a fixed data type (a JSON or YAML boolean, integer or float) keeps
+        that type (Core 7.15 rule 2(b), 7.16; JACAL 5.2.2.1 items 1 to 3; YACAL 5.4.4.1 to
+        5.4.4.3, 5.4.4.5), so one that disagrees with the expected type is a static data type
+        error (Core 8.5, 8.17.2), reported under *type_rule*, the type rule of the position. A
+        string at a position that cannot take one, and a YAML octal or hexadecimal scalar, are
+        faults of the representation (value-representation-matches-datatype).
         """
         # A variable takes its definition's value: follow references to it, and to the shared
         # variable definition a SharedVariableReference selects, with a guard.
@@ -332,6 +354,12 @@ class _Checker:
             return  # the typed form (its own rules check it), or a bag
         full = expected if ":" in expected else DATATYPE_PREFIX + expected
         found = bare_value_contradiction(value, full, getattr(self, "serialization", None))
+        fixed = _native_literal_type(value)
+        if found and fixed is not None and "octal" not in found:
+            self.report(path, type_rule,
+                        f"{what} is a literal of the fixed data type {fixed} ({value!r}), but "
+                        f"{expected} is required.", _SPEC_TYPES)
+            return
         if found:
             self.out.append(ValidationIssue(
                 severity=Severity.ERROR,
@@ -709,7 +737,8 @@ class _Checker:
                              f"The Iterant of {key}", rule="boolean-expression-datatype")
         if key != "Map":
             self.expect_representation(iterant, "boolean", f"{path}.Iterant",
-                                       f"The Iterant of {key}", inner)
+                                       f"The Iterant of {key}", inner,
+                                       type_rule="boolean-expression-datatype")
         self.walk(body.get("Iterant"), f"{path}.Iterant", inner, refs, "Iterant")
 
     def _check_parameter_defaults(self, owner: dict, path: str, env: _Env, refs: Any) -> None:
@@ -771,7 +800,8 @@ class _Checker:
                 if isinstance(argument, dict) and "NamedArgument" in argument else argument
             self.expect_representation(expression, self._parameter_type(param, callee_refs),
                                        f"{path}.Argument[{i}]",
-                                       f"The argument for parameter {param.get('Name')!r}", env)
+                                       f"The argument for parameter {param.get('Name')!r}", env,
+                                       type_rule="parameter-datatype-agreement")
             # A Value argument's DataType is the catalog's argument-datatype-agreement rules.
             if not (isinstance(expression, dict) and "Value" in expression):
                 self.expect_type(self.dtype(argument, env, refs),

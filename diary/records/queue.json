@@ -206,5 +206,18 @@
     "state": "open",
     "subject": "pdp-exit-codes-separate-gaps-from-results",
     "suspects": []
+  },
+  {
+    "by": "native-literals-keep-their-fixed-type",
+    "evidence": "`value-representation-matches-\ndatatype` also covers a bare value in a function argument, a quantified Iterant and a parameter's\nargument: its expected type comes from the table there.",
+    "found_by": "capture",
+    "id": "q-0018",
+    "opened_at": "71b89b9760faf54f5fd3e6693e485a80237bccf9",
+    "outcome": null,
+    "reason": null,
+    "source": null,
+    "state": "open",
+    "subject": "expression-checks-come-from-one-function-signature-table",
+    "suspects": []
   }
 ]

@@ -40,8 +40,8 @@ why = "A string value passed to integer-add, which takes integers (ACAL Annex C.
 
 ["conformance/xacml-3.0-from-2.0-ct/mandatory/IIE003"]
 expect = "pass"
-reference = { file = "IIE003PolicyId2.xml", rules = ["value-representation-matches-datatype"] }
-why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch, as the case describes."
+reference = { file = "IIE003PolicyId2.xml", rules = ["function-argument-datatype"] }
+why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch, as the case describes: an integer literal where string-equal takes a string, a static type error (ACAL 7.15, 8.5)."
 
 ["conformance/others/RuleId.Uniqueness"]
 expect = "fail"

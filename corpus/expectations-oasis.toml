@@ -44,8 +44,8 @@ why = "A string value passed to integer-add, which takes integers (ACAL Annex C.
 
 [IIE003]
 expect = "pass"
-reference = { file = "IIE003PolicyId2.xml", rules = ["value-representation-matches-datatype"] }
-why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch the test is about."
+reference = { file = "IIE003PolicyId2.xml", rules = ["function-argument-datatype"] }
+why = "The root policy set is valid; the referenced IIE003PolicyId2 holds the type mismatch the test is about: an integer literal where string-equal takes a string, a static type error (ACAL 7.15, 8.5)."
 
 [IIIF005]
 expect = "refused"

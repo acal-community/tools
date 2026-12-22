@@ -1098,6 +1098,7 @@ The JACAL composed root schema references `*TypeTree` names (e.g., `XPathPolicyD
 
 # Index of the other entries in force
 
+- [A native JSON or YAML literal (boolean, integer, float) at a function argument, parameter argument or Iterant of another type is a static data type error, reported under that position's type rule; a string where the type has a native form stays a representation error](records/decisions/native-literals-keep-their-fixed-type.md)
 - [acal-pdp takes the string inputs of every normalization-sensitive Annex C operation in NFC (Core 8.1.1): equality, ordering, starts/ends/contains, substring positions, from-string conversions, set membership, regular expressions (subject and expression), the rfc822Name-match pattern; the insensitive ones keep the written strings](records/decisions/pdp-normalization-sensitive-operations-take-nfc.md)
 - [User-facing docs and CLI help lead with XACML 1.0-3.0 migration, conversion between the ACAL serializations and validation; ALFA and Cedar appear only as optional importers, marked alpha; further languages are being considered for the future](records/decisions/docs-lead-with-xacml-migration-and-acal-2.md)
 - [x500Name (RFC 4514 form only), rfc822Name (RFC 5321 Mailbox), ipAddress and dnsName are parsed by acal_rules.names, which the validators and acal-pdp share; conversion writes an XACML x500Name in RFC 1779/2253 form in RFC 4514 form as a content change, and refuses any other value outside its type's syntax](records/decisions/name-type-values-are-parsed-once-in-acal-rules.md)

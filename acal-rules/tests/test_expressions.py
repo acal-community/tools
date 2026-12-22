@@ -480,17 +480,21 @@ def test_bare_string_cannot_be_an_integer_argument():
                               "Policy.CombinerInput[0].Rule.Condition.Apply.Argument[1].Apply.Argument[1]")]
 
 
-@pytest.mark.parametrize("bare, fn, ok", [
-    (5, "integer-is-in", True), (5.5, "double-equal", True), ("5", "string-equal", True),
-    ("2026-01-01", "date-equal", True), (True, "boolean-equal", True),
-    ("true", "boolean-equal", False), (5, "string-equal", False), (True, "integer-equal", False),
+@pytest.mark.parametrize("bare, fn, rule", [
+    (5, "integer-is-in", None), (5.5, "double-equal", None), ("5", "string-equal", None),
+    ("2026-01-01", "date-equal", None), (True, "boolean-equal", None),
+    # A string where the type has a native form is a fault of the representation.
+    ("true", "boolean-equal", "value-representation-matches-datatype"),
+    # A native literal keeps its fixed data type (Core 7.15 rule 2(b), 7.16): a static type error.
+    (5, "string-equal", "function-argument-datatype"),
+    (True, "integer-equal", "function-argument-datatype"),
 ])
-def test_bare_value_forms(bare, fn, ok):
+def test_bare_value_forms(bare, fn, rule):
     from acal_rules.functions import SIGNATURES
     sig = SIGNATURES[FN + fn]
     other = DESIGNATOR if sig.kind_at(1) == "bag" else {"Value": bare}
-    found = "value-representation-matches-datatype" in rules(policy(apply(fn, {"Value": bare}, other)))
-    assert found is not ok
+    found = set(rules(policy(apply(fn, {"Value": bare}, other))))
+    assert found == ({rule} if rule else set())
 
 
 def test_bare_value_into_a_higher_order_function_takes_the_applied_type():
@@ -630,7 +634,7 @@ def test_parameter_types_resolve_in_the_callee_scope():
 def test_bare_value_reached_through_a_variable_is_checked():
     doc = policy(apply("integer-equal", var("x"), typed("1", "integer")),
                  variables={"x": {"Value": False}})
-    assert rules(doc) == ["value-representation-matches-datatype"]
+    assert rules(doc) == ["function-argument-datatype"]
     doc = policy(apply("integer-equal", var("y"), typed("1", "integer")),
                  variables={"y": var("x"), "x": {"Value": 5}})
     assert rules(doc) == []
@@ -655,7 +659,7 @@ def test_bare_value_through_a_shared_variable_takes_its_use_type():
     use = policy(apply("integer-equal", {"SharedVariableReference": {"Id": "urn:example:sv"}},
                        {"Value": 1}))
     assert rules(use, extra_docs=[_shared("1", {"Value": False})]) == [
-        "value-representation-matches-datatype"]
+        "function-argument-datatype"]
     assert rules(use, extra_docs=[_shared("1", {"Value": 1})]) == []
 
 
@@ -664,3 +668,54 @@ def test_unresolvable_shared_reference_without_arguments_is_incomplete():
                        value()))
     assert rule_ids(use, extra_docs=[_shared("1", DESIGNATOR), _shared("1.0", DESIGNATOR)]) == [
         "acal-skip:parameter-bag-agreement"]
+
+
+# -- a native literal keeps its fixed data type: a static type error, not a representation one --
+
+@pytest.mark.parametrize("condition, path", [
+    # A JSON integer as the second argument of a string comparison.
+    (apply("string-equal", value("a"), {"Value": 5}), "Apply.Argument[1]"),
+    # A JSON boolean as the first argument of n-of (Integer).
+    (apply("n-of", {"Value": True}, value(True)), "Apply.Argument[0]"),
+    # A float as an argument of integer-greater-than.
+    (apply("integer-greater-than", {"Value": 1.5}, {"Value": 1}), "Apply.Argument[0]"),
+    # Integers as the second and third arguments of ternary-if (Boolean).
+    (apply("ternary-if", value(True), {"Value": 1}, value(False)), "Apply.Argument[1]"),
+    # A JSON integer as a member of a string-bag, inside a nested Apply.
+    (apply("string-is-in", value("a"), apply("string-bag", value("a"), {"Value": 7})),
+     "Apply.Argument[1].Apply.Argument[1]"),
+    # Through a higher-order function: the applied function's parameter type.
+    (apply("any-of", function("string-equal"), {"Value": 5}, apply("string-bag", value("a"))),
+     "Apply.Argument[1]"),
+])
+def test_a_native_literal_of_another_fixed_type_is_a_function_argument_type_error(condition, path):
+    assert findings(policy(condition)) == [
+        ("function-argument-datatype", f"Policy.CombinerInput[0].Rule.Condition.{path}")]
+
+
+def test_both_integers_of_ternary_if_are_reported():
+    doc = policy(apply("ternary-if", value(True), {"Value": 1}, {"Value": 0}))
+    assert rules(doc) == ["function-argument-datatype"] * 2
+
+
+def test_a_native_literal_for_a_parameter_of_another_type_is_a_parameter_type_error():
+    assert rules(_bundle_with_shared({"Value": 5})) == ["parameter-datatype-agreement"]
+
+
+def test_a_native_literal_iterant_of_another_type_is_a_boolean_expression_type_error():
+    q = {"ForAny": {"VariableId": "v", "Domain": DESIGNATOR, "Iterant": {"Value": 5}}}
+    assert "boolean-expression-datatype" in rules(policy(apply("boolean-equal", {"ForAny": q}, value(True))))
+    assert "value-representation-matches-datatype" not in rules(
+        policy(apply("boolean-equal", {"ForAny": q}, value(True))))
+
+
+@pytest.mark.parametrize("bare, fn", [
+    ("5", "integer-equal"), ("1.5", "double-equal"), ("true", "boolean-equal")])
+def test_a_string_where_the_type_has_a_native_form_stays_a_representation_error(bare, fn):
+    assert rules(policy(apply(fn, {"Value": bare}, {"Value": bare}))) == [
+        "value-representation-matches-datatype"] * 2
+
+
+def test_an_integer_for_a_double_is_a_double():
+    # JACAL 5.2.2.1 item 2: an integer whose inherited type is Double is a Double.
+    assert rules(policy(apply("double-equal", {"Value": 5}, {"Value": 5.5}))) == []
