@@ -55,14 +55,14 @@ explains it), and validation prints:
 
 ```text
 PASS  YACAL v1.0 (YAML) — /tmp/records.yaml
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
         Constraints: 45/45 evaluated
 ```
 
 ## Where the schemas come from
 
 By default every validator checks against the ACAL 1.0 committee specification draft (the
-`v1.0-csd02` tag of the [specification repository](https://github.com/oasis-tcs/xacml-spec)),
+`v1.0-csd02` tag of the [specification repository](https://github.com/oasis-tcs/acal-spec)),
 downloaded on first use and cached under `~/.cache/<validator>/schemas`. Each result names the
 schemas it used, so a result can always be traced to a specification version.
 

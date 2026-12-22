@@ -87,7 +87,7 @@ To change the source, create `yacal-validator.toml` in your working directory (o
 
 ```toml
 [schemas]
-source = "https://github.com/oasis-tcs/xacml-spec"
+source = "https://github.com/oasis-tcs/acal-spec"
 branch = "v1.0-csd02"   # the default; any other reference draws a warning
 ```
 

@@ -65,7 +65,7 @@ For PEP implementations using JACAL (JSON) format, the [`acal-core-json-pdp-api-
   ```console
   $ cat acal-core-json-v1.0-schema.json | jq -f acal-core-json-pdp-api-schema-filter.jq > acal-core-json-v1.0-pdp-api-schema.json
   ```
-  `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the output (minimal PDP API) JSON schema to be used.
+  `acal-core-json-v1.0-schema.json` here is the full standard JACAL schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/acal-spec), and `acal-core-json-v1.0-pdp-api-schema.json` is the output (minimal PDP API) JSON schema to be used.
 
 #### PDP API XML Schema
 For PEP implementations using XACML (XML) format, the [`acal-core-xml-pdp-api-schema-filter.xsl`](acal-core-xml-pdp-api-schema-filter.xsl) file is an XSLT 3.0 stylesheet to be used with an XSLT engine (e.g. SAXON) to produce the minimal schema required for supporting the PDP API's (cf. `PDP_API` UML package in ACAL Core specification's Annex G) Request/Response in XACML format.
@@ -74,7 +74,7 @@ For PEP implementations using XACML (XML) format, the [`acal-core-xml-pdp-api-sc
   ```console
   $ java -jar saxon-he-13.0.jar -xsl:acal-core-xml-pdp-api-schema-filter.xsl -s:acal-core-xml-v4.0-schema.xsd -o:acal-core-xml-v4.0-pdp-api-schema.xsd
   ```
-  `acal-core-xml-v4.0-schema.xsd` here is the full standard XACML schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/xacml-spec), and `acal-core-xml-v4.0-pdp-api-schema.xsd` is the output (minimal PDP API) XML schema to be used.
+  `acal-core-xml-v4.0-schema.xsd` here is the full standard XACML schema file available from OASIS and on [XACML TC Github repository](https://github.com/oasis-tcs/acal-spec), and `acal-core-xml-v4.0-pdp-api-schema.xsd` is the output (minimal PDP API) XML schema to be used.
 
   **Python alternative (no Java).** [`acal-core-xml-pdp-api-schema-filter.py`](acal-core-xml-pdp-api-schema-filter.py) applies the same filter, keeping the same declarations, using only the Python standard library (3.9 or later):
   ```console

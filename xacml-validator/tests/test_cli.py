@@ -97,12 +97,12 @@ def test_a_moving_reference_draws_a_warning(
     )
 
     (tmp_path / "xacml-validator.toml").write_text(
-        f'[schemas]\nsource = "https://github.com/oasis-tcs/xacml-spec"\nbranch = "{branch}"\n',
+        f'[schemas]\nsource = "https://github.com/oasis-tcs/acal-spec"\nbranch = "{branch}"\n',
         encoding="utf-8",
     )
     monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(main, ["--json", str(FIXTURES / "valid" / "policy-simple.xml")])
     data = json.loads(result.output)
-    assert data["schema_source"] == f"https://github.com/oasis-tcs/xacml-spec @ {shown}"
+    assert data["schema_source"] == f"https://github.com/oasis-tcs/acal-spec @ {shown}"
     assert set(refs) == {fetched}
     assert ("schemas:unpinned-reference" in [i["rule_id"] for i in data["issues"]]) is warned

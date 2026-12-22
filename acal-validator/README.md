@@ -40,7 +40,7 @@ One file configures every serialization: `acal-validator.toml` in the current di
 
 ```toml
 [schemas]
-source = "https://github.com/oasis-tcs/xacml-spec"   # or a local spec checkout, read in place
+source = "https://github.com/oasis-tcs/acal-spec"   # or a local spec checkout, read in place
 branch = "v1.0-csd02"   # the default; a branch such as "main" draws a warning
 ```
 

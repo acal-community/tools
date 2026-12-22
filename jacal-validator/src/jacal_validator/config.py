@@ -11,7 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_DEFAULT_SOURCE = "https://github.com/oasis-tcs/xacml-spec"
+_DEFAULT_SOURCE = "https://github.com/oasis-tcs/acal-spec"
 # The published specification draft this release is tested against: the tag CI pins, and the
 # commit it resolved to when this release was made. Schemas are fetched by the commit, which
 # cannot change; a tag can be re-pointed. A downloaded copy cached under the commit therefore

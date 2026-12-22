@@ -13,7 +13,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_DEFAULT_SOURCE = "https://github.com/oasis-tcs/xacml-spec"
+_DEFAULT_SOURCE = "https://github.com/oasis-tcs/acal-spec"
 # The published release every validator is tested against. Each validator fetches it by the
 # commit the tag pointed to, and warns on any other reference.
 _DEFAULT_BRANCH = "v1.0-csd02"

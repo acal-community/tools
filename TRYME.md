@@ -154,7 +154,7 @@ Each passes:
 
 ```text
 PASS  YACAL v1.0 (YAML) — chart-policy.yaml
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
         Constraints: 45/45 evaluated
 ```
 
@@ -171,7 +171,7 @@ acal-validate chart-policy-broken.yaml
 
 ```text
 FAIL  YACAL v1.0 (YAML) — chart-policy-broken.yaml  (1 error)
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
 
   [ERR 01]  'Allow' is not one of ['Permit', 'Deny']
            Location : $.Policy.CombinerInput[0].Rule.Effect

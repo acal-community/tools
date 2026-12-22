@@ -72,7 +72,7 @@ def main(
       ~/.config/acal-validator/config.toml
 
       [schemas]
-      source = "https://github.com/oasis-tcs/xacml-spec"   # or a local spec checkout
+      source = "https://github.com/oasis-tcs/acal-spec"   # or a local spec checkout
       branch = "v1.0-csd02"   # the default; a branch such as "main" draws a warning
 
     The validators' own configuration files are not read by acal-validate.

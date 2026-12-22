@@ -76,7 +76,7 @@ def main(
       ~/.config/jacal-validator/config.toml
 
       [schemas]
-      source = "https://github.com/oasis-tcs/xacml-spec"
+      source = "https://github.com/oasis-tcs/acal-spec"
       branch = "v1.0-csd02"   # the default; a branch such as "main" draws a warning
     """
     # By content, not extension: a document is refused only when it holds another

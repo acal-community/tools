@@ -20,7 +20,7 @@ The first line is the verdict.
 ```text
 $ acal-validate records-policy.json
 PASS  JACAL v1.0 (JSON) — records-policy.json
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
         Constraints: 45/45 evaluated
 ```
 
@@ -30,7 +30,7 @@ the document) and the rule it breaks:
 ```text
 $ acal-validate broken.yaml
 FAIL  YACAL v1.0 (YAML) — broken.yaml  (1 error)
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
 
   [ERR 01]  'Version' is a required property
            Location : $.Policy
@@ -44,7 +44,7 @@ warning says which check, and how to complete it:
 ```text
 $ acal-validate with-reference.yaml
 INCOMPLETE  YACAL v1.0 (YAML) — with-reference.yaml  (1 constraint not evaluated — see the warnings)
-        Schemas: https://github.com/oasis-tcs/xacml-spec @ v1.0-csd02 (commit 4313f0fa80af)
+        Schemas: https://github.com/oasis-tcs/acal-spec @ v1.0-csd02 (commit 4313f0fa80af)
         Constraints: 44/45 evaluated  ·  1 skipped
 
   [WRN 01]  Constraint 'policyreference-argument-datatype-agreement': PolicyReference 'urn:example:policy:records' at $.Policy.CombinerInput[0].PolicyReference resolves to an external definition; cross-document DataType agreement not checked. Use --include to provide the definition file.
