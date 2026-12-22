@@ -194,9 +194,21 @@ code at the place it applies.
     Response uses absolute URIs only (Section 8.19).
 11. **R11 Unsupported and not yet implemented**, as listed above.
 12. **R12 Implicit timezone** is `Z` unless configured (Annex C.2 leaves it to the PDP).
-13. **R13 Normalization.**
-    - String and anyURI comparisons, and Issuer matching, behave as if both strings were NFC
-      (Section 8.1.1).
+13. **R13 Normalization.** Section 8.1.1: each normalization-sensitive operation behaves as if
+    it normalized its input strings to NFC. An operation is sensitive if its output depends on
+    its inputs' normalization (a textual output only if it stays different when normalized).
+    - Sensitive, so their string inputs are taken in NFC: string and anyURI equality,
+      `string-equal-ignore-case` (NFC, then lower case, then string-equal), the string
+      orderings and `string-minimum`/`-maximum`, starts-with, ends-with and contains (R22),
+      substring (R23), the `*-from-string` conversions (R40), the string and anyURI bag and set
+      functions (by string-equal), every `*-regexp-match` (both the subject and the
+      expression), the pattern of `rfc822Name-match`, and Issuer matching.
+    - Not sensitive, so left as written: `string-normalize-space` (NFC neither creates nor
+      removes XML white space), `string-concatenate` (the NFC of a concatenation of NFC strings
+      is the NFC of their concatenation), the `string-from-*` conversions (the original string, or
+      a canonical form in ASCII), `rfc822Name-equal` (ASCII by RFC 5321), and `x500Name-equal`
+      and `x500Name-match` (RFC 4518 already applies NFKC). `string-normalize-to-lower-case`
+      takes NFC input, for agreement with ignore-case.
     - Identifiers are compared codepoint by codepoint without normalization (Section 8.18).
 14. **R14 Request errors.**
     - `MultiRequests` is Indeterminate with processing-error: Section 7.40 requires
@@ -225,8 +237,9 @@ code at the place it applies.
 22. **R22 starts-with, ends-with and contains** test "as defined for string-equal", which
     behaves as if both strings were NFC (Section 8.1.1, R13): both strings are taken in NFC
     first. (The NFC of a prefix need not be a prefix of the NFC of the whole.)
-23. **R23 Substring positions** count characters (code points) in the string as it is, not
-    normalized.
+23. **R23 Substring positions** count characters (code points) in the input taken in NFC, and
+    the result is part of that form: the first character of `e` + U+0301 + `x` is U+00E9
+    (Section 8.1.1, R13).
 24. **R24 An invalid regular expression** (XF 3.1 err:FORX0002) is an operational error of the
     function: processing-error.
 25. **R25 Canonical double.** XS 1.1 3.3.5.2 gives doubleCanonicalMap as one mapping that does not
@@ -269,6 +282,11 @@ code at the place it applies.
     reads the month property and the year-month fragment map, which a dayTimeDuration does not
     have; the evident intent is followed: the sign and the day-time fragments of the seconds
     (`P1DT12H`, `PT0S` for zero).
+40. **R40 Conversions from string and literals.** A `*-from-string` function applies its type's
+    lexical mapping to the NFC of its input, since NFC can move text into or out of a lexical
+    space (U+037E is `;`, which an x500Name value must escape; U+1FEF is `` ` ``, which an
+    RFC 5321 Atom may hold). A literal in a document is read as written: its lexical form is not
+    an operation of Annex C, and the validators read it so.
 
 ## Tests
 
@@ -279,7 +297,7 @@ code at the place it applies.
 `test_status.py` (8.17, D.8, C.2.6), `test_functions.py` (C.3, 8.6), `test_date_arithmetic.py`
 (C.3.7), `test_strings.py` (C.3.9), `test_higher_order.py` (C.3.12, 7.16), `test_regex.py`
 (C.3.13), `test_aggregates.py` (C.3.14), `test_names.py` (C.2.1 to C.2.4, C.3.1, C.3.15),
-`test_values.py` (7.15, C.2), `test_cli.py` (the interface).
+`test_normalization.py` (8.1.1), `test_values.py` (7.15, C.2), `test_cli.py` (the interface).
 
 [`corpus/test_decisions.py`](../corpus/test_decisions.py) is the independent check. It converts
 the OASIS XACML 1.x and 2.0 conformance suites and AuthzForce's XACML 3.0 tests, writes each in

@@ -94,9 +94,16 @@ for _t in ("string", "boolean", "integer", "double", "date", "time", "dateTime",
     _put(f"{_t}-equal", lambda ctx, a, b: _bool(equal(a, b, ctx.tz)))
 
 
+def _lower(text: str) -> str:
+    """string-normalize-to-lower-case (fn:lower-case) of the input taken in NFC (Section 8.1.1)."""
+    return nfc(text).lower()
+
+
 def _equal_ignore_case(ctx: Ctx, a: Value, b: Value) -> Value:
-    # Equal by string-equal after string-normalize-to-lower-case of both (fn:lower-case).
-    return _bool(nfc(a.v.lower()) == nfc(b.v.lower()))
+    # Equal by string-equal after string-normalize-to-lower-case of both. Normalization-sensitive
+    # (Section 8.1.1): the inputs are taken in NFC before lower-casing, and string-equal compares
+    # the results as if NFC.
+    return _bool(nfc(_lower(a.v)) == nfc(_lower(b.v)))
 
 
 _put("string-equal-ignore-case", _equal_ignore_case)
@@ -246,7 +253,7 @@ def _integer_to_double(ctx: Ctx, a: Value) -> Value:
 
 
 _put("string-normalize-space", lambda ctx, a: Value("string", a.v.strip(_XML_SPACE), None))
-_put("string-normalize-to-lower-case", lambda ctx, a: Value("string", a.v.lower(), None))
+_put("string-normalize-to-lower-case", lambda ctx, a: Value("string", _lower(a.v), None))
 _put("double-to-integer", _double_to_integer)
 _put("integer-to-double", _integer_to_double)
 
@@ -407,9 +414,12 @@ _STRING_TYPES = ("boolean", "integer", "double", "time", "date", "dateTime", "an
 
 def _from_string(dt: str) -> Callable[..., Value]:
     def convert(ctx: Ctx, a: Value) -> Value:
-        # The lexical mapping of the data type, as for a literal: text outside the lexical
-        # space is syntax-error (no whitespace is trimmed, C.2.6).
-        value = parse_lexical(dt, a.v)
+        # The lexical mapping of the data type: text outside the lexical space is syntax-error
+        # (no whitespace is trimmed, C.2.6). Normalization-sensitive (Section 8.1.1): NFC can
+        # turn a character outside a lexical space into one inside it, or the reverse (U+037E
+        # becomes ";", U+1FEF "`"), so the mapping is applied to the input taken in NFC.
+        # Reading R40: a literal in a document is read as written, as the validators read it.
+        value = parse_lexical(dt, nfc(a.v))
         if dt == "integer":
             return ctx.integer(value.v, "integer-from-string")
         return value
@@ -446,8 +456,10 @@ _put("anyURI-contains", lambda ctx, a, b: _bool(nfc(b.v) in nfc(_text(a))))
 
 def _substring(ctx: Ctx, a: Value, begin: Value, end: Value) -> Value:
     """Positions count characters (code points) from zero; an end of -1 is the end of the
-    string (reading R23: positions in the string as it is, not normalized)."""
-    text = _text(a)
+    string. Normalization-sensitive (Section 8.1.1): "e" + U+0301 and U+00E9 have different
+    first characters, which stay different when normalized; so the positions count in the
+    input taken in NFC, and the result is part of that (reading R23)."""
+    text = nfc(_text(a))
     n, b, e = len(text), begin.v, end.v
     if not 0 <= b <= n or not (e == -1 or b <= e <= n):
         raise processing_error(f"substring: the positions {b} and {e} are out of bounds for a "
@@ -463,7 +475,10 @@ _put("anyURI-substring", _substring)
 
 def _regexp(ctx: Ctx, a: Value, pattern: Value) -> Value:
     try:
-        return _bool(matches(_regexp_subject(a), pattern.v))
+        # Normalization-sensitive (Section 8.1.1): the subject and the expression are both taken
+        # in NFC. NFC maps no character to a regular expression metacharacter, so the
+        # expression's syntax is the one written.
+        return _bool(matches(nfc(_regexp_subject(a)), nfc(pattern.v)))
     except RegexInvalid as exc:
         # Reading R24: an invalid regular expression (XF err:FORX0002) is an operational error
         # of the function, processing-error.
@@ -487,7 +502,8 @@ for _t in ("string", "anyURI", "ipAddress", "dnsName", "rfc822Name", "x500Name")
 # --- C.3.15 Special match functions -------------------------------------------------------------
 
 _put("x500Name-match", lambda ctx, a, b: _bool(names.x500_match(a.v, b.v)))
-_put("rfc822Name-match", lambda ctx, a, b: _bool(names.rfc822_match(a.v, b.v)))
+# The pattern is a string, taken in NFC (Section 8.1.1); the rfc822Name is ASCII (RFC 5321).
+_put("rfc822Name-match", lambda ctx, a, b: _bool(names.rfc822_match(a.v, nfc(b.v))))
 
 
 # --- C.3.10 Bag functions -----------------------------------------------------------------------
