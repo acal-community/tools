@@ -264,7 +264,19 @@ _OPAQUE = ("Body", "ShortIdSet")  # content, and short identifier set definition
 
 def resolve_identifiers(model: dict, sets: ShortIdSets, path: Path) -> dict:
     """A copy of *model* with every IdentifierType value evaluated to an absolute URI, each in the
-    scope of the nearest enclosing policy, shared variable definition or request."""
+    scope of the nearest enclosing policy, shared variable definition or request.
+
+    A document nested deeper than this can follow is refused: an input acceptance limit (Annex
+    C.2.6). Python 3.15's JSON parser reads far deeper nesting than earlier versions did, so the
+    limit can be met here rather than when the file is parsed."""
+    try:
+        return _resolve_identifiers(model, sets, path)
+    except RecursionError:
+        raise InputRefused(path, "It nests deeper than this evaluator can follow (an input "
+                                 "acceptance limit, Annex C.2.6).") from None
+
+
+def _resolve_identifiers(model: dict, sets: ShortIdSets, path: Path) -> dict:
     out = copy.deepcopy(model)
 
     def evaluate(value: str, refs: Any, where: str) -> str:

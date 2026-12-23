@@ -13,9 +13,12 @@ ranges, so nothing depends on what Python's own ``\\s``, ``\\w``, ``.`` or ``$``
 - ``\\s`` is [#x20#x9#xD#xA]; ``\\d`` is \\p{Nd}; ``\\w`` is every character but \\p{P}, \\p{Z}
   and \\p{C}; ``\\i`` and ``\\c`` are the name characters of XML (reading R27).
 - Character class subtraction ``[a-z-[aeiou]]`` is supported.
+- A block escape ``\\p{IsX}`` names a block of the same Unicode version as the categories (17.0,
+  reading R26) by its name with white space removed, hyphens and case kept (XSD 1.1 Part 2;
+  reading R41). The surrogate blocks are not nameable.
 
-A pattern outside this syntax is invalid (XF err:FORX0002), which ``RegexInvalid`` carries.
-A Unicode block escape (``\\p{IsBasicLatin}``) is not implemented yet: ``RegexGap``.
+A pattern outside this syntax is invalid (XF err:FORX0002), which ``RegexInvalid`` carries; so
+is a block name that is not defined (XF 5.6.1.5).
 """
 from __future__ import annotations
 
@@ -23,15 +26,13 @@ import re
 import unicodedata
 from functools import lru_cache
 
+from ._unicode_blocks import BLOCKS
+
 MAX = 0x10FFFF
 Ranges = tuple[tuple[int, int], ...]
 
 
 class RegexInvalid(Exception):
-    pass
-
-
-class RegexGap(Exception):
     pass
 
 
@@ -107,6 +108,13 @@ def _category(name: str) -> Ranges:
         # XSD's C is Cc, Cf, Co and Cn (the surrogate code points are not characters).
         return _norm(r for k in ("Cc", "Cf", "Co", "Cn") for r in cats.get(k, ()))
     return cats.get(name, ())
+
+
+def _block(name: str) -> Ranges | None:
+    """The code points of the block a block escape names, matched exactly (reading R41), or
+    None if no block has that name."""
+    r = BLOCKS.get(name)
+    return None if r is None else _norm(r)
 
 
 # XML 1.0 (Fifth Edition) NameStartChar and NameChar (reading R27).
@@ -292,7 +300,11 @@ class _Translator:
             name = m[1]
             self.i = m.end()
             if name.startswith("Is"):
-                raise RegexGap(f"the Unicode block escape \\{c}{{{name}}}")
+                r = _block(name[2:])
+                if r is None:
+                    # XF 5.6.1.5: a block name the processor's Unicode does not define.
+                    raise self.error(f"an unknown Unicode block {name[2:]!r}")
+                return _complement(r) if c == "P" else r
             if name not in _CATEGORY_NAMES:
                 raise self.error(f"an unknown character category {name!r}")
             r = _category(name)
@@ -368,8 +380,7 @@ class _Translator:
 
 @lru_cache(maxsize=256)
 def compile_pattern(pattern: str) -> re.Pattern:
-    """The compiled translation of an XF 3.1 regular expression, or ``RegexInvalid`` /
-    ``RegexGap``."""
+    """The compiled translation of an XF 3.1 regular expression, or ``RegexInvalid``."""
     translated = _Translator(pattern).translate()
     try:
         return re.compile(translated)
@@ -383,4 +394,4 @@ def matches(text: str, pattern: str) -> bool:
     return compile_pattern(pattern).search(text) is not None
 
 
-__all__ = ["RegexGap", "RegexInvalid", "matches"]
+__all__ = ["RegexInvalid", "matches"]

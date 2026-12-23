@@ -1,0 +1,139 @@
+"""Regenerate acal_pdp/_unicode_blocks.py from the Unicode Character Database's Blocks.txt.
+
+A Unicode block escape (``\\p{IsX}``) in a regular expression of Annex C.3.13 names a block of
+the Unicode Character Database. Python's ``unicodedata`` carries no block property, so the
+blocks are written into a module from Blocks.txt of the Unicode version Python's own
+``unicodedata`` carries, which acal-pdp requires to be the same (reading R26):
+
+    python acal-pdp/scripts/generate_unicode_blocks.py [BLOCKS_TXT]
+
+BLOCKS_TXT is a local copy of Blocks.txt; without it the file is fetched from SOURCE. Moving to
+another Unicode version (a Python whose ``unicodedata`` is newer) means changing VERSION,
+running this script and reviewing the diff.
+
+A block's name in an escape is its name in Blocks.txt with white space (and underbars) removed,
+hyphens and case kept (XSD 1.1 Part 2, block escapes). The three surrogate blocks are left out:
+surrogate code points are not characters (XSD 1.0 Appendix F excludes them).
+"""
+from __future__ import annotations
+
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+VERSION = "17.0.0"
+SOURCE = f"https://www.unicode.org/Public/{VERSION}/ucd/Blocks.txt"
+OUTPUT = Path(__file__).resolve().parents[1] / "src" / "acal_pdp" / "_unicode_blocks.py"
+
+SURROGATE_BLOCKS = ("High Surrogates", "High Private Use Surrogates", "Low Surrogates")
+
+UNICODE_LICENSE = """\
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+"""
+
+_LINE = re.compile(r"^([0-9A-F]{4,6})\.\.([0-9A-F]{4,6});\s*(\S.*?)\s*$")
+
+
+def read_blocks(text: str) -> tuple[str, dict[str, tuple[int, int]]]:
+    """(the file's date, {normalized block name: (first, last)}) from Blocks.txt."""
+    header = text.splitlines()[0]
+    if header != f"# Blocks-{VERSION}.txt":
+        sys.exit(f"expected Blocks-{VERSION}.txt, got {header!r}")
+    date = re.search(r"^# Date: (\S+)", text, re.MULTILINE)
+    blocks: dict[str, tuple[int, int]] = {}
+    for line in text.splitlines():
+        m = _LINE.match(line)
+        if m is None:
+            continue
+        first, last, name = int(m[1], 16), int(m[2], 16), m[3]
+        if name in SURROGATE_BLOCKS:
+            continue
+        normalized = re.sub(r"[\s_]", "", name)
+        if not re.fullmatch(r"[A-Za-z0-9-]+", normalized):
+            sys.exit(f"block name {name!r} cannot be written as an IsBlock escape")
+        if normalized in blocks:
+            sys.exit(f"two blocks normalize to {normalized!r}")
+        blocks[normalized] = (first, last)
+    return (date[1] if date else "unknown"), blocks
+
+
+def render(date: str, blocks: dict[str, tuple[int, int]]) -> str:
+    def ranges(rs) -> str:
+        return "(" + "".join(f"(0x{lo:04X}, 0x{hi:04X}), " for lo, hi in rs).rstrip(" ") + ")"
+
+    license_comment = "\n".join(("# " + line).rstrip() for line in UNICODE_LICENSE.splitlines())
+    out = [
+        '"""The Unicode blocks a block escape (``\\\\p{IsX}``) may name, from Blocks.txt of Unicode',
+        f'{VERSION} ({date}), {SOURCE}.',
+        '',
+        'GENERATED by acal-pdp/scripts/generate_unicode_blocks.py. Do not edit by hand; change the',
+        'script and run it again. The data is the Unicode Character Database\'s, under the Unicode',
+        'License V3 below.',
+        '"""',
+        '',
+        license_comment,
+        '',
+        f'UNICODE_VERSION = "{VERSION}"',
+        '',
+        '# {normalized block name: ((first, last),)}: the name with white space removed, hyphens and',
+        '# case kept. The surrogate blocks are not listed.',
+        'BLOCKS: dict[str, tuple[tuple[int, int], ...]] = {',
+    ]
+    for name, (lo, hi) in sorted(blocks.items(), key=lambda kv: kv[1]):
+        out.append(f'    "{name}": {ranges([(lo, hi)])},')
+    out += ['}', '']
+    return "\n".join(out)
+
+
+def main(argv: list[str]) -> None:
+    if len(argv) > 1:
+        text = Path(argv[1]).read_text(encoding="utf-8")
+    else:
+        with urllib.request.urlopen(SOURCE) as response:  # noqa: S310 (a fixed https URL)
+            text = response.read().decode("utf-8")
+    date, blocks = read_blocks(text)
+    OUTPUT.write_text(render(date, blocks), encoding="utf-8")
+    print(f"wrote {len(blocks)} blocks to {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

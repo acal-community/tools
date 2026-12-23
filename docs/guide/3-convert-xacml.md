@@ -73,8 +73,9 @@ will not match. Each line gives the old value and the new one, and a line after 
 kinds you must change elsewhere. A request converted with the same options gets the same rewrites.
 
 A rule or variable id can be rewritten too (ACAL requires a local identifier, which cannot
-contain `:`), but only the policy itself uses those, so nothing outside it changes; the report
-says so.
+contain `:`), and so can a regular expression that names a Unicode block by a name Unicode has
+since replaced (`\p{IsGreek}` becomes `\p{IsGreekandCoptic}`). Only the policy itself uses
+those, so nothing outside it changes; the report says so.
 
 Relative ids are qualified with a base you choose. The defaults are under
 `https://github.com/acal-community/tools/id/`; to use your own, pass `--id-base`,

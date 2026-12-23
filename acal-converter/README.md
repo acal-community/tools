@@ -288,9 +288,11 @@ Conversion notes (how the source's meaning was carried across):
 | Category | a relative URI (`access-subject`) | an absolute URI | `<--category-base>access-subject` |
 | ObligationId, AdviceId | a relative URI (`webSiteURL`) | an absolute URI | `<--notice-id-base>webSiteURL` |
 | RuleId, VariableId | any URI | a local identifier | characters a local identifier forbids become `.` |
+| A regular expression's block name | XML Schema 1.0's Unicode 3.1 names: `\p{IsGreek}`, `\p{IsCombiningMarksforSymbols}`, `\p{IsPrivateUse}` | a block of its Unicode version (17.0), where these three names are undefined | the same characters in current names: `\p{IsGreekandCoptic}`, `\p{IsCombiningDiacriticalMarksforSymbols}`, and for `IsPrivateUse` a class of `\p{IsPrivateUseArea}` and the two supplementary ranges as literal characters (later Unicode's supplementary blocks are wider). Only a pattern the policy writes: the second argument of a `*-regexp-match`, a literal in the bag a higher-order function applies one to, or the literal a variable referenced there is defined as. Any other string in the policy that holds one of these names is kept, with a conversion note, since its use is not known; a pattern that comes from a request is not changed, so send it in current names. `\P{IsPrivateUse}` inside a character class has no exact rewrite and is refused. XACML 1.x–3.0 and ALFA |
 
 Each is in the conversion report (`content_changes`), and `--provenance` stamps the mappings into
-the document. `--strict` refuses all of them.
+the document. `--strict` refuses all of them. Rule and variable ids and the regular expressions
+the policy writes are used only inside it, so nothing outside the policy changes for them.
 
 No rewrite may land on an identifier the document already uses: if a policy has both `role` and
 `<--id-base>role`, the conversion is refused and asks for another base. One conversion cannot see

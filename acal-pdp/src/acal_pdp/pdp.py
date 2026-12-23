@@ -8,7 +8,7 @@ from typing import Callable
 from acal_rules.shortids import ShortIdSets
 
 from .combining import DENY, INDETERMINATE, NOT_APPLICABLE, PERMIT, Result
-from .config import Config
+from .config import Config, unicode_version_problem
 from .context import RequestContext
 from .errors import Indeterminate, Status, processing_error, syntax_error
 from .expressions import Bundle, Evaluator, Findings
@@ -71,6 +71,9 @@ def request_of(request: Document, sets: ShortIdSets) -> dict:
 
 def evaluate(request: dict, bundle: Bundle, config: Config,
              trace: Callable[[str], None] | None = None) -> Outcome:
+    problem = unicode_version_problem()
+    if problem is not None:
+        raise RuntimeError(problem)
     findings = Findings()
     context = RequestContext(request, config)
     notes: list[str] = []

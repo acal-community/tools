@@ -29,6 +29,7 @@ from ._local_ids import LOCAL_ID_RE, to_local_id
 
 from ..report import ContentChangeWarning
 from ._x500 import legacy_to_rfc4514
+from ._regex_blocks import SupersededBlockError, leftover_note, note as block_note, rewrite_policy
 from ._swapped import SWAPPED_FUNCTIONS
 from ._xacml_identifiers import ERRORS, RESULTS, classify, optional_datatype, remap_identifier
 
@@ -547,8 +548,15 @@ def detect_version(path: str) -> XACMLVersion:
     dialects that get remapped on import. Callers need the distinction to know which
     capability matrix (if any) applies.
     """
-    for _, elem in ET.iterparse(path, events=("start",)):
-        return _version_for_namespace(_extract_ns(elem))
+    events = ET.iterparse(path, events=("start",))
+    try:
+        for _, elem in events:
+            return _version_for_namespace(_extract_ns(elem))
+    finally:
+        # Stopping at the first element leaves the file open until the iterator is collected;
+        # close it now (Python 3.13 and later; 3.15 warns about an unclosed iterator).
+        if hasattr(events, "close"):
+            events.close()
     raise ValueError(f"Empty XACML document: {path!r}")
 
 
@@ -788,6 +796,27 @@ class _Converter:
             warnings.warn(message, UserWarning, stacklevel=3)
         return policy
 
+    def _block_names(self, policy: dict) -> dict:
+        """Literal regular expressions that use a Unicode 3.1 block name ACAL's Unicode does not
+        define, written in current names (``_regex_blocks``): a content change, refused under
+        --strict."""
+        def report(old: str, new: str) -> None:
+            msg = block_note(old, new)
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(f"{msg} Refused under --strict.")
+            warnings.warn(ContentChangeWarning(msg, "regular expression", old, new), stacklevel=4)
+
+        def leftover(text: str) -> None:
+            msg = leftover_note(text)
+            if self._strict:
+                raise XACMLUnsupportedFeatureError(f"{msg} Refused under --strict.")
+            warnings.warn(msg, UserWarning, stacklevel=4)
+        try:
+            rewrite_policy(policy, report, leftover)
+        except SupersededBlockError as exc:
+            raise XACMLUnsupportedFeatureError(str(exc)) from None
+        return policy
+
     def _name_value(self, text: str, data_type: str | None) -> str:
         """The text of an x500Name, rfc822Name, ipAddress or dnsName value as ACAL needs it: in
         its type's lexical space (ACAL Annex C.2.1 to C.2.4), which the validators check.
@@ -952,10 +981,11 @@ class _Converter:
     def convert_root(self, root: ET.Element) -> dict:
         name = _local(root)
         if name == "Policy":
-            return {"Policy": self._has_privileges_of_role(self._policy(root))}
+            return {"Policy": self._block_names(self._has_privileges_of_role(self._policy(root)))}
         if name == "PolicySet":
             # XACML 2.0 and 3.0 PolicySet maps to ACAL Policy (ACAL 1.0 absorbed PolicySet)
-            return {"Policy": self._has_privileges_of_role(self._policyset(root))}
+            return {"Policy": self._block_names(
+                self._has_privileges_of_role(self._policyset(root)))}
         if name == "Request":
             return {"Request": self._request(root)}
         if name == "Response":

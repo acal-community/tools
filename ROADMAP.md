@@ -54,9 +54,8 @@ AuthzForce tests with `acal-pdp` and compares each Decision with the suite's exp
 Showing in general that a converted policy decides as its source needs:
 
 - **an ACAL policy decision point**: an evaluator for ACAL policies and requests, following the
-  specification's evaluation rules. This is `acal-pdp`. Still to come: Unicode block escapes in
-  regular expressions, then the optional selectors, quantified expressions and the Multiple
-  Decision Profile;
+  specification's evaluation rules. This is `acal-pdp`. Still to come: the optional selectors,
+  quantified expressions and the Multiple Decision Profile;
 - **a decision harness** that runs each source policy under an XACML PDP and its conversion under
   the ACAL one, against requests converted with the same content changes, and compares
   decisions, notices (obligations and advice), returned attributes and status. It must exercise

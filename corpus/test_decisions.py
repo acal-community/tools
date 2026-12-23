@@ -74,9 +74,14 @@ def _authzforce(directory: Path) -> list[tuple[str, Path, tuple[Path, ...], Path
     out = []
     for response in sorted(directory.rglob("Response.xml")) if directory.is_dir() else []:
         case = response.parent
+        # Compare the names as written: on a case-insensitive file system, Python 3.13 and later
+        # match a literal glob name (and is_file) against "response.xml" too.
+        names = {p.name for p in case.iterdir()}
+        if not {"Policy.xml", "Request.xml", "Response.xml"} <= names:
+            continue
         root, request = case / "Policy.xml", case / "Request.xml"
         expected = _expected(response)
-        if not (root.is_file() and request.is_file() and expected):
+        if not expected:
             continue
         refs = tuple(sorted(p for p in case.glob("*.xml")
                             if p.name not in ("Policy.xml", "Request.xml", "Response.xml")))

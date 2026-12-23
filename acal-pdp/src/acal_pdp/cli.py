@@ -9,7 +9,7 @@ from typing import Any
 import click
 
 from . import OUTPUT_FORMAT_VERSION, __version__
-from .config import INT64, Config, parse_timezone
+from .config import INT64, Config, parse_timezone, unicode_version_problem
 from .errors import processing_error, syntax_error
 from .loader import Document, InputRefused, Spec, ToolError, load
 from .pdp import assemble, evaluate, invalid_response, request_of
@@ -114,6 +114,9 @@ def main(request_file: Path, policy_file: Path, include_paths: tuple[Path, ...],
     envelope["configuration"] = config.as_json()
 
     try:
+        problem = unicode_version_problem()
+        if problem is not None:
+            raise ToolError(problem)
         spec = Spec(spec_source)
         envelope["specification"] = spec.description()
         includes = list(include_paths)

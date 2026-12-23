@@ -10,6 +10,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from ._unicode_blocks import UNICODE_VERSION
+
 # Optional functions (Section 11.2.8, marked O) this implementation evaluates. Any other
 # optional function is unsupported (Section 8.17.1).
 IMPLEMENTED_OPTIONAL_FUNCTIONS = frozenset({
@@ -71,9 +73,22 @@ class Config:
             "unsupported-functions": sorted(self.unsupported_functions),
             "invalid-input": self.invalid_input,
             "child-order": "document",
-            # Reading R26: regular expression character properties come from this version.
+            # Reading R26: every Unicode property the evaluator uses comes from this version.
             "unicode-version": unicodedata.unidata_version,
         }
+
+
+def unicode_version_problem() -> str | None:
+    """Why this Python cannot evaluate, or None. Reading R26: normalization, case mapping and
+    character categories come from Python's ``unicodedata``, and block names from a table
+    generated for one Unicode version; all of them must be the same version (Core 8.1.2)."""
+    if unicodedata.unidata_version != UNICODE_VERSION:
+        return (f"This Python's Unicode database is version {unicodedata.unidata_version}, but "
+                f"acal-pdp's Unicode block table is version {UNICODE_VERSION}; ACAL uses one "
+                "Unicode version (Core 8.1.2). Run acal-pdp on a Python whose unicodedata is "
+                f"{UNICODE_VERSION}, or regenerate the table (acal-pdp/scripts/"
+                "generate_unicode_blocks.py).")
+    return None
 
 
 def _tz_text(minutes: int) -> str:

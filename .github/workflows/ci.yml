@@ -15,7 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        # acal-pdp needs 3.15: its Unicode version (17.0) is the one Python 3.15 carries, and it
+        # refuses any other. It and the corpus decision tests run on 3.15 only; everything else
+        # runs on all three.
+        python-version: ["3.11", "3.12", "3.15"]
 
     steps:
       - name: Check out tools
@@ -56,7 +59,7 @@ jobs:
           pip install -e ./jacal-validator
           pip install -e ./xacml-validator
           pip install -e ./acal-validator[dev]
-          pip install -e ./acal-pdp[dev]
+          if [ "${{ matrix.python-version }}" = "3.15" ]; then pip install -e ./acal-pdp[dev]; fi
 
       - name: Guard — Cedar and ALFA parsers must be importable (or their tests skip or fail)
         run: python -c "import cedarpy, lark; print('cedarpy', getattr(cedarpy, '__version__', '?'), 'lark', lark.__version__)"
@@ -113,7 +116,7 @@ jobs:
         run: pytest -q acal-validator
 
       - name: acal-pdp
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.python-version == '3.15' }}
         env:
           ACAL_SPEC_DIR: ${{ github.workspace }}/acal-spec
         run: pytest -q acal-pdp
@@ -132,4 +135,9 @@ jobs:
         env:
           ACAL_SPEC_DIR: ${{ github.workspace }}/acal-spec
           CORPUS_REQUIRED: "1"
-        run: pytest -q corpus
+        run: |
+          if [ "${{ matrix.python-version }}" = "3.15" ]; then
+            pytest -q corpus
+          else
+            pytest -q corpus --ignore=corpus/test_decisions.py
+          fi

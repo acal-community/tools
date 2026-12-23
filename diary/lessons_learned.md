@@ -657,6 +657,7 @@ unblocked, because a fix landed earlier that day had built exactly that logic.
 
 # Index of the other entries in force
 
+- [Moving to a new Python can change standard-library behaviour a test relied on without saying so: run every suite on it and explain each changed count, not only each failure](records/lessons/a-new-python-changes-what-tests-relied-on.md)
 - [A check added to the validators, even one moved from elsewhere, is a new requirement on everything the converter writes; run the conversion corpus before calling it a refactor](records/lessons/a-new-validator-check-is-a-new-requirement-on-conversion-output.md)
 - [Before moving or deleting files by a glob, list what it matches; name files exactly when only some are meant](records/lessons/check-what-a-glob-matches-before-removing-files.md)
 - [Before reusing a library that translates one regular expression dialect into another engine's, test its shortcut escapes and anchors (\s, \w, ., $) against the source dialect's definitions, outside and inside character classes](records/lessons/test-a-borrowed-regex-translator-against-the-dialects-definitions.md)

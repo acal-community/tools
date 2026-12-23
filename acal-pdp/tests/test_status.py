@@ -6,7 +6,7 @@ from __future__ import annotations
 from acal_pdp.config import INT64, Config
 from acal_pdp.functions import IMPLEMENTATIONS
 from helpers import (
-    EMPTY_REQUEST, OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, decide, designator, dt, entity, fn,
+    EMPTY_REQUEST, OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, decide, dt, entity, fn,
     nested, policy, request, result_of, rule, status, true, val,
 )
 
@@ -73,45 +73,36 @@ def test_a_mandatory_function_not_implemented_is_a_gap(monkeypatch):
     assert out.findings.gaps == [fn("string-starts-with")]
 
 
-def test_a_gap_reached_inside_a_function_is_reported():
-    # A Unicode block escape in a regular expression is not implemented yet (regex.py).
+def test_a_block_escape_is_evaluated_not_a_gap():
     p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
         "string-regexp-match", val("abc"), val("^\\p{IsBasicLatin}+$"))))
     out = outcome_of(p)
-    assert result_of(out)["Decision"] == "Indeterminate"
-    assert status(out) == PROCESSING
-    assert out.findings.gaps == ["the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
-
-
-def test_a_gap_in_a_literal_regular_expression_makes_the_policy_indeterminate():
-    # The pattern is checked before the policy is evaluated (R15), so an or() that another
-    # argument settles cannot pass the gap off as a result.
-    p = policy("urn:example:p", "first-applicable", rule("r", "Permit", apply(
-        "or", apply("string-regexp-match", val("a"), val("^\\p{IsBasicLatin}$")), true())))
-    out = outcome_of(p)
-    assert result_of(out)["Decision"] == "Indeterminate"
-    assert status(out) == PROCESSING
-    assert out.findings.gaps == ["the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
-
-
-def test_a_gap_in_a_literal_pattern_applied_by_a_higher_order_function_is_found_too():
-    p = policy("urn:example:p", "first-applicable", rule("r", "Permit", apply(
-        "or", apply("any-of", {"Function": {"Id": fn("string-regexp-match")}}, val("a"),
-                    apply("string-bag", val("b"), val("\\p{IsBasicLatin}"))), true())))
-    out = outcome_of(p)
-    assert result_of(out)["Decision"] == "Indeterminate"
-    assert out.findings.gaps == ["the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
-
-
-def test_a_pattern_from_the_request_is_checked_when_it_is_evaluated():
-    # Reading R38: the gap is that expression's Indeterminate; or() settles without it.
-    req = request(entity(SUBJECT, attr("urn:example:pattern", "^\\p{IsBasicLatin}$")))
-    p = policy("urn:example:p", "first-applicable", rule("r", "Permit", apply(
-        "or", apply("string-regexp-match", val("a"), apply(
-            "string-one-and-only", designator("urn:example:pattern"))), true())))
-    out = outcome_of(p, req)
     assert result_of(out)["Decision"] == "Permit"
-    assert out.findings.gaps == ["the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
+    assert out.findings.gaps == []
+
+
+def test_an_unknown_block_name_is_processing_error_not_a_gap():
+    # XF 3.1 5.6.1.5: an undefined block name makes the expression invalid (err:FORX0002), an
+    # operational error of the function (reading R24).
+    p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
+        "string-regexp-match", val("abc"), val("^\\p{IsBadBlockName}+$"))))
+    out = outcome_of(p)
+    assert result_of(out)["Decision"] == "Indeterminate"
+    assert status(out) == PROCESSING
+    assert out.findings.gaps == []
+
+
+def test_a_gap_reached_only_during_evaluation_is_that_expressions_indeterminate(monkeypatch):
+    # A shared variable definition outside the policy is not part of its own content, so a gap in
+    # it is found only when evaluation reaches it; or() settles without it, and it is reported.
+    from test_references import shared, svref
+    monkeypatch.delitem(IMPLEMENTATIONS, "string-starts-with")
+    defs = (shared("urn:example:sv", apply("string-starts-with", val("abc"), val("a"))),)
+    p = policy("urn:example:p", "first-applicable", rule("r", "Permit", apply(
+        "or", svref("urn:example:sv"), true())))
+    out = decide(EMPTY_REQUEST, p, shared=defs)
+    assert result_of(out)["Decision"] == "Permit"
+    assert out.findings.gaps == [fn("string-starts-with")]
 
 
 def test_an_unknown_function_is_processing_error():

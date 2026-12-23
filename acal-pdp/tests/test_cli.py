@@ -11,8 +11,9 @@ from click.testing import CliRunner
 
 from acal_core.writers import write_to_string
 from acal_pdp.cli import main
+from acal_pdp.functions import IMPLEMENTATIONS
 from helpers import (
-    OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, designator, dt, entity, policy,
+    OK, PROCESSING, SUBJECT, SYNTAX, apply, attr, designator, dt, entity, fn, policy,
     reference, request, rule, val,
 )
 
@@ -123,18 +124,18 @@ def test_a_request_must_be_a_request(spec_dir, tmp_path):
     assert "not a Request" in out["evaluator"]["refused"]["reason"]
 
 
-def test_a_gap_exits_3_and_is_named(spec_dir, tmp_path):
-    # A Unicode block escape in a regular expression is a gap (regex.py).
+def test_a_gap_exits_3_and_is_named(spec_dir, tmp_path, monkeypatch):
+    # Every mandatory function is implemented; remove one to see how a gap is reported.
+    monkeypatch.delitem(IMPLEMENTATIONS, "string-starts-with")
     p = policy("urn:example:p", "deny-overrides", rule("r", "Permit", apply(
-        "string-regexp-match", val("abc"), val("^\\p{IsBasicLatin}+$"))))
+        "string-starts-with", val("abc"), val("a"))))
     pol = write(tmp_path, "pol.json", {"Policy": p})
     req = write(tmp_path, "req.json", age_request(30))
     code, out = run(spec_dir, str(req), str(pol))
     assert code == 3
     assert decision_of(out) == "Indeterminate"
     assert out["Response"]["Result"][0]["Status"]["StatusCode"]["Value"] == PROCESSING
-    assert out["evaluator"]["gaps"] == [
-        "the Unicode block escape \\p{IsBasicLatin} in a regular expression"]
+    assert out["evaluator"]["gaps"] == [fn("string-starts-with")]
 
 
 def test_a_tool_error_exits_2(tmp_path):
@@ -405,3 +406,41 @@ def test_a_value_in_the_wrong_form_is_syntax_error(spec_dir, tmp_path, fmt, lite
            else _integer_add_policy(tmp_path, fmt, literal, ""))
     code, issues = _status(spec_dir, tmp_path, pol)
     assert code == SYNTAX, issues
+
+
+def test_another_unicode_version_is_a_tool_error(spec_dir, tmp_path, monkeypatch):
+    # Reading R26: every Unicode property comes from one version (Core 8.1.2); a Python whose
+    # unicodedata differs from the block table's version cannot evaluate.
+    import acal_pdp.config
+    monkeypatch.setattr(acal_pdp.config, "UNICODE_VERSION", "16.0.0")
+    pol = write(tmp_path, "pol.json", {"Policy": ADULT})
+    req = write(tmp_path, "req.json", age_request(30))
+    code, out = run(spec_dir, str(req), str(pol))
+    assert code == 2
+    assert out["Response"] is None
+    assert "Unicode block table is version 16.0.0" in out["evaluator"]["error"]
+
+
+def test_evaluate_refuses_another_unicode_version(monkeypatch):
+    import acal_pdp.config
+    from acal_pdp.config import Config
+    from acal_pdp.expressions import Bundle
+    from acal_pdp.pdp import evaluate
+    monkeypatch.setattr(acal_pdp.config, "UNICODE_VERSION", "16.0.0")
+    with pytest.raises(RuntimeError, match="one Unicode version"):
+        evaluate(request(), Bundle(policies=[ADULT]), Config())
+
+
+def test_nesting_beyond_what_the_evaluator_can_follow_refuses_the_input(spec_dir, tmp_path):
+    # Annex C.2.6: an input acceptance limit, exit 1. Python 3.15's JSON parser reads this depth,
+    # where earlier versions stopped; either way the input is refused, never a traceback.
+    body = "[" * 20000 + "]" * 20000
+    req = tmp_path / "req.json"
+    req.write_text('{"Request": {"RequestEntity": [{"Category": "urn:example:c", '
+                   '"Content": {"MediaType": "application/json", "Body": ' + body + '}}]}}',
+                   encoding="utf-8")
+    pol = write(tmp_path, "pol.json", {"Policy": ADULT})
+    code, out = run(spec_dir, str(req), str(pol))
+    assert code == 1, out
+    assert out["Response"] is None
+    assert out["evaluator"]["refused"]["file"].endswith("req.json")

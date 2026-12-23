@@ -706,3 +706,27 @@ def test_the_entities_profile_converts_to_valid_acal(runner, tmp_path, to, ext):
     assert result.exit_code == 0, result.output
     checked = subprocess.run(["acal-validate", str(out)], capture_output=True, text=True)
     assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_a_rewritten_block_name_is_reported_as_local_to_the_policy(tmp_path):
+    x3 = "urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+    f1 = "urn:oasis:names:tc:xacml:1.0:function:"
+    string = "http://www.w3.org/2001/XMLSchema#string"
+    src = tmp_path / "p.xml"
+    src.write_text(
+        f'<Policy xmlns="{x3}" PolicyId="urn:example:p" Version="1.0" '
+        'RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">'
+        '<Target/><Rule RuleId="r" Effect="Permit"><Condition>'
+        f'<Apply FunctionId="{f1}string-regexp-match">'
+        f'<AttributeValue DataType="{string}">^\\p{{IsGreek}}+$</AttributeValue>'
+        f'<Apply FunctionId="{f1}string-one-and-only"><AttributeDesignator '
+        'Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject" '
+        f'AttributeId="urn:example:name" DataType="{string}" MustBePresent="false"/></Apply>'
+        "</Apply></Condition></Rule></Policy>", encoding="utf-8")
+    result = CliRunner().invoke(main, [str(src), "--to", "jacal"])
+    assert result.exit_code == 0, result.output
+    assert "regular expression" in result.stderr
+    assert "'^\\\\p{IsGreek}+$'  ->  '^\\\\p{IsGreekandCoptic}+$'" in result.stderr
+    assert "a pattern a request supplies must use current block names" in result.stderr
+    assert "Make the same change" not in result.stderr
+    assert "IsGreekandCoptic" in result.stdout

@@ -34,7 +34,9 @@ def _convert(path, **kw):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         doc = load(str(path), **kw)
-    return doc, [str(w.message) for w in caught]
+    # The reader's notes are UserWarnings; a ResourceWarning from another test's parser, collected
+    # here, is not one of them.
+    return doc, [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
 
 
 def _attribute(attribute_id, value, data_type=f"{XS}string", issuer=None, extra=""):

@@ -875,4 +875,29 @@ def load_with_symbols(
     # names, so normalizing at the designator instead would make every lookup miss and
     # silently fall back to string-equal. Position among the post-passes does not matter.
     _normalize_datatypes(doc)
+    _superseded_block_names(doc, strict)
     return doc, symbol_table_as_dict(combined)
+
+
+def _superseded_block_names(doc: dict, strict: bool) -> None:
+    """ALFA's regular expressions are XACML's (XML Schema 1.0): a literal pattern that uses a
+    Unicode 3.1 block name ACAL's Unicode does not define is written in current names
+    (``_regex_blocks``), a content change refused under --strict."""
+    from ..report import ContentChangeWarning
+    from ._regex_blocks import SupersededBlockError, leftover_note, note, rewrite_policy
+
+    def report(old: str, new: str) -> None:
+        msg = note(old, new)
+        if strict:
+            raise ALFAUnsupportedFeatureError(f"{msg} Refused under --strict.")
+        warnings.warn(ContentChangeWarning(msg, "regular expression", old, new), stacklevel=4)
+
+    def leftover(text: str) -> None:
+        msg = leftover_note(text)
+        if strict:
+            raise ALFAUnsupportedFeatureError(f"{msg} Refused under --strict.")
+        warnings.warn(msg, UserWarning, stacklevel=4)
+    try:
+        rewrite_policy(doc, report, leftover)
+    except SupersededBlockError as exc:
+        raise ALFAUnsupportedFeatureError(str(exc)) from None

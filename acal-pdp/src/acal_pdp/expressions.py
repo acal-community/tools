@@ -80,7 +80,7 @@ class Evaluator:
         self.context = context
         self.config = config
         self.findings = findings
-        self.fctx = Ctx(config, note_gap=findings.add_gap)
+        self.fctx = Ctx(config)
         self.root = Scope()
         self._active_shared: list[int] = []
 

@@ -11,7 +11,7 @@ equality, C.3.2 arithmetic, C.3.3 and C.3.4 conversions, C.3.5 logical, C.3.6 an
 comparisons, C.3.7 date and time arithmetic, C.3.9 string functions, C.3.10 bag and C.3.11 set
 functions, C.3.12 higher-order bag functions (evaluated by ``expressions.Evaluator``, since their
 first argument names a function), C.3.13 regular expressions, the optional C.3.14 aggregates, and
-C.3.15 special match functions. A Unicode block escape in a regular expression is a gap.
+C.3.15 special match functions.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from acal_rules.functions import SINGLE as KIND_SINGLE
 from .config import IMPLEMENTED_OPTIONAL_FUNCTIONS, Config
 from .errors import Indeterminate, gap, processing_error
 from . import names
-from .regex import RegexGap, RegexInvalid, matches
+from .regex import RegexInvalid, matches
 from .temporal import plus_duration
 from .values import Bag, Value, canonical_text, compare, equal, nfc, parse_lexical
 
@@ -47,8 +47,6 @@ class Ctx:
     """What a function needs from the evaluation beyond its arguments."""
 
     config: Config
-    # Records a gap a function reaches while it runs (a regular expression feature, for one).
-    note_gap: Callable[[str], None] = lambda what: None
 
     @property
     def tz(self) -> int:
@@ -483,10 +481,6 @@ def _regexp(ctx: Ctx, a: Value, pattern: Value) -> Value:
         # Reading R24: an invalid regular expression (XF err:FORX0002) is an operational error
         # of the function, processing-error.
         raise processing_error(f"An invalid regular expression: {exc}.") from None
-    except RegexGap as exc:
-        what = f"{exc} in a regular expression"
-        ctx.note_gap(what)
-        raise gap(what) from None
 
 
 def _regexp_subject(a: Value) -> str:

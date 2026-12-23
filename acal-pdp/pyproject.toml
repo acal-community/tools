@@ -3,7 +3,9 @@ name = "acal-pdp"
 version = "0.4.0.dev0"
 description = "An ACAL policy decision point: evaluate one request against one policy or bundle, in any ACAL serialization"
 readme = "README.md"
-requires-python = ">=3.11"
+# Python 3.15 carries Unicode 17.0, the one version every Unicode property the evaluator uses
+# comes from (reading R26); acal-pdp refuses to run on a Python whose unicodedata differs.
+requires-python = ">=3.15"
 license = "Apache-2.0"
 # The validators check every input before it is evaluated, and supply the specification's
 # predefined short identifier sets; acal-core reads the three serializations and acal-rules

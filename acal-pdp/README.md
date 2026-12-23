@@ -9,6 +9,9 @@ references, variables, shared variables, attribute designators, notices and stat
 every function of Annex C.3 but the optional `access-permitted`. Anything it reaches but does not
 implement yet is reported as a **gap**, never passed off as a result the specification defines.
 
+It needs Python 3.15, whose Unicode database (17.0) is the version it evaluates with (R26); the
+other tools run on Python 3.11 and later.
+
 ```bash
 pip install -e ./acal-rules ./acal-core ./yacal-validator ./jacal-validator ./xacml-validator \
             ./acal-validator ./acal-pdp
@@ -100,9 +103,9 @@ Standard output is one JSON object with two members:
 | Code | Meaning |
 |---|---|
 | 0 | A Response was rendered: any Decision, Indeterminate included. |
-| 3 | A Response was rendered, but the evaluation reached a mandatory feature this evaluator does not implement yet. `gaps` names it. A gap in a policy's own content makes that policy Indeterminate with processing-error, as Section 8.17.1 treats an unsupported function; one reached only during evaluation (a regular expression from the request) is the Indeterminate of the expression that reached it, so the Decision may be any (R38). |
+| 3 | A Response was rendered, but the evaluation reached a mandatory feature this evaluator does not implement yet. `gaps` names it. A gap in a policy's own content makes that policy Indeterminate with processing-error, as Section 8.17.1 treats an unsupported function; one reached only during evaluation (in a shared variable definition held outside the policy) is the Indeterminate of the expression that reached it, so the Decision may be any. |
 | 1 | An input was refused: it is not XACML 4.0, JACAL or YACAL, cannot be read, or fails validation (with the default `--invalid refuse`). |
-| 2 | Tool error: a file or the specification files could not be read. |
+| 2 | Tool error: a file or the specification files could not be read, or this Python's Unicode database is not the version acal-pdp evaluates with (R26). |
 
 ## What is implemented
 
@@ -121,14 +124,10 @@ Standard output is one JSON object with two members:
 | Annex C.3.9 | String functions: concatenation; every conversion to string in the XS 1.1 canonical form (the original string for the four name types) and from string by the data type's lexical mapping; starts-with, ends-with, contains and substring. |
 | Annex C.3.10, C.3.11 | Bag and set functions, for every data type, `x500Name` included. |
 | Annex C.3.12, Section 7.16 | Higher-order bag functions; the arguments after the function take their data types from its parameters. |
-| Annex C.3.13 | Regular expressions: `fn:matches` of XPath and XQuery Functions 3.1 with no flags, in its own syntax, translated to code point sets (not Python's or ECMA-262's meaning of `\s`, `\w`, `.` or `$`). |
+| Annex C.3.13 | Regular expressions: `fn:matches` of XPath and XQuery Functions 3.1 with no flags, in its own syntax, translated to code point sets (not Python's or ECMA-262's meaning of `\s`, `\w`, `.` or `$`). Block escapes (`\p{IsBasicLatin}`, `\P{IsBasicLatin}`) name the blocks of Unicode 17.0 (R26, R41). |
 | Annex C.3.14 (optional) | The aggregate functions. Each can be declared unsupported with `--unsupported-function`. |
 | Annex C.3.15 | `x500Name-match` and `rfc822Name-match`. |
 | Optional | `is-empty` and `is-not-empty`. |
-
-**Not implemented yet (a gap, exit 3):** a Unicode block escape (`\p{IsBasicLatin}`) in a regular
-expression, named in `gaps`. A pattern the policy writes as a literal is checked before the
-policy is evaluated; one that comes from the request only when it is evaluated (R38).
 
 **Optional, not supported** (Section 8.17.1: syntax-error for an object type, processing-error
 for a function):
@@ -144,7 +143,8 @@ for a function):
 - **Supported integer interval:** all integers by default; −2⁶³ to 2⁶³−1 with
   `--integer-interval int64`. No integer limit applies other than memory.
 - **Input acceptance limits:** none on integers.
-  - JSON and YAML nesting deeper than the parser can follow refuses the input (exit 1).
+  - Nesting deeper than the parser, or the evaluator's reading of the document, can follow
+    refuses the input (exit 1).
   - A stack depth reached during evaluation is exhaustion of an execution resource: the
     decision is Indeterminate with processing-error.
 - **Out-of-interval integers in a request** are evaluated, not refused, unless
@@ -248,9 +248,14 @@ code at the place it applies.
 25. **R25 Canonical double.** XS 1.1 3.3.5.2 gives doubleCanonicalMap as one mapping that does not
     produce unnecessarily long forms and permits others; the digits used are the shortest that
     convert back to the same double, in its scientific form (`1.5E2`, `0.0E0`, `-0.0E0`).
-26. **R26 Regular expression character properties** (`\p{..}`, `\d`, `\w`) are those of the
-    Unicode version Python's `unicodedata` carries (XF 3.1 leaves the version open). It is
-    reported with every result, as `unicode-version` in the configuration.
+26. **R26 One Unicode version, 17.0.** Core 8.1.2 makes the version implementation-defined and
+    recommends the latest. Every Unicode property the evaluator uses comes from Unicode 17.0:
+    NFC (Section 8.1.1), case mapping (`string-normalize-to-lower-case`), the categories of
+    regular expressions (`\p{..}`, `\d`, `\w`) from Python 3.15's `unicodedata`, and block names
+    from a table generated from Unicode 17.0's Blocks.txt (R41). acal-pdp refuses to run (exit 2)
+    on a Python whose `unicodedata` is another version, so the two cannot drift apart. The version
+    is reported with every result, as `unicode-version` in the configuration. (The RFC 4518
+    preparation of x500Name values uses Unicode 3.2, which that RFC fixes.)
 27. **R27 `\i` and `\c`** are XML 1.0 (Fifth Edition) NameStartChar and NameChar.
 28. **R28 `dateTime-subtract-*` and `date-subtract-*` with a zero duration** return the first
     argument itself, as the text says, including its lexical form.
@@ -275,12 +280,9 @@ code at the place it applies.
 36. **R36 `x500Name-match` with the empty name** as its second argument is true: the empty
     sequence is a terminal sequence of every name.
 37. **R37 An aggregate of an empty bag with no default** is Indeterminate with processing-error.
-38. **R38 Regular expressions are checked before evaluation where the policy writes them.** A
-    literal pattern (directly, or in a `string-bag` of literals that a higher-order function
-    applies a `*-regexp-match` to) is translated when its policy is checked (R15), so a gap in it
-    makes the whole policy Indeterminate. A pattern that arrives only at evaluation, from an
-    attribute or a variable, is translated then; its gap is that expression's Indeterminate,
-    which `or` or `n-of` can settle around. Either way the gap is named in `gaps` (exit 3).
+38. **R38 (withdrawn.)** It placed a gap in a regular expression; with block escapes
+    implemented the translator has no gap. Every pattern is translated when it is evaluated, and
+    an invalid one is that function's processing-error (R24).
 39. **R39 The canonical dayTimeDuration.** XS 1.1's dayTimeDurationCanonicalMap, as printed,
     reads the month property and the year-month fragment map, which a dayTimeDuration does not
     have; the evident intent is followed: the sign and the day-time fragments of the seconds
@@ -290,6 +292,15 @@ code at the place it applies.
     space (U+037E is `;`, which an x500Name value must escape; U+1FEF is `` ` ``, which an
     RFC 5321 Atom may hold). A literal in a document is read as written: its lexical form is not
     an operation of Annex C, and the validators read it so.
+41. **R41 Block names.** A block escape `\p{IsX}` names a block of that one Unicode version
+    (R26), from its Blocks.txt (`_unicode_blocks.py`, generated): X is the block's name with
+    white space removed, hyphens and case kept, matched exactly (XSD 1.1 Part 2), so
+    `IsLatin-1Supplement`, not `IsLatin1Supplement` or `isLatin-1Supplement`. The surrogate blocks
+    are not nameable (XSD 1.0 Appendix F). Any other name is an invalid expression (XF 3.1
+    5.6.1.5, err:FORX0002): processing-error (R24). That includes the Unicode 3.1 names XML Schema
+    1.0 used and Unicode later replaced (`IsGreek`, `IsCombiningMarksforSymbols`,
+    `IsPrivateUse`); `acal-convert` writes them in current names when it converts an XACML 1.x-3.0
+    or ALFA policy.
 
 ## Tests
 

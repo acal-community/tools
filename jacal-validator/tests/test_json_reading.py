@@ -59,7 +59,10 @@ def test_integer_beyond_conversion_limit_leaves_the_run_incomplete(run):
 
 def test_nesting_beyond_the_parser_leaves_the_run_incomplete(run):
     # An input acceptance limit of this validator (ACAL 2.1.2), not a fault of the document.
-    body = "[" * 20000 + "]" * 20000
+    # Deep enough for every supported Python's parser: 3.15's json follows nesting until the C
+    # stack runs out (20,000 levels parse there), where earlier versions stop at the recursion
+    # limit.
+    body = "[" * 1_000_000 + "]" * 1_000_000
     result = run('{"Request": {"RequestEntity": [{"Category": "urn:example:c", '
                  '"Content": {"Body": ' + body + '}}]}}')
     assert result.incomplete

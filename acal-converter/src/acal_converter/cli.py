@@ -254,7 +254,7 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
 
 
 # Content-change kinds that only the converted document itself uses.
-_LOCAL_KINDS = frozenset({"rule id", "variable id"})
+_LOCAL_KINDS = frozenset({"rule id", "variable id", "regular expression"})
 
 
 def _print_report(report) -> None:
@@ -264,7 +264,8 @@ def _print_report(report) -> None:
     own, old value and new. Most are values the policy shares with requests, PEPs or other
     documents (an attribute id, policy id, issuer, category or notice id), and whoever submits
     the converted policy must make the same change wherever the old value is used; the report
-    names those kinds. Rule and variable ids are used only inside the policy.
+    names those kinds. Rule and variable ids, and the regular expressions the policy writes, are
+    used only inside the policy.
     """
     changes = report.content_changes()
     if changes:
@@ -272,7 +273,8 @@ def _print_report(report) -> None:
         width = max(len(kind) for kind, _, _ in changes)
         for kind, old, new in changes:
             click.echo(f"  {kind:<{width}}  {old!r}  ->  {new!r}", err=True)
-        # Rule and variable ids are used only inside the policy. Every other kind is matched
+        # Rule and variable ids and literal regular expressions are used only inside the policy.
+        # Every other kind is matched
         # against something outside it: attribute ids, issuers and categories by requests and
         # PEPs, notice ids by PEPs, policy ids by references in other policies.
         kinds = list(dict.fromkeys(kind for kind, _, _ in changes))
@@ -281,10 +283,15 @@ def _print_report(report) -> None:
             click.echo(
                 "  Make the same change in the requests, PEPs and other documents that use "
                 f"them: {', '.join(shared)}.", err=True)
-        if any(k in _LOCAL_KINDS for k in kinds):
+        if any(k in ("rule id", "variable id") for k in kinds):
             click.echo(
                 "  Rule and variable ids are used only inside the policy; nothing outside it "
                 "needs to change for them.", err=True)
+        if "regular expression" in kinds:
+            click.echo(
+                "  The regular expressions are the ones the policy writes; nothing outside it needs "
+                "to change for them, but a pattern a request supplies must use current block names.",
+                err=True)
     others = [n for n in report.notes if n.kind != CONTENT]
     if others:
         click.echo("Conversion notes (how the source's meaning was carried across):", err=True)
