@@ -1,8 +1,18 @@
+import io
 import math
 import re
 import sys
+import uuid
+
 import ruamel.yaml
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
+
+from acal_rules.json_text import JsonNumber
+
+from ..content import NativeYaml
+
+# Tokens that stand for native YAML Bodies while the rest of the document is dumped.
+_RUN = uuid.uuid4().hex
 
 _yaml = ruamel.yaml.YAML()
 _yaml.default_flow_style = False
@@ -52,7 +62,53 @@ def _quote_uris(node, key=None):
     return node
 
 
+def _represent_json_number(representer, data):
+    """A number kept as its exact JSON text (native data of a media type a profile defines)."""
+    text = str.__str__(data)
+    tag = "tag:yaml.org,2002:int" if not any(c in text for c in ".eE") else "tag:yaml.org,2002:float"
+    return representer.represent_scalar(tag, text)
+
+
+_yaml.representer.add_representer(JsonNumber, _represent_json_number)
+
+
+def _set_aside_native_yaml(node, bodies: dict):
+    """*node* with each native YAML Body replaced by a unique plain token, recorded in *bodies*."""
+    if isinstance(node, NativeYaml):
+        token = f"acal-native-yaml-{_RUN}-{len(bodies)}"
+        bodies[token] = str.__str__(node)
+        return token
+    if isinstance(node, dict):
+        return {k: _set_aside_native_yaml(v, bodies) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_set_aside_native_yaml(v, bodies) for v in node]
+    return node
+
+
+def _splice(text: str, bodies: dict) -> str:
+    """Put each native YAML Body's text where its token stands, as the value of its Body key: the
+    node graph as it was read, never constructed (ACAL Core 7.36: "the same node graph")."""
+    for token, body in bodies.items():
+        at = text.index(f"Body: {token}\n")
+        line_start = text.rfind("\n", 0, at) + 1
+        indent = " " * (at - line_start + 2)
+        lines = body.rstrip("\n").split("\n")
+        if len(lines) == 1 and lines[0][:1] in "{[":
+            replacement = f"Body: {lines[0]}\n"  # an empty or flow collection stays on the line
+        else:
+            replacement = "Body:\n" + "".join(f"{indent}{line}\n" if line else "\n" for line in lines)
+        text = text[:at] + replacement + text[at + len(f"Body: {token}\n"):]
+    return text
+
+
 def dump(data: dict, stream=None) -> None:
     if stream is None:
         stream = sys.stdout
-    _yaml.dump(_quote_uris(data), stream)
+    bodies: dict[str, str] = {}
+    prepared = _set_aside_native_yaml(_quote_uris(data), bodies)
+    if not bodies:
+        _yaml.dump(prepared, stream)
+        return
+    buf = io.StringIO()
+    _yaml.dump(prepared, buf)
+    stream.write(_splice(buf.getvalue(), bodies))

@@ -300,6 +300,45 @@ other documents, though, so choose bases that no other source uses. The defaults
 this project controls; if your own identifiers already live under a base, pass a different one, and
 pass the same bases to every policy and request you convert together so their values still match.
 
+### Content bodies
+
+A `Content` object's `Body` is written in the target's form (ACAL Core 7.36), from whatever form
+the source held it in:
+
+| Media type | JACAL | YACAL | XACML 4.0 |
+|---|---|---|---|
+| `application/json` | the JSON object or array | a string holding its JSON text | character content holding its JSON text |
+| `application/yaml` | a string holding its YAML text | the YAML mapping or sequence | character content holding its YAML text |
+| `application/xml` | a string holding its XML text | a string holding its XML text | the child element of `Body` |
+
+- **Text to text keeps the text**, exactly as written.
+- **JSON keeps its data**, numbers at their exact value: `0.10000000000000000001` stays that, and
+  `1E400` is never turned into infinity. Native JSON written as text escapes the characters XML
+  cannot hold (U+FFFE, U+FFFF, a lone surrogate).
+- **YAML keeps its node graph**: it is moved as YAML, never constructed into values, so every
+  scalar keeps its text (`1.10`, `0x1f`, an integer of any length). A folded scalar is written
+  double-quoted: the same value, line breaks included.
+- **XML keeps its infoset**, comments and processing instructions inside the document element
+  included, and the line feeds, tabs and carriage returns in its attribute values. Written into
+  XACML 4.0, it gets `xmlns=""` unless its document element declares a default namespace, so that
+  no name in it joins the XACML 4.0 namespace.
+- **Base64 where the target's form cannot hold the document**: YAML text with an explicit tag,
+  an anchor or an alias going to YACAL; JSON text holding a character XML cannot carry going to
+  XACML 4.0; XML with a document type declaration, or a comment or processing instruction
+  outside its document element, going to XACML 4.0. Base64 always stays base64.
+- **An omitted `MediaType` keeps its meaning.** It means the source's default: `application/json`
+  in JACAL, `application/yaml` in YACAL, `application/xml` in XACML 4.0. The output states
+  `MediaType` whenever that default is not the target's, and always keeps a `MediaType` the
+  source states.
+- **Other media types** are defined by the profiles that use them, not by ACAL Core. A string
+  `Body` is carried as it is, in every direction; native data is carried as the same data between
+  JACAL and YACAL, and refused for XACML 4.0, whose `Body` holds only an element or text. This
+  includes types ending in `+json`: earlier versions read such text in XACML 4.0 as native JSON
+  and wrote native data into XACML 4.0 as text; they now keep the text as text and refuse the
+  native data.
+
+So conversion among XACML 4.0, JACAL and YACAL is lossless for content too.
+
 ### XPath 1.0
 
 ACAL's XPath profile supports XPath 2.0 and later. A policy that declares XPath 1.0 is converted
@@ -635,6 +674,9 @@ readings:
 
 The refusal names the repeated name and where it is. `--strict` makes no difference: such input
 is never accepted.
+
+A document nested deeper than the converter can follow is refused with a message saying so: an
+input acceptance limit of the converter, not a fault of the document.
 
 A conversion that is refused or fails writes nothing: the output is built and encoded in memory
 first, so an existing `-o` file is left as it was, and a symbolic link given to `-o` keeps working.

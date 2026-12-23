@@ -25,13 +25,14 @@ xacml-validator; the schemas are the oracle, not part of this module.
 """
 from __future__ import annotations
 
-import json
 import math
+import re
 import sys
 import xml.etree.ElementTree as ET
 from typing import Any, TextIO
 
 from .._signatures import CORE_SET, SCOPES, argument_types
+from ..content import json_text, xml_outside_element
 
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
 XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
@@ -482,20 +483,28 @@ class _Writer:
         if obj.get("Encoding") is not None or not _is_xml_media(media):
             # Base64 data, or a JSON/YAML text: character content.
             if isinstance(raw, (dict, list)):
-                body.text = json.dumps(raw, ensure_ascii=False)
+                body.text = json_text(raw)
             elif raw is not None:
                 body.text = _scalar(raw, f"{where}.Body")
         else:
             if not isinstance(raw, str):
                 raise XACMLWriterError(f"{where}.Body: XML content must be the document as text")
             try:
-                embedded = ET.fromstring(raw)
+                ET.fromstring(raw)
+                outside = xml_outside_element(raw)
             except ET.ParseError as exc:
                 raise XACMLWriterError(f"{where}.Body: not a well-formed XML document: {exc}") from None
-            canonical = ET.canonicalize(raw.strip(), strip_text=False)
-            if not embedded.tag.startswith("{"):
-                # The embedded document's unprefixed names are in no namespace; under this
-                # document's default (XACML) namespace they would silently join it.
+            if outside:
+                # The Body holds the one child element; the converter writes such a document in
+                # base64 (acal_core.content).
+                raise XACMLWriterError(f"{where}.Body: the XML document has {outside} outside its "
+                                       "document element, which a Body's child element cannot hold")
+            # Comments and processing instructions inside it are part of its infoset.
+            canonical = ET.canonicalize(raw.strip(), strip_text=False, with_comments=True)
+            start_tag = canonical.split(">", 1)[0]
+            if not re.search(r'\sxmlns\s*=', start_tag):
+                # Unprefixed names the embedded document leaves in no namespace, at its root or
+                # below it, would silently join this document's default (XACML) namespace.
                 end = len(canonical.split(None, 1)[0].split(">", 1)[0])
                 canonical = canonical[:end] + ' xmlns=""' + canonical[end:]
             body.raw = canonical

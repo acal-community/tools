@@ -63,4 +63,5 @@ def convert(
         kwargs["policy_id_base"] = policy_id_base
     data = load(path, fmt, strict=strict, full_uris=full_uris,
                 accept_semantic_changes=accept_semantic_changes, **kwargs)
-    return write_to_string(data, to_fmt)
+    # The source representation decides what an omitted MediaType meant (ACAL Core 7.36).
+    return write_to_string(data, to_fmt, source=fmt if fmt in ("jacal", "yacal", "xacml") else None)

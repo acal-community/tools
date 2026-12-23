@@ -77,4 +77,109 @@ def loads(text: str, **options: Any) -> Any:
     return document
 
 
-__all__ = ["DuplicateName", "loads"]
+class JsonNumber(str):
+    """A JSON number kept as its token text, so that it keeps its exact value through a
+    conversion (ACAL Core 7.36: "numbers with the same exact value"). ``loads`` makes one when
+    asked (``parse_int=JsonNumber, parse_float=JsonNumber``); ``dumps`` writes it as it came."""
+
+    __slots__ = ()
+
+
+# Characters a JSON text written into XML could not carry raw: XML 1.0 has no U+FFFE, U+FFFF or
+# surrogate code points. json already escapes the C0 controls; these are escaped too, so that a
+# JSON text written by ``dumps`` can always go into XML character content.
+_NOT_XML = {cp: f"\\u{cp:04x}" for cp in (0xFFFE, 0xFFFF)}
+
+
+def _string(text: str, ensure_ascii: bool) -> str:
+    out = json.dumps(text, ensure_ascii=ensure_ascii)
+    if not ensure_ascii:
+        out = "".join(f"\\u{ord(c):04x}" if 0xD800 <= ord(c) <= 0xDFFF else c for c in out)
+        out = out.translate(_NOT_XML)
+    return out
+
+
+def _key(key: Any) -> str:
+    if isinstance(key, str):
+        return key
+    if key is True:
+        return "true"
+    if key is False:
+        return "false"
+    if key is None:
+        return "null"
+    if isinstance(key, (int, float)):
+        return json.dumps(key)
+    raise TypeError(f"keys must be str, int, float, bool or None, not {type(key).__name__}")
+
+
+def dumps(obj: Any, *, indent: int | None = None, ensure_ascii: bool = True) -> str:
+    """JSON text for *obj*, exactly as ``json.dumps(obj, indent=indent, ensure_ascii=...)`` writes
+    it, except that a :class:`JsonNumber` is written as its own text. With ``ensure_ascii=False``
+    the characters XML cannot hold (U+FFFE, U+FFFF, surrogates) are still escaped."""
+    parts: list[str] = []
+
+    def write(node: Any, level: int) -> None:
+        if isinstance(node, JsonNumber):
+            parts.append(str.__str__(node))
+        elif isinstance(node, str):
+            parts.append(_string(node, ensure_ascii))
+        elif node is None or isinstance(node, (bool, int, float)):
+            parts.append(json.dumps(node))
+        elif isinstance(node, dict):
+            if not node:
+                parts.append("{}")
+                return
+            items = list(node.items())
+            if indent is None:
+                parts.append("{")
+                for i, (key, value) in enumerate(items):
+                    parts.append(("" if i == 0 else ", ") + _string(_key(key), ensure_ascii) + ": ")
+                    write(value, level + 1)
+                parts.append("}")
+            else:
+                inner, outer = "\n" + " " * (indent * (level + 1)), "\n" + " " * (indent * level)
+                parts.append("{")
+                for i, (key, value) in enumerate(items):
+                    parts.append(("" if i == 0 else ",") + inner + _string(_key(key), ensure_ascii) + ": ")
+                    write(value, level + 1)
+                parts.append(outer + "}")
+        elif isinstance(node, (list, tuple)):
+            if not node:
+                parts.append("[]")
+                return
+            if indent is None:
+                parts.append("[")
+                for i, item in enumerate(node):
+                    if i:
+                        parts.append(", ")
+                    write(item, level + 1)
+                parts.append("]")
+            else:
+                inner, outer = "\n" + " " * (indent * (level + 1)), "\n" + " " * (indent * level)
+                parts.append("[")
+                for i, item in enumerate(node):
+                    parts.append(("" if i == 0 else ",") + inner)
+                    write(item, level + 1)
+                parts.append(outer + "]")
+        else:
+            raise TypeError(f"Object of type {type(node).__name__} is not JSON serializable")
+
+    write(obj, 0)
+    return "".join(parts)
+
+
+def exact_numbers(node: Any) -> Any:
+    """*node* with every :class:`JsonNumber` replaced by the int or float ``json`` would have
+    made of it: for the parts of a document that are not content."""
+    if isinstance(node, JsonNumber):
+        text = str.__str__(node)
+        return int(text) if not any(c in text for c in ".eE") else float(text)
+    if isinstance(node, dict):
+        return {k: exact_numbers(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [exact_numbers(v) for v in node]
+    return node
+
+
+__all__ = ["DuplicateName", "JsonNumber", "dumps", "exact_numbers", "loads"]

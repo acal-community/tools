@@ -806,3 +806,40 @@ def test_a_character_the_target_cannot_carry_is_refused_and_writes_nothing(runne
     assert out.read_text(encoding="utf-8") == "PREVIOUS CONTENT\n"
     for to in ("jacal", "yacal"):
         assert runner.invoke(main, [str(src), "--to", to]).exit_code == 0
+
+
+# --- Content in the target's form (ACAL Core 7.36) --------------------------------------------
+
+_SUBJECT = "urn:oasis:names:tc:acal:1.0:subject-category:access-subject"
+
+
+def test_an_omitted_media_type_keeps_its_meaning_across_representations(runner, tmp_path):
+    # JACAL's default is application/json, YACAL's application/yaml: the output states it.
+    src = tmp_path / "r.json"
+    src.write_text('{"Request": {"RequestEntity": [{"Category": "%s", "Content": '
+                   '{"Body": {"role": "auditor"}}}]}}' % _SUBJECT, encoding="utf-8")
+    result = runner.invoke(main, [str(src), "--to", "yacal"])
+    assert result.exit_code == 0, result.output
+    content = ruamel.yaml.YAML(typ="safe").load(result.stdout)["Request"]["RequestEntity"][0]["Content"]
+    assert content == {"MediaType": "application/json", "Body": '{"role": "auditor"}'}
+
+
+def test_native_data_xacml_cannot_hold_is_refused_and_nothing_is_written(runner, tmp_path):
+    src = tmp_path / "r.json"
+    src.write_text('{"Request": {"RequestEntity": [{"Category": "%s", "Content": '
+                   '{"MediaType": "application/vnd.example+json", "Body": {"a": 1}}}]}}' % _SUBJECT,
+                   encoding="utf-8")
+    out = tmp_path / "out.xml"
+    result = runner.invoke(main, [str(src), "--to", "xacml", "-o", str(out)])
+    assert result.exit_code == 1
+    assert "application/vnd.example+json" in result.stderr
+    assert not out.exists()
+
+
+def test_nesting_deeper_than_the_converter_can_follow_is_refused_by_name(runner, tmp_path):
+    src = tmp_path / "deep.json"
+    src.write_text('{"Request": {"RequestEntity": [{"Category": "%s", "Content": {"Body": %s}}]}}'
+                   % (_SUBJECT, "[" * 3000 + "]" * 3000), encoding="utf-8")
+    result = runner.invoke(main, [str(src), "--to", "jacal"])
+    assert result.exit_code == 1
+    assert "nests deeper than this converter can follow" in result.stderr

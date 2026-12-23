@@ -56,18 +56,41 @@ def _canonical_value(value, inherited: str | None):
     return (dt, str(raw))
 
 
+def _json_by_value(node: Any) -> Any:
+    """JSON data with every number as its exact Decimal value (ACAL Core 7.36)."""
+    from decimal import Decimal
+    if isinstance(node, dict):
+        return {k: _json_by_value(v) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_json_by_value(v) for v in node]
+    if isinstance(node, json_text.JsonNumber):
+        return Decimal(str.__str__(node))
+    if isinstance(node, (int, float)) and not isinstance(node, bool):
+        return Decimal(repr(node))
+    return node
+
+
 def _canonical_body(content: dict):
-    """A Content's Body by content: JSON parsed, XML canonical (formatting and prefixes aside)."""
+    """A Content's Body by content (ACAL Core 7.36): JSON as data with exact numbers, YAML as its
+    node graph, XML canonical with its comments (formatting and prefixes aside)."""
     import xml.etree.ElementTree as ET
+
+    from .content import yaml_graph
 
     body = content.get("Body")
     media = str(content.get("MediaType", "application/xml")).split(";")[0].strip().lower()
     if "Encoding" in content or body is None:
         return body
     if media == "application/json" or media.endswith("+json"):
-        return json_text.loads(body) if isinstance(body, str) else body
+        if isinstance(body, str):
+            body = json_text.loads(body, parse_float=json_text.JsonNumber,
+                                   parse_int=json_text.JsonNumber)
+        return _json_by_value(body)
+    if media == "application/yaml" and isinstance(body, str):
+        graph = yaml_graph(str.__str__(body))
+        return ("yaml", graph) if graph is not None else body
     if isinstance(body, str) and (media in ("application/xml", "text/xml") or media.endswith("+xml")):
-        return ET.canonicalize(body.strip(), strip_text=False)
+        return ET.canonicalize(body.strip(), strip_text=False, with_comments=True)
     return body
 
 

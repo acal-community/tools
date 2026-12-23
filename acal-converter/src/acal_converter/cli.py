@@ -225,6 +225,8 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
         )
         if provenance:
             acal_metadata.stamp_provenance(data, report, tool=_tool_identity())
+    except RecursionError:
+        raise click.ClickException(_TOO_DEEP) from None
     except Exception as exc:
         notes = getattr(exc, "conversion_notes", None)
         if notes:
@@ -238,7 +240,12 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
     # existing output file as it was, and creates none. The target is opened only then, so a
     # symbolic link is still followed and /dev/stdout still works.
     try:
-        text = write_to_string(data, to_fmt)
+        # The source representation decides what an omitted MediaType meant (ACAL Core 7.36):
+        # every XACML version reads as XML content, the importers have none.
+        text = write_to_string(data, to_fmt,
+                               source=fmt if fmt in ("jacal", "yacal", "xacml") else None)
+    except RecursionError:
+        raise click.ClickException(_TOO_DEEP) from None
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
     # Encoded before the target is opened, too: a character the output cannot carry (a lone
@@ -272,6 +279,12 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
 
 # Content-change kinds that only the converted document itself uses.
 _LOCAL_KINDS = frozenset({"rule id", "variable id", "regular expression"})
+
+
+# Python's own recursion limit, met by a document nested very deeply: an input acceptance limit of
+# the converter, not a fault of the document.
+_TOO_DEEP = ("The document nests deeper than this converter can follow (an input acceptance limit "
+             "of the converter, not a fault of the document); nothing was written.")
 
 
 def _print_report(report) -> None:

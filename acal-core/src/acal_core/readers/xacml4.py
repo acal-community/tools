@@ -15,12 +15,9 @@ constructs are mapped, which the hub reader never has to do.
 """
 from __future__ import annotations
 
-import json
 import warnings
 import xml.etree.ElementTree as ET
 from typing import Any
-
-from acal_rules import json_text
 
 from .._signatures import SCOPES as _SCOPES, argument_types
 
@@ -396,16 +393,9 @@ class Reader:
                     raise XACML4ConformanceError(
                         "; ".join(f"<Content> {prop}: {message.rstrip('.')}"
                                   for prop, message in problems) + " (ACAL Core 7.36).")
-            if ("Encoding" not in out and not self.for_validation
-                    and (media == "application/json" or media.endswith("+json"))):
-                try:
-                    out["Body"] = json_text.loads(text)
-                except json.JSONDecodeError as exc:
-                    raise XACML4ConformanceError(f"<Body> is not a JSON text: {exc}") from None
-                except json_text.DuplicateName as exc:
-                    raise XACML4ConformanceError(f"<Body>: {exc}") from None
-            else:
-                out["Body"] = text
+            # Text stays text: the target's form is given when the document is written
+            # (acal_core.content), and "When both forms are text, the converter keeps the text".
+            out["Body"] = text
             return out
         if len(inner) != 1 or (body.text or "").strip():
             raise XACML4ConformanceError("<Body> holds exactly one element for XML content.")
@@ -531,7 +521,11 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
         parts.append(f"<{tag}{attrs}>")
         parts.append(_esc_text(node.text or ""))
         for child in node:
-            if isinstance(child.tag, str):
+            if child.tag is ET.Comment:
+                parts.append(f"<!--{child.text or ''}-->")
+            elif child.tag is ET.ProcessingInstruction:
+                parts.append(f"<?{child.text or ''}?>")
+            elif isinstance(child.tag, str):
                 child_scope = in_scope.get(child, node_scope)
                 write(child, parts, {p: u for p, u in child_scope.items()
                                      if p != "xml" and node_scope.get(p) != u})
@@ -540,7 +534,8 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
 
     parts: list[str] = []
     write(elem, parts, {p: u for p, u in scope.items() if p != "xml"})
-    return ET.canonicalize("".join(parts), strip_text=False)
+    # Comments and processing instructions are part of the content's infoset (ACAL Core 7.36).
+    return ET.canonicalize("".join(parts), strip_text=False, with_comments=True)
 
 
 def _esc_text(text: str) -> str:
@@ -548,4 +543,7 @@ def _esc_text(text: str) -> str:
 
 
 def _esc_attr(text: str) -> str:
-    return _esc_text(text).replace('"', "&quot;")
+    # A line feed, tab or carriage return in an attribute value is written as a character
+    # reference: written raw, attribute-value normalization would turn it into a space.
+    return (_esc_text(text).replace('"', "&quot;")
+            .replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;"))

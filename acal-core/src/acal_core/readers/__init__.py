@@ -229,12 +229,24 @@ def _checked_content(doc: dict, fmt: str) -> dict:
     check the validators make (acal_rules.content_rules), so that what a validator rejects is
     never converted. The XACML 4.0 reader makes the same check as it reads each Content."""
     from acal_rules.content_rules import check_content_bodies
+    from ..content import NativeYaml
     issues: list = []
-    check_content_bodies(doc, issues, {"serialization": fmt})
+    check_content_bodies(_native_yaml_as_mapping(doc, NativeYaml), issues, {"serialization": fmt})
     if issues:
         raise InvalidContentError("; ".join(f"{i.path}: {i.message.rstrip('.')}" for i in issues)
                                   + " (ACAL Core 7.36).")
     return doc
+
+
+def _native_yaml_as_mapping(node, native):
+    """*node* with each native YAML Body (kept as text, and checked by the YACAL reader) shown to
+    the content check as the mapping it is."""
+    if isinstance(node, dict):
+        return {k: ({} if k == "Body" and isinstance(v, native) else _native_yaml_as_mapping(v, native))
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [_native_yaml_as_mapping(v, native) for v in node]
+    return node
 
 
 def load_with_report(

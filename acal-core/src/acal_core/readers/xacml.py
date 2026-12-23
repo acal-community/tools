@@ -513,8 +513,12 @@ def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict
     root = None
     # The file is opened here, not by iterparse: Python 3.15 warns about an iterparse that opened
     # its own file and was not closed explicitly, even one read to the end.
+    # Comments and processing instructions are kept while parsing, then removed everywhere but
+    # inside an XACML 4.0 <Body>: there they are part of the content's infoset (ACAL Core 7.36),
+    # everywhere else the readers never see them.
+    parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
     with open(path, "rb") as source:
-        for event, item in ET.iterparse(source, events=("start-ns", "start", "end")):
+        for event, item in ET.iterparse(source, events=("start-ns", "start", "end"), parser=parser):
             if event == "start-ns":
                 prefix, uri = item
                 declared[prefix] = uri
@@ -529,7 +533,33 @@ def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict
                 stack.pop()
     if root is None:
         raise ValueError(f"Empty XACML document: {path!r}")
+    _strip_comments_outside_bodies(root)
     return root, in_scope
+
+
+_XACML4_BODY = f"{{{XACML4_NS}}}Body"
+
+
+def _strip_comments_outside_bodies(root: ET.Element) -> None:
+    """Remove comments and processing instructions, except below an XACML 4.0 <Body>; the text
+    after each removed one joins the text before it."""
+    stack = [root]
+    while stack:
+        elem = stack.pop()
+        if elem.tag == _XACML4_BODY:
+            continue
+        previous = None
+        for child in list(elem):
+            if child.tag is ET.Comment or child.tag is ET.ProcessingInstruction:
+                tail = child.tail or ""
+                if previous is None:
+                    elem.text = (elem.text or "") + tail
+                else:
+                    previous.tail = (previous.tail or "") + tail
+                elem.remove(child)
+            else:
+                previous = child
+                stack.append(child)
 
 
 def _version_for_namespace(ns: str) -> XACMLVersion:
