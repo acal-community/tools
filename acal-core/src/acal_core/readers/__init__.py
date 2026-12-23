@@ -208,15 +208,33 @@ def _load_source(
         return xacml.load(path, strict=strict, accept_semantic_changes=accept_semantic_changes)
     if fmt == "yacal":
         from . import yacal
-        return yacal.load(path)
+        return _checked_content(yacal.load(path), "yacal")
     if fmt == "jacal":
         from . import jacal
-        return jacal.load(path)
+        return _checked_content(jacal.load(path), "jacal")
     # An optional importer: passed the options its load() takes.
     load_fn = _reader(fmt).load
     options = {"strict": strict, "include": include, "debug": debug, "fail_closed": fail_closed}
     accepted = inspect.signature(load_fn).parameters
     return load_fn(path, **{k: v for k, v in options.items() if k in accepted})
+
+
+class InvalidContentError(ValueError):
+    """A Content object whose Body ACAL Core 7.36 does not allow: a JSON document that repeats a
+    name, a YAML document that repeats a key, Base64 data that is not UTF-8, and the like."""
+
+
+def _checked_content(doc: dict, fmt: str) -> dict:
+    """*doc*, once every Content in it holds a Body that ACAL Core 7.36 allows in *fmt*: the
+    check the validators make (acal_rules.content_rules), so that what a validator rejects is
+    never converted. The XACML 4.0 reader makes the same check as it reads each Content."""
+    from acal_rules.content_rules import check_content_bodies
+    issues: list = []
+    check_content_bodies(doc, issues, {"serialization": fmt})
+    if issues:
+        raise InvalidContentError("; ".join(f"{i.path}: {i.message.rstrip('.')}" for i in issues)
+                                  + " (ACAL Core 7.36).")
+    return doc
 
 
 def load_with_report(

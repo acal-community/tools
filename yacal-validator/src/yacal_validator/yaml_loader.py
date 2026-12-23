@@ -26,7 +26,6 @@ and ``int`` everywhere else.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass, field
 from io import StringIO
 from typing import Any
@@ -35,6 +34,12 @@ from ruamel.yaml import YAML
 from ruamel.yaml import events as ev
 
 from acal_rules.issues import Severity, ValidationIssue
+# YAML 1.2.2 Section 10.3.2, the Core Schema's resolution of a plain scalar, and key identity;
+# the same rules check YAML content text (acal_rules.yaml_core).
+from acal_rules.yaml_core import (
+    FALSE as _FALSE, FLOAT as _FLOAT, INF as _INF, INT8 as _INT8, INT10 as _INT10,
+    INT16 as _INT16, NAN as _NAN, NULL as _NULL, TRUE as _TRUE, key_identity as _key_identity,
+)
 
 _SPEC = "YACAL §5.1"
 _BODY_SPEC = "YACAL §5.4.11"
@@ -57,16 +62,6 @@ class NonDecimalInt(int):
         return obj
 
 
-# YAML 1.2.2 Section 10.3.2, the Core Schema's resolution of a plain scalar, in this order.
-_NULL = re.compile(r"null|Null|NULL|~|")
-_TRUE = re.compile(r"true|True|TRUE")
-_FALSE = re.compile(r"false|False|FALSE")
-_INT10 = re.compile(r"[-+]?[0-9]+")
-_INT8 = re.compile(r"0o[0-7]+")
-_INT16 = re.compile(r"0x[0-9a-fA-F]+")
-_FLOAT = re.compile(r"[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?")
-_INF = re.compile(r"[-+]?(\.inf|\.Inf|\.INF)")
-_NAN = re.compile(r"\.nan|\.NaN|\.NAN")
 
 _ABSENT = object()
 
@@ -104,21 +99,6 @@ def _resolve_plain(text: str) -> Any:
     if _NAN.fullmatch(text):
         return math.nan
     return PlainStr(text)
-
-
-def _key_identity(value: Any) -> tuple:
-    """Two mapping keys are the same key when they are the same Core Schema value."""
-    if value is None:
-        return ("null",)
-    if isinstance(value, bool):
-        return ("bool", value)
-    if isinstance(value, int):
-        return ("int", int(value))
-    if isinstance(value, float):
-        return ("float", "nan" if math.isnan(value) else value)
-    if isinstance(value, str):
-        return ("str", str(value))
-    return ("node", id(value))
 
 
 @dataclass

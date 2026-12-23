@@ -20,6 +20,8 @@ import warnings
 import xml.etree.ElementTree as ET
 from typing import Any
 
+from acal_rules import json_text
+
 from .._signatures import SCOPES as _SCOPES, argument_types
 
 from ..writers.xacml import (
@@ -385,12 +387,23 @@ class Reader:
                     "<Body> holds character content here (a non-XML media type or an Encoding)."
                 )
             text = body.text or ""
+            if not self.for_validation:
+                # What a validator rejects is never converted: the same check, as each Content
+                # is read (ACAL Core 7.36). In validation mode the validator makes it itself.
+                from acal_rules.content_rules import content_body_problems
+                problems = content_body_problems({**out, "Body": text}, "xacml")
+                if problems:
+                    raise XACML4ConformanceError(
+                        "; ".join(f"<Content> {prop}: {message.rstrip('.')}"
+                                  for prop, message in problems) + " (ACAL Core 7.36).")
             if ("Encoding" not in out and not self.for_validation
                     and (media == "application/json" or media.endswith("+json"))):
                 try:
-                    out["Body"] = json.loads(text)
+                    out["Body"] = json_text.loads(text)
                 except json.JSONDecodeError as exc:
                     raise XACML4ConformanceError(f"<Body> is not a JSON text: {exc}") from None
+                except json_text.DuplicateName as exc:
+                    raise XACML4ConformanceError(f"<Body>: {exc}") from None
             else:
                 out["Body"] = text
             return out

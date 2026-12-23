@@ -21,6 +21,13 @@ All three serializations are checked against the same ACAL model rules (the shar
 `acal-rules` package), after their own schemas, so the same policy gets the same verdict
 whichever serialization it is written in.
 
+That includes the `Content` rules of ACAL Core 7.36. A JSON document that has an object with a
+repeated name is an error in every form it can take (native JSON, JSON text, base64), and so is
+a YAML document whose mapping repeats a key (YAML 1.2.2 Section 3.2.1.1), whether it is
+written natively in YACAL, as text, or in base64. YAML keys are compared as YACAL compares them:
+`1` and `0x1` are the same key, `1` and `"1"` are not. A repeated key in YAML content text or in
+base64 YAML used to pass; it is now an error.
+
 ## Options
 
 | Option | Description |

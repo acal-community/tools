@@ -9,7 +9,7 @@ from acal_core.languages import READ_FORMATS, WRITE_FORMATS, importer_options, t
 from acal_core.readers import DEFAULT_ATTRIBUTE_ID_BASE, DEFAULT_POLICY_ID_BASE, detect_format, load_with_report
 from acal_core.readers._shared_ids import DEFAULT_CATEGORY_BASE, DEFAULT_NOTICE_ID_BASE
 from acal_core.report import CONTENT
-from acal_core.writers import write
+from acal_core.writers import write_to_string
 
 
 def _importer_option(option: str, *param_decls, **attrs):
@@ -234,13 +234,30 @@ def main(input_file, from_fmt, to_fmt, output, validate, strict, no_strict, id_b
         raise click.ClickException(str(exc)) from exc
     _print_report(report)
 
+    # The whole document is written in memory first: a writer that refuses part-way leaves an
+    # existing output file as it was, and creates none. The target is opened only then, so a
+    # symbolic link is still followed and /dev/stdout still works.
+    try:
+        text = write_to_string(data, to_fmt)
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    # Encoded before the target is opened, too: a character the output cannot carry (a lone
+    # surrogate, which JSON can escape but XML cannot hold) is refused, not left half-written.
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        char = exc.object[exc.start]
+        carrier = "XML" if to_fmt == "xacml" else "UTF-8 text"
+        raise click.ClickException(
+            f"The converted document holds U+{ord(char):04X}, a lone surrogate, which {carrier} "
+            "cannot carry; nothing was written.") from None
     try:
         if output == "-":
-            write(data, to_fmt, sys.stdout)
+            sys.stdout.write(text)
         else:
             with open(output, "w", encoding="utf-8") as fh:
-                write(data, to_fmt, fh)
-    except Exception as exc:
+                fh.write(text)
+    except OSError as exc:
         raise click.ClickException(str(exc)) from exc
 
     if validate:

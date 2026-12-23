@@ -730,3 +730,79 @@ def test_a_rewritten_block_name_is_reported_as_local_to_the_policy(tmp_path):
     assert "a pattern a request supplies must use current block names" in result.stderr
     assert "Make the same change" not in result.stderr
     assert "IsGreekandCoptic" in result.stdout
+
+
+# --- A refusal writes nothing, and an existing output file survives it ----------------------
+
+_REPEATED_EFFECT = (
+    '{"Policy": {"PolicyId": "urn:example:p", "Version": "1", "CombiningAlgId": '
+    '"urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides", "CombinerInput": '
+    '[{"Rule": {"Id": "r", "Effect": "Permit", "Effect": "Deny"}}]}}')
+# Read without complaint, but the XACML 4.0 writer refuses it: the string "42" cannot denote an
+# Integer, and XML has no other form to write it in.
+_UNWRITABLE_IN_XML = (
+    '{"Request": {"RequestEntity": [{"Category": '
+    '"urn:oasis:names:tc:acal:1.0:subject-category:access-subject", "RequestAttribute": '
+    '[{"AttributeId": "urn:example:a", "DataType": "urn:oasis:names:tc:acal:1.0:data-type:integer", '
+    '"Value": ["42"]}]}]}}')
+
+
+@pytest.mark.parametrize("to", ["jacal", "yacal", "xacml"])
+def test_a_repeated_name_is_refused_naming_it_and_no_output_is_written(runner, tmp_path, to):
+    src = tmp_path / "p.json"
+    src.write_text(_REPEATED_EFFECT, encoding="utf-8")
+    out = tmp_path / "out"
+    result = runner.invoke(main, [str(src), "--to", to, "-o", str(out)])
+    assert result.exit_code == 1
+    assert "repeats the name 'Effect'" in result.stderr
+    assert not out.exists()
+    strict = runner.invoke(main, [str(src), "--to", to, "--strict"])
+    assert strict.exit_code == 1 and strict.stdout == ""
+
+
+@pytest.mark.parametrize("source, to", [(_REPEATED_EFFECT, "yacal"), (_UNWRITABLE_IN_XML, "xacml")],
+                         ids=["refused-when-read", "refused-by-the-writer"])
+def test_a_failed_conversion_leaves_an_existing_output_file_as_it_was(runner, tmp_path, source, to):
+    src = tmp_path / "in.json"
+    src.write_text(source, encoding="utf-8")
+    out = tmp_path / "out"
+    out.write_text("PREVIOUS CONTENT\n", encoding="utf-8")
+    result = runner.invoke(main, [str(src), "--to", to, "-o", str(out)])
+    assert result.exit_code == 1, result.output
+    assert out.read_text(encoding="utf-8") == "PREVIOUS CONTENT\n"
+
+
+def test_output_through_a_symbolic_link_goes_to_its_target(runner, tmp_path):
+    yaml_file = FIXTURES / "ex01-simple-permit.yaml"
+    target = tmp_path / "target.json"
+    target.write_text("old\n", encoding="utf-8")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    result = runner.invoke(main, [str(yaml_file), "--to", "jacal", "-o", str(link)])
+    assert result.exit_code == 0, result.output
+    assert link.is_symlink()
+    assert json.loads(target.read_text(encoding="utf-8"))
+    # A refusal leaves the target as it was, through the link too.
+    bad = tmp_path / "bad.json"
+    bad.write_text(_REPEATED_EFFECT, encoding="utf-8")
+    before = target.read_text(encoding="utf-8")
+    assert runner.invoke(main, [str(bad), "--to", "jacal", "-o", str(link)]).exit_code == 1
+    assert link.is_symlink() and target.read_text(encoding="utf-8") == before
+
+
+def test_a_character_the_target_cannot_carry_is_refused_and_writes_nothing(runner, tmp_path):
+    # A lone surrogate, written as a JSON escape, is a valid JACAL string. JSON and YAML can
+    # escape it; XML cannot hold it at all. The refusal comes before the output is opened.
+    src = tmp_path / "p.json"
+    src.write_text(
+        '{"Policy": {"PolicyId": "urn:example:p", "Version": "1", "Description": "a\\ud800b", '
+        '"CombiningAlgId": "urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides", '
+        '"CombinerInput": [{"Rule": {"Id": "r", "Effect": "Permit"}}]}}', encoding="utf-8")
+    out = tmp_path / "out.xml"
+    out.write_text("PREVIOUS CONTENT\n", encoding="utf-8")
+    result = runner.invoke(main, [str(src), "--to", "xacml", "-o", str(out)])
+    assert result.exit_code == 1, result.output
+    assert "U+D800" in result.stderr and "XML cannot carry" in result.stderr
+    assert out.read_text(encoding="utf-8") == "PREVIOUS CONTENT\n"
+    for to in ("jacal", "yacal"):
+        assert runner.invoke(main, [str(src), "--to", to]).exit_code == 0

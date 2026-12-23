@@ -37,6 +37,10 @@ A document must be a whole ACAL document: Policy, Bundle, Request, Response, Sho
 SharedVariableDefinition. Any other root, such as a bare `<Rule>`, is an error, even though
 the XSD accepts it as XML.
 
+Content bodies are checked by ACAL Core 7.36 in the shared layer: a JSON document with an object
+that repeats a name, or a YAML document whose mapping repeats a key, is an error, as text or in
+base64.
+
 Documents are untrusted input: DTDs and entities are refused, and schema location hints in
 the document are ignored.
 

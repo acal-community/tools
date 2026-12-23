@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from acal_rules import json_text
 from acal_rules.shortids import (
     IDENTIFIER_PROPERTIES, IDENTIFIER_PROPERTIES_BY_PARENT, ShortIdSets, Unresolvable,
 )
@@ -198,8 +199,9 @@ def read(path: Path, fmt: str) -> dict:
     try:
         if fmt == "jacal":
             # Numbers keep their text, so an integer or double is taken at its exact value
-            # (JACAL 5.2.2.1).
-            model = json.loads(text, parse_float=JsonNumber, parse_constant=_reject_constant)
+            # (JACAL 5.2.2.1). An object that repeats a name is refused (JACAL 5.2), also when
+            # validation was not run (--no-validate).
+            model = json_text.loads(text, parse_float=JsonNumber, parse_constant=_reject_constant)
         elif fmt == "yacal":
             from yacal_validator.yaml_loader import load as load_yaml
             loaded = load_yaml(text)

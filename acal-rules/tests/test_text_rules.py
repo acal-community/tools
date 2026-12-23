@@ -213,6 +213,15 @@ def test_a_policy_reaches_each_set_once():
     ({"MediaType": "application/xml", "Body": '<?xml version="1.0" encoding="ISO-8859-1"?><a/>'}, "jacal"),
     ({"Body": "<a/>"}, "jacal"),  # default application/json: the object or array itself
     ({"MediaType": "application/json", "Body": {"a": 1}}, "yacal"),  # YACAL: the JSON text
+    # A JSON document, in any form, with an object that repeats a name (7.36).
+    ({"MediaType": "application/json", "Body": '{"a":{"b":1,"b\\u0020":2,"b":3}}'}, "xacml"),
+    ({"MediaType": "application/json", "Encoding": "base64",
+      "Body": "eyJyb2xlIjogImFkbWluIiwgInJvbGUiOiAiZ3Vlc3QifQ=="}, "jacal"),
+    # A YAML document whose mapping repeats a key (YAML 1.2.2 3.2.1.1), as text and in base64.
+    ({"MediaType": "application/yaml", "Body": "role: admin\nrole: guest\n"}, "jacal"),
+    ({"MediaType": "application/yaml", "Body": "role: admin\n'role': guest\n"}, "xacml"),
+    ({"MediaType": "application/yaml", "Encoding": "base64",
+      "Body": "cm9sZTogYWRtaW4Kcm9sZTogZ3Vlc3QK"}, "yacal"),
 ])
 def test_content_bodies(content, serialization):
     doc = _request("x", content=content)
@@ -225,6 +234,10 @@ def test_valid_content_bodies_pass():
         ({"MediaType": "application/json", "Body": '{"a":1}'}, "yacal"),
         ({"MediaType": "application/json", "Encoding": "base64", "Body": "eyJhIjoxfQ=="}, "xacml"),
         ({"Body": {"a": [1, None]}}, "yacal"),
+        # Distinct keys that only look alike: an integer and a string.
+        ({"MediaType": "application/yaml", "Body": "1: a\n'1': b\n"}, "jacal"),
+        # A key of 6000 hexadecimal digits: a valid document, read without decimal text.
+        ({"MediaType": "application/yaml", "Body": "? 0x" + "f" * 6000 + "\n: v\n"}, "jacal"),
     ]:
         assert _run(content_rules.check_content_bodies, _request("x", content=content),
                     serialization) == []

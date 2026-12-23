@@ -444,3 +444,21 @@ def test_nesting_beyond_what_the_evaluator_can_follow_refuses_the_input(spec_dir
     assert code == 1, out
     assert out["Response"] is None
     assert out["evaluator"]["refused"]["file"].endswith("req.json")
+
+
+@pytest.mark.parametrize("validate", [True, False], ids=["validating", "no-validate"])
+def test_a_repeated_name_refuses_the_input_even_without_validation(spec_dir, tmp_path, validate):
+    # JACAL 5.2: a JSON processor SHALL reject an object that repeats a name. Without it, the
+    # last member would decide: here a rule that says Permit, then Deny.
+    pol = tmp_path / "pol.json"
+    pol.write_text(
+        '{"Policy": {"PolicyId": "urn:example:p", "Version": "1", "CombiningAlgId": '
+        '"urn:oasis:names:tc:acal:1.0:combining-algorithm:deny-overrides", "CombinerInput": '
+        '[{"Rule": {"Id": "r", "Effect": "Permit", "Effect": "Deny"}}]}}', encoding="utf-8")
+    req = write(tmp_path, "req.json", age_request(30))
+    code, out = run(spec_dir, str(req), str(pol), *([] if validate else ["--no-validate"]))
+    assert code == 1, out
+    assert out["Response"] is None
+    assert out["evaluator"]["refused"]["file"].endswith("pol.json")
+    if not validate:
+        assert "repeats the name 'Effect'" in out["evaluator"]["refused"]["reason"]

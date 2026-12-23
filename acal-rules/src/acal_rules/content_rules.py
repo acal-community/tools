@@ -5,6 +5,8 @@ representation's column of the 7.36 table gives, or is Base64 data with Encoding
 Base64 data decodes to the UTF-8 encoding of the document text; Encoding has no other value;
 an XML document carried as text declares no encoding other than UTF-8; and "A JSON document,
 in any form, SHALL NOT have an object with duplicate names, and a processor SHALL reject one".
+A YAML document's mapping keys are unique (YAML 1.2.2 Section 3.2.1.1), compared as the YACAL
+reader compares a native YAML document's keys, so a key a YAML text repeats is refused too.
 The document must also be what the media type says: a JSON object or array, a YAML mapping or
 sequence, an XML document.
 
@@ -17,12 +19,12 @@ from __future__ import annotations
 
 import base64
 import binascii
-import json
 import re
 import xml.etree.ElementTree as ET
 from io import StringIO
 from typing import Any
 
+from . import json_text, yaml_core
 from .issues import Severity, ValidationIssue
 
 _DEFAULT_MEDIA = {"jacal": "application/json", "yacal": "application/yaml",
@@ -43,25 +45,15 @@ def _media(content: dict, serialization: str) -> str | None:
 
 
 def _json_problem(text: str) -> str | None:
-    dupes: list[str] = []
-
-    def pairs(items):
-        seen: dict = {}
-        for k, v in items:
-            if k in seen:
-                dupes.append(k)
-            seen[k] = v
-        return seen
-
     def no_constant(token):
         raise ValueError(f"{token} is not JSON")
 
     try:
-        doc = json.loads(text, object_pairs_hook=pairs, parse_constant=no_constant)
+        doc = json_text.loads(text, parse_constant=no_constant)
+    except json_text.DuplicateName as exc:
+        return f"has an object with the duplicate name {exc.name!r} (at {exc.path})"
     except ValueError as exc:
         return f"is not a JSON text ({exc})"
-    if dupes:
-        return f"has an object with the duplicate name {dupes[0]!r}"
     if not isinstance(doc, (dict, list)):
         return "is JSON text, but not of an object or an array"
     return None
@@ -82,6 +74,11 @@ def _yaml_problem(text: str) -> str | None:
     if isinstance(root, ev.AliasEvent) or not isinstance(
             root, (ev.MappingStartEvent, ev.SequenceStartEvent)):
         return "is YAML text, but not of a mapping or a sequence"
+    # YAML 1.2.2 3.2.1.1: the keys of a mapping are unique, compared as the YACAL reader
+    # compares them (yaml_core).
+    repeated = yaml_core.repeated_key(events)
+    if repeated is not None:
+        return f"has a mapping that repeats the key {repeated!r} (YAML 1.2.2 Section 3.2.1.1)"
     return None
 
 
@@ -114,58 +111,56 @@ def _contents(node: Any, path: str):
             yield from _contents(item, f"{path}[{i}]")
 
 
+def content_body_problems(content: dict, serialization: str) -> list[tuple[str, str]]:
+    """What is wrong with one Content object's Body in *serialization*: a list of (the property,
+    ``Body`` or ``Encoding``, and the message). Empty when nothing is, and for a media type this
+    module does not define."""
+    media = _media(content, serialization)
+    if media not in _KNOWN or "Body" not in content:
+        return []
+    body = content["Body"]
+    encoding = content.get("Encoding")
+    if encoding is not None:
+        if encoding != "base64":
+            return [("Encoding", f"Encoding {encoding!r} is not allowed for {media}; "
+                                 "the only value is base64.")]
+        if not isinstance(body, str):
+            return [("Body", "With Encoding base64 the Body is a string of Base64 data.")]
+        try:
+            octets = base64.b64decode("".join(body.split()), validate=True)
+        except (binascii.Error, ValueError):
+            return [("Body", "The Body is not Base64 data.")]
+        try:
+            text = octets.decode("utf-8")
+        except UnicodeDecodeError:
+            return [("Body", "The Base64 data does not decode to UTF-8; a processor SHALL "
+                             "reject it.")]
+    else:
+        native = (serialization, media) in _NATIVE
+        if native and serialization != "xacml":
+            if not isinstance(body, (dict, list)):
+                form = "a JSON object or array" if media == "application/json" else \
+                    "a YAML mapping or sequence"
+                return [("Body", f"In this representation the Body of {media} content is "
+                                 f"{form} itself, not a {type(body).__name__}.")]
+            return []  # the parser already applied the representation's own rules
+        if native:
+            return []  # XML content in XACML 4.0: the child element, read by the reader
+        if not isinstance(body, str):
+            return [("Body", f"In this representation the Body of {media} content is a "
+                             "string holding the document text.")]
+        text = body
+    problem = _TEXT_CHECKS[media](text)
+    return [("Body", f"The {media} document of this Content {problem}.")] if problem else []
+
+
 def check_content_bodies(document: Any, out: list[ValidationIssue],
                          context: dict | None = None) -> None:
     serialization = (context or {}).get("serialization")
     if serialization not in _DEFAULT_MEDIA:
         return
-
-    def report(path: str, message: str) -> None:
-        out.append(ValidationIssue(severity=Severity.ERROR, message=message, path=path,
-                                   rule_id="acal:content-body", spec_ref=_SPEC))
-
     for path, content in _contents(document, ""):
-        media = _media(content, serialization)
-        if media not in _KNOWN or "Body" not in content:
-            continue
-        body = content["Body"]
-        where = f"{path}.Body"
-        encoding = content.get("Encoding")
-        if encoding is not None:
-            if encoding != "base64":
-                report(f"{path}.Encoding", f"Encoding {encoding!r} is not allowed for {media}; "
-                                           "the only value is base64.")
-                continue
-            if not isinstance(body, str):
-                report(where, "With Encoding base64 the Body is a string of Base64 data.")
-                continue
-            try:
-                octets = base64.b64decode("".join(body.split()), validate=True)
-            except (binascii.Error, ValueError):
-                report(where, "The Body is not Base64 data.")
-                continue
-            try:
-                text = octets.decode("utf-8")
-            except UnicodeDecodeError:
-                report(where, "The Base64 data does not decode to UTF-8; a processor SHALL "
-                              "reject it.")
-                continue
-        else:
-            native = (serialization, media) in _NATIVE
-            if native and serialization != "xacml":
-                if not isinstance(body, (dict, list)):
-                    form = "a JSON object or array" if media == "application/json" else \
-                        "a YAML mapping or sequence"
-                    report(where, f"In this representation the Body of {media} content is "
-                                  f"{form} itself, not a {type(body).__name__}.")
-                continue  # the parser already applied the representation's own rules
-            if native:
-                continue  # XML content in XACML 4.0: the child element, read by the reader
-            if not isinstance(body, str):
-                report(where, f"In this representation the Body of {media} content is a "
-                              "string holding the document text.")
-                continue
-            text = body
-        problem = _TEXT_CHECKS[media](text)
-        if problem:
-            report(where, f"The {media} document of this Content {problem}.")
+        for prop, message in content_body_problems(content, serialization):
+            out.append(ValidationIssue(severity=Severity.ERROR, message=message,
+                                       path=f"{path}.{prop}", rule_id="acal:content-body",
+                                       spec_ref=_SPEC))

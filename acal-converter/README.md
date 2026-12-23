@@ -620,6 +620,27 @@ The two categories of failure are:
 
 Both categories use the same error type. Callers cannot accidentally succeed on partial conversions.
 
+Input that the specification requires a processor to reject is refused, not read as one of its
+readings:
+
+- **A JSON object that repeats a name** (JACAL 5.2; ACAL Core 7.1.1 and 7.36), in any object: an
+  ACAL object, an object that only wraps a rule, policy or document under its type name, and JSON
+  content in every form, as JSON text in YACAL or XACML 4.0 and in base64. Names are compared
+  after their escapes are processed. Reading on would keep only one of the members, which can
+  turn a Permit rule into a Deny rule or drop a whole rule.
+- **A YAML content document whose mapping repeats a key** (YAML 1.2.2 Section 3.2.1.1), as text
+  or in base64, its keys compared as YACAL compares them.
+- **Any other content the validators reject** under ACAL Core 7.36: Base64 data that is not
+  UTF-8, an `Encoding` other than `base64`, a document that is not what its media type says.
+
+The refusal names the repeated name and where it is. `--strict` makes no difference: such input
+is never accepted.
+
+A conversion that is refused or fails writes nothing: the output is built and encoded in memory
+first, so an existing `-o` file is left as it was, and a symbolic link given to `-o` keeps working.
+A character the target cannot carry, such as a lone surrogate (a valid JSON escape, which XML cannot
+hold), is refused with a message naming it.
+
 ## Unsupported XACML constructs
 
 When the converter encounters any of the following it **aborts with an error** (`XACMLUnsupportedFeatureError`, a subclass of `ValueError`). The error message identifies the construct and, where applicable, offers concrete alternatives.

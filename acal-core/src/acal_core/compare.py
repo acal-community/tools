@@ -7,8 +7,9 @@ thing are equal. It is used to check that converting between hub serializations 
 """
 from __future__ import annotations
 
-import json
 from typing import Any
+
+from acal_rules import json_text
 
 XPATH_NS = "urn:oasis:names:tc:xacml:4.0:xpath:schema"
 JSONPATH_NS = "urn:oasis:names:tc:xacml:4.0:jsonpath:schema"
@@ -64,7 +65,7 @@ def _canonical_body(content: dict):
     if "Encoding" in content or body is None:
         return body
     if media == "application/json" or media.endswith("+json"):
-        return json.loads(body) if isinstance(body, str) else body
+        return json_text.loads(body) if isinstance(body, str) else body
     if isinstance(body, str) and (media in ("application/xml", "text/xml") or media.endswith("+xml")):
         return ET.canonicalize(body.strip(), strip_text=False)
     return body
