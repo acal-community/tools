@@ -65,16 +65,19 @@ def _root_namespaces(path: str) -> list[tuple[str, str]]:
     """
     declared: list[tuple[str, str]] = []
     depth = 0
-    for event, item in ET.iterparse(path, events=("start-ns", "start", "end")):
-        if event == "start-ns":
-            if depth > 0:
-                raise SystemExit(f"{path}: a namespace declared below the root element "
-                                 f"({item[0]!r}) is not supported")
-            declared.append(item)
-        elif event == "start":
-            depth += 1
-        else:
-            depth -= 1
+    # Opened here, not by iterparse: Python 3.15 warns about an iterparse that opened its own
+    # file and was not closed explicitly.
+    with open(path, "rb") as source:
+        for event, item in ET.iterparse(source, events=("start-ns", "start", "end")):
+            if event == "start-ns":
+                if depth > 0:
+                    raise SystemExit(f"{path}: a namespace declared below the root element "
+                                     f"({item[0]!r}) is not supported")
+                declared.append(item)
+            elif event == "start":
+                depth += 1
+            else:
+                depth -= 1
     return declared
 
 

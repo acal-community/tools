@@ -25,9 +25,13 @@ related to the work at hand:
   is matched through the file system, so on macOS `rglob("Response.xml")` found eight
   `response.xml` cases that Linux CI never sees: the pass count was unchanged and only the skip
   count moved, 91 to 99.
-- **Unclosed `iterparse` iterators** now raise a ResourceWarning. A test that recorded every
-  warning caught one from another test's parser through a temporary path that happened to hold
-  the word it was checking for.
+- **`iterparse` given a path** now raises a ResourceWarning when the iterator is collected
+  unless it was closed explicitly, even after it was read to the end (the file is closed; the
+  warning is not). A test that recorded every warning caught one from another test's parser
+  through a temporary path that happened to hold the word it was checking for. The warnings were
+  first blamed on the vendored xmlschema, which passes open files and never triggers it; a probe
+  of every call found the three that passed a path. Opening the file and passing the file object
+  removes them on every version.
 
 The skip count was the only sign of the second. A difference in counts nobody explains is a
 difference in what is being tested.

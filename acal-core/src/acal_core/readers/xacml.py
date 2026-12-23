@@ -511,19 +511,22 @@ def _parse_with_namespaces(path: str) -> tuple[ET.Element, dict[ET.Element, dict
     stack: list[dict[str, str]] = [{}]
     declared: dict[str, str] = {}
     root = None
-    for event, item in ET.iterparse(path, events=("start-ns", "start", "end")):
-        if event == "start-ns":
-            prefix, uri = item
-            declared[prefix] = uri
-        elif event == "start":
-            scope = {**stack[-1], **declared} if declared else stack[-1]
-            declared = {}
-            stack.append(scope)
-            in_scope[item] = scope
-            if root is None:
-                root = item
-        else:
-            stack.pop()
+    # The file is opened here, not by iterparse: Python 3.15 warns about an iterparse that opened
+    # its own file and was not closed explicitly, even one read to the end.
+    with open(path, "rb") as source:
+        for event, item in ET.iterparse(source, events=("start-ns", "start", "end")):
+            if event == "start-ns":
+                prefix, uri = item
+                declared[prefix] = uri
+            elif event == "start":
+                scope = {**stack[-1], **declared} if declared else stack[-1]
+                declared = {}
+                stack.append(scope)
+                in_scope[item] = scope
+                if root is None:
+                    root = item
+            else:
+                stack.pop()
     if root is None:
         raise ValueError(f"Empty XACML document: {path!r}")
     return root, in_scope
@@ -548,15 +551,11 @@ def detect_version(path: str) -> XACMLVersion:
     dialects that get remapped on import. Callers need the distinction to know which
     capability matrix (if any) applies.
     """
-    events = ET.iterparse(path, events=("start",))
-    try:
-        for _, elem in events:
+    # Opened here, not by iterparse, so stopping at the first element leaves nothing open
+    # (Python 3.15 warns about an iterparse that opened its own file and was not closed).
+    with open(path, "rb") as source:
+        for _, elem in ET.iterparse(source, events=("start",)):
             return _version_for_namespace(_extract_ns(elem))
-    finally:
-        # Stopping at the first element leaves the file open until the iterator is collected;
-        # close it now (Python 3.13 and later; 3.15 warns about an unclosed iterator).
-        if hasattr(events, "close"):
-            events.close()
     raise ValueError(f"Empty XACML document: {path!r}")
 
 
