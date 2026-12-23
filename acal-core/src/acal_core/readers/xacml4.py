@@ -539,7 +539,9 @@ def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]])
 
 
 def _esc_text(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # A carriage return is written as a character reference: the text is parsed again, and a raw
+    # one would be read as a line feed (XML 1.0 2.11), changing the content's infoset.
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;")
 
 
 def _esc_attr(text: str) -> str:

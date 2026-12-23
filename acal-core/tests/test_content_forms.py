@@ -47,7 +47,7 @@ YAML_NATIVE = _YAML_LINES
 # A child in no namespace below a prefixed root (xmlns="" keeps it out of XACML 4.0's default
 # namespace when the document is held as XACML 4.0's child element; elsewhere it is redundant), and
 # a line feed, tab and carriage return in an attribute value.
-XML_TEXT = ('<p:r xmlns:p="urn:example:p" xmlns=""><!-- note --><d a="x&#10;y&#9;z&#13;w">auditor</d>'
+XML_TEXT = ('<p:r xmlns:p="urn:example:p" xmlns=""><!-- note --><d a="x&#10;y&#9;z&#13;w">audi&#13;tor</d>'
             '<?p data?></p:r>')
 B64_TEXT = base64.b64encode(JSON_TEXT.encode()).decode()
 
@@ -381,6 +381,7 @@ def test_comments_before_the_document_element_are_found_in_linear_time():
 @pytest.mark.parametrize("xml_text", [
     "<p:r xmlns:p='urn:p'><d/></p:r>",                      # no default namespace declared at all
     "<r a='x&#10;y'/>", "<r a='x&#9;y&#13;z'/>",            # white space in an attribute value
+    "<r>x&#13;y</r>", "<r>x&#13;&#10;y<c>&#13;</c></r>",    # a carriage return in element text
 ])
 def test_xml_content_keeps_its_infoset_through_xacml_and_back(tmp_path, xml_text):
     jacal = _jacal_request('"MediaType": "application/xml", "Body": %s' % json.dumps(xml_text))
@@ -410,3 +411,27 @@ def test_writing_content_with_no_media_type_and_no_known_source_is_refused():
         write_to_string(doc, "yacal")
     # Stated, or with its source given, it is written.
     write_to_string(doc, "yacal", source="jacal")
+
+
+@pytest.mark.parametrize("src", ["jacal", "yacal", "xacml"])
+def test_a_carriage_return_in_xml_content_survives_xacml_from_every_source(tmp_path, src):
+    xml_text = "<r>x&#13;y</r>"
+    if src == "jacal":
+        text = _jacal_request('"MediaType": "application/xml", "Body": %s' % json.dumps(xml_text))
+    elif src == "yacal":
+        text = (f'Request:\n  RequestEntity:\n    - Category: "{SUBJ}"\n      Content:\n'
+                f'        MediaType: application/xml\n        Body: {json.dumps(xml_text)}\n')
+    else:
+        text = (f'<Request xmlns="{X4}"><RequestEntity Category="{SUBJ}"><Content><Body>'
+                f'<r xmlns="">x&#13;y</r></Body></Content></RequestEntity></Request>')
+    xml_path = tmp_path / "out.xml"
+    written = _convert(tmp_path, text, src, "xacml")
+    # The reference, never a raw one (canonical XML spells it &#xD;).
+    assert "\r" not in written and ("&#13;" in written or "&#xD;" in written)
+    xml_path.write_text(written, encoding="utf-8")
+    for dst in ("jacal", "yacal", "xacml"):
+        out = tmp_path / f"again.{EXT[dst]}"
+        out.write_text(_convert(tmp_path, xml_path.read_text(encoding="utf-8"), "xacml", dst),
+                       encoding="utf-8")
+        back = _content(load(str(out), dst))["Body"]
+        assert _xml_infoset(back) == _xml_infoset(xml_text), (dst, back)

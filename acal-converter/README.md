@@ -681,7 +681,9 @@ input acceptance limit of the converter, not a fault of the document.
 A conversion that is refused or fails writes nothing: the output is built and encoded in memory
 first, so an existing `-o` file is left as it was, and a symbolic link given to `-o` keeps working.
 A character the target cannot carry, such as a lone surrogate (a valid JSON escape, which XML cannot
-hold), is refused with a message naming it.
+hold) or a control character other than tab, line feed and carriage return, is refused with a
+message naming it. In XACML 4.0 a carriage return is written as `&#13;`, in element content as in
+attributes: written raw, an XML processor would read it as a line feed and change the string.
 
 ## Unsupported XACML constructs
 

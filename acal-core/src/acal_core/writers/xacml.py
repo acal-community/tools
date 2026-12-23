@@ -217,13 +217,34 @@ class _Node:
         self.raw: str | None = None  # already-serialized XML content (a Content body)
 
 
+# XML 1.0's Char production: what XML text can carry at all.
+_NOT_XML_CHAR = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _carriable(text: str) -> str:
+    """*text*, if XML can carry every character of it; otherwise refused, naming the character,
+    rather than written as a document no XML processor will read."""
+    bad = _NOT_XML_CHAR.search(text)
+    if bad:
+        cp = ord(bad.group())
+        kind = "a lone surrogate" if 0xD800 <= cp <= 0xDFFF else "a character"
+        raise XACMLWriterError(
+            f"The text {text[:40]!r} holds U+{cp:04X}, {kind} XML cannot carry, so it has no "
+            "XACML 4.0 form.")
+    return text
+
+
 def _escape_text(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # A carriage return is written as a character reference: written raw, an XML processor reads
+    # it as a line feed (XML 1.0 2.11), which changes the value (ACAL Core 7.36: "a character
+    # that the carrier would alter is written with the carrier's escape").
+    return (_carriable(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\r", "&#13;"))
 
 
 def _escape_attr(text: str) -> str:
     return (_escape_text(text).replace('"', "&quot;")
-            .replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;"))
+            .replace("\n", "&#10;").replace("\t", "&#9;"))
 
 
 def _scalar(value: Any, where: str) -> str:
