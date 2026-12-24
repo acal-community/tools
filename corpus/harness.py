@@ -248,7 +248,9 @@ def cross_version_form(path: Path) -> str:
     same OASIS test: the suites' own test namespaces and ids (`...:1.0:conformance-test:IIA1`
     against `...:2.0:conformance-test:IIA001`), Descriptions, the empty Environment section
     XACML 2.0 requires in a request, whitespace in request content, and the URI each version
-    binds its request-context prefix to.
+    binds its request-context prefix to, also where request content declares it: the content
+    keeps the default namespace it took from the request around it (ACAL Core 7.36), which is
+    each version's own context namespace.
     """
     import re
 
@@ -269,7 +271,10 @@ def cross_version_form(path: Path) -> str:
                     if not (isinstance(v, dict) and set(v) == {"Category"})]
         if isinstance(x, str):
             if key == "Body":
-                return re.sub(r">\s+<", "><", x.strip())  # indentation between elements
+                x = re.sub(r">\s+<", "><", x.strip())  # indentation between elements
+                for context in contexts:
+                    x = x.replace(f'"{context}"', '"CONTEXT"')
+                return x
             if x in contexts:
                 return "CONTEXT"
             x = test_id.sub(lambda m: f"CT:{m.group(1)}{int(m.group(2))}", x)

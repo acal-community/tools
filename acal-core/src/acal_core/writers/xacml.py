@@ -32,6 +32,7 @@ import xml.etree.ElementTree as ET
 from typing import Any, TextIO
 
 from .._signatures import CORE_SET, SCOPES, argument_types
+from .. import xmltext
 from ..content import json_text, xml_outside_element
 
 XACML4_NS = "urn:oasis:names:tc:xacml:4.0:core:schema"
@@ -511,24 +512,20 @@ class _Writer:
             if not isinstance(raw, str):
                 raise XACMLWriterError(f"{where}.Body: XML content must be the document as text")
             try:
-                ET.fromstring(raw)
                 outside = xml_outside_element(raw)
-            except ET.ParseError as exc:
-                raise XACMLWriterError(f"{where}.Body: not a well-formed XML document: {exc}") from None
-            if outside:
-                # The Body holds the one child element; the converter writes such a document in
-                # base64 (acal_core.content).
-                raise XACMLWriterError(f"{where}.Body: the XML document has {outside} outside its "
-                                       "document element, which a Body's child element cannot hold")
-            # Comments and processing instructions inside it are part of its infoset.
-            canonical = ET.canonicalize(raw.strip(), strip_text=False, with_comments=True)
-            start_tag = canonical.split(">", 1)[0]
-            if not re.search(r'\sxmlns\s*=', start_tag):
-                # Unprefixed names the embedded document leaves in no namespace, at its root or
-                # below it, would silently join this document's default (XACML) namespace.
-                end = len(canonical.split(None, 1)[0].split(">", 1)[0])
-                canonical = canonical[:end] + ' xmlns=""' + canonical[end:]
-            body.raw = canonical
+                if outside:
+                    # The Body holds the one child element; the converter writes such a document
+                    # in base64 (acal_core.content).
+                    raise XACMLWriterError(
+                        f"{where}.Body: the XML document has {outside} outside its document "
+                        "element, which a Body's child element cannot hold")
+                # Written by acal_core.xmltext, inside this document's default namespace: every
+                # prefix kept, each binding declared where it is needed and nowhere twice, and
+                # xmlns="" exactly where a name of the content would otherwise join XACML 4.0's
+                # namespace. Comments and processing instructions inside it are kept.
+                body.raw = xmltext.serialize(xmltext.parse(raw), outer={"": XACML4_NS})
+            except (ET.ParseError, xmltext.XMLTextError) as exc:
+                raise XACMLWriterError(f"{where}.Body: {exc}") from None
         node.children.append(body)
         return node
 
@@ -540,37 +537,41 @@ class _Writer:
             if prefix in ("xml", "xmlns") or not prefix:
                 raise XACMLWriterError(f"{where}: {prefix!r} cannot be declared as a prefix")
             uri = _scalar(uri, f"{where}.{prefix}")
-            if self.prefixes.get(uri) == prefix:
-                continue  # already declared on the root, for the profile elements
+            # Declared here even when it is a profile prefix: the root declares none of those.
             out.append((f"xmlns:{prefix}", uri))
         return out
 
     # serialization
 
     def serialize(self, root: _Node) -> str:
-        used = {node.ns for node in _walk(root)}
-        declarations = [("xmlns", XACML4_NS)] + [
-            (f"xmlns:{self.prefixes[ns]}", ns) for ns in (XPATH_NS, JSONPATH_NS) if ns in used
-        ]
-        root.attrs = declarations + root.attrs
+        # The root declares only the default namespace. A profile prefix is declared on the
+        # topmost element that uses it, never above a Body: XML 1.0 cannot undeclare a prefix,
+        # and one declared around a Body would join its content's in-scope namespaces.
+        root.attrs = [("xmlns", XACML4_NS)] + root.attrs
         lines = ['<?xml version="1.0" encoding="UTF-8"?>']
-        self._write(root, 0, lines)
+        self._write(root, 0, lines, frozenset())
         return "\n".join(lines) + "\n"
 
     def _tag(self, node: _Node) -> str:
         prefix = self.prefixes[node.ns]
         return f"{prefix}:{node.name}" if prefix else node.name
 
-    def _write(self, node: _Node, depth: int, lines: list[str]) -> None:
+    def _write(self, node: _Node, depth: int, lines: list[str], declared: frozenset) -> None:
         pad = "  " * depth
         tag = self._tag(node)
-        attrs = "".join(f' {k}="{_escape_attr(v)}"' for k, v in node.attrs)
+        node_attrs = list(node.attrs)
+        if node.ns in (XPATH_NS, JSONPATH_NS) and node.ns not in declared:
+            declaration = (f"xmlns:{self.prefixes[node.ns]}", node.ns)
+            if declaration not in node_attrs:  # an XPath Namespaces binding may already say it
+                node_attrs.insert(0, declaration)
+            declared = declared | {node.ns}
+        attrs = "".join(f' {k}="{_escape_attr(v)}"' for k, v in node_attrs)
         if node.raw is not None:
             lines.append(f"{pad}<{tag}{attrs}>{node.raw}</{tag}>")
         elif node.children:
             lines.append(f"{pad}<{tag}{attrs}>")
             for child in node.children:
-                self._write(child, depth + 1, lines)
+                self._write(child, depth + 1, lines, declared)
             lines.append(f"{pad}</{tag}>")
         elif node.text is not None:
             lines.append(f"{pad}<{tag}{attrs}>{_escape_text(node.text)}</{tag}>")

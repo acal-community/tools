@@ -73,8 +73,6 @@ def _json_by_value(node: Any) -> Any:
 def _canonical_body(content: dict):
     """A Content's Body by content (ACAL Core 7.36): JSON as data with exact numbers, YAML as its
     node graph, XML canonical with its comments (formatting and prefixes aside)."""
-    import xml.etree.ElementTree as ET
-
     from .content import yaml_graph
 
     body = content.get("Body")
@@ -90,7 +88,11 @@ def _canonical_body(content: dict):
         graph = yaml_graph(str.__str__(body))
         return ("yaml", graph) if graph is not None else body
     if isinstance(body, str) and (media in ("application/xml", "text/xml") or media.endswith("+xml")):
-        return ET.canonicalize(body.strip(), strip_text=False, with_comments=True)
+        from .xmltext import XMLTextError, canonical
+        try:
+            return canonical(body.strip())
+        except XMLTextError:
+            return body
     return body
 
 

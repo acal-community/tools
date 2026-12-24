@@ -47,8 +47,8 @@ YAML_NATIVE = _YAML_LINES
 # A child in no namespace below a prefixed root (xmlns="" keeps it out of XACML 4.0's default
 # namespace when the document is held as XACML 4.0's child element; elsewhere it is redundant), and
 # a line feed, tab and carriage return in an attribute value.
-XML_TEXT = ('<p:r xmlns:p="urn:example:p" xmlns=""><!-- note --><d a="x&#10;y&#9;z&#13;w">audi&#13;tor</d>'
-            '<?p data?></p:r>')
+XML_TEXT = ('<p:r xmlns:p="urn:example:p" xmlns="" xmlns:q="urn:example:q"><!-- note -->'
+            '<d a="x&#10;y&#9;z&#13;w" ref="q:n">audi&#13;tor</d><t>q:name</t><?p data?></p:r>')
 B64_TEXT = base64.b64encode(JSON_TEXT.encode()).decode()
 
 
@@ -161,6 +161,23 @@ def _data(media: str, body):
     return body
 
 
+def _scopes(text: str):
+    """Each element's in-scope namespaces, from the xmlns attributes minidom reports."""
+    from xml.dom import minidom
+    document = minidom.parseString(text.encode("utf-8"))
+
+    def walk(node, scope):
+        here = dict(scope)
+        for a in node.attributes.values():
+            if a.name == "xmlns":
+                here[""] = a.value
+            elif a.prefix == "xmlns":
+                here[a.localName] = a.value
+        children = tuple(walk(c, here) for c in node.childNodes if c.nodeType == c.ELEMENT_NODE)
+        return (node.tagName, frozenset((p, u) for p, u in here.items() if u), children)
+    return walk(document.documentElement, {})
+
+
 def _dump_yaml(data) -> str:
     from ruamel.yaml import YAML
     out = io.StringIO()
@@ -212,6 +229,9 @@ def test_a_body_takes_the_targets_form_and_keeps_its_data(tmp_path, monkeypatch,
         from ruamel.yaml import YAML
         assert isinstance(_content(YAML(typ="safe").load(raw))["Body"], dict)
     assert _data(media, body) == SOURCE_DATA[media]()
+    if media == "xml":
+        # Every element keeps its in-scope namespaces: q is used only in a value and in text.
+        assert _scopes(body) == _scopes(XML_TEXT)
 
 
 # --- Base64 where the target's form cannot hold the document ----------------------------------

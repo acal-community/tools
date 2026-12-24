@@ -115,16 +115,38 @@ def _split(tag: str) -> tuple[str, str]:
 
 class Reader:
     def __init__(self, in_scope: dict[ET.Element, dict[str, str]], strict: bool = False,
-                 for_validation: bool = False) -> None:
+                 for_validation: bool = False, source: str | None = None) -> None:
         self.for_validation = for_validation
         self.in_scope = in_scope
         self.strict = strict
+        # The document read again with every prefix as written (acal_core.xmltext), for the XML
+        # content of a Body, whose prefixes ElementTree has lost; made when first needed.
+        self._source = source
+        self._root: ET.Element | None = None
+        self._exact: dict | None = None
         # ShortIdSetReferences of the enclosing scope objects, innermost last.
         self._scopes: list[list[str]] = []
+
+    def _exact_element(self, elem: ET.Element) -> Any:
+        """*elem* as acal_core.xmltext reads it from the source, prefixes as written, or None."""
+        if self._exact is None:
+            self._exact = {}
+            if self._source is not None and self._root is not None:
+                from pathlib import Path
+
+                from .. import xmltext
+                try:
+                    whole = xmltext.parse(Path(self._source).read_bytes())
+                except (OSError, xmltext.XMLTextError):
+                    whole = None
+                if whole is not None:
+                    self._exact = _pair_trees(self._root, whole)
+        return self._exact.get(elem)
 
     # documents and elements
 
     def document(self, root: ET.Element) -> dict:
+        self._root = root
         ns, name = _split(root.tag)
         if ns != XACML4_NS or name not in DOCUMENT_ROOTS:
             raise XACML4ConformanceError(
@@ -399,7 +421,7 @@ class Reader:
             return out
         if len(inner) != 1 or (body.text or "").strip():
             raise XACML4ConformanceError("<Body> holds exactly one element for XML content.")
-        out["Body"] = _canonical_xml(inner[0], self.in_scope)
+        out["Body"] = _canonical_xml(inner[0], self.in_scope, self._exact_element(inner[0]))
         return out
 
     # helpers
@@ -488,64 +510,32 @@ def _explicit(text: str, data_type: str, keep_typed: bool = False) -> Any:
     return {"DataType": data_type, "Value": lexical}
 
 
-def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]]) -> str:
-    """An embedded XML document as canonical XML text, its original prefixes kept.
-
-    ElementTree forgets the prefixes a document was written with, so the subtree is
-    re-serialized from the bindings recorded while parsing, then canonicalized: two Bodies
-    holding the same XML document give the same text.
-    """
-    scope = in_scope.get(elem, {})
-
-    def prefixed(tag: str, element_scope: dict[str, str]) -> str:
-        ns, local = _split(tag)
-        if not ns:
-            return local
-        if ns == "http://www.w3.org/XML/1998/namespace":
-            return f"xml:{local}"  # bound in every document, never declared (XML Namespaces 3)
-        for prefix, uri in element_scope.items():
-            if uri == ns and prefix != "xml":
-                return f"{prefix}:{local}" if prefix else local
-        raise XACML4ConformanceError(f"<Body> content uses namespace {ns!r} with no prefix in scope.")
-
-    def write(node: ET.Element, parts: list[str], declare: dict[str, str]) -> None:
-        node_scope = in_scope.get(node, scope)
-        # A binding first declared below the root is declared where it comes into scope.
-        attrs = "".join(
-            f' {"xmlns" if not p else "xmlns:" + p}="{_esc_attr(u)}"' for p, u in sorted(declare.items())
-        )
-        for key, value in node.attrib.items():
-            name = prefixed(key, node_scope) if key.startswith("{") else key
-            attrs += f' {name}="{_esc_attr(value)}"'
-        tag = prefixed(node.tag, node_scope)
-        parts.append(f"<{tag}{attrs}>")
-        parts.append(_esc_text(node.text or ""))
-        for child in node:
-            if child.tag is ET.Comment:
-                parts.append(f"<!--{child.text or ''}-->")
-            elif child.tag is ET.ProcessingInstruction:
-                parts.append(f"<?{child.text or ''}?>")
-            elif isinstance(child.tag, str):
-                child_scope = in_scope.get(child, node_scope)
-                write(child, parts, {p: u for p, u in child_scope.items()
-                                     if p != "xml" and node_scope.get(p) != u})
-            parts.append(_esc_text(child.tail or ""))
-        parts.append(f"</{tag}>")
-
-    parts: list[str] = []
-    write(elem, parts, {p: u for p, u in scope.items() if p != "xml"})
-    # Comments and processing instructions are part of the content's infoset (ACAL Core 7.36).
-    return ET.canonicalize("".join(parts), strip_text=False, with_comments=True)
+def _pair_trees(et_root: ET.Element, xt_root: Any) -> dict:
+    """{ElementTree element: the same element read by acal_core.xmltext}. The two trees hold the
+    same elements in the same order (comments and processing instructions aside); a subtree whose
+    elements do not line up is left out, and its content falls back to a chosen prefix."""
+    from .. import xmltext
+    pairs: dict = {}
+    stack = [(et_root, xt_root)]
+    while stack:
+        et, xt = stack.pop()
+        pairs[et] = xt
+        et_children = [c for c in et if isinstance(c.tag, str)]
+        xt_children = [c for c in xt.children if isinstance(c, xmltext.Element)]
+        if len(et_children) == len(xt_children):
+            stack.extend(zip(et_children, xt_children))
+    return pairs
 
 
-def _esc_text(text: str) -> str:
-    # A carriage return is written as a character reference: the text is parsed again, and a raw
-    # one would be read as a line feed (XML 1.0 2.11), changing the content's infoset.
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#13;")
-
-
-def _esc_attr(text: str) -> str:
-    # A line feed, tab or carriage return in an attribute value is written as a character
-    # reference: written raw, attribute-value normalization would turn it into a space.
-    return (_esc_text(text).replace('"', "&quot;")
-            .replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;"))
+def _canonical_xml(elem: ET.Element, in_scope: dict[ET.Element, dict[str, str]],
+                   exact: Any = None) -> str:
+    """An embedded XML document as text, written by acal_core.xmltext: the namespaces it took
+    from outside the Body declared where it uses them (ACAL Core 7.36), comments and processing
+    instructions kept, attributes sorted, so that two Bodies holding the same XML document give
+    the same text. *exact* is the same element read with its prefixes as written; without it a
+    prefix is chosen from the element's scope."""
+    from .. import xmltext
+    try:
+        return xmltext.serialize(exact if exact is not None else xmltext.from_etree(elem, in_scope))
+    except xmltext.XMLTextError as exc:
+        raise XACML4ConformanceError(f"<Body> content: {exc}") from None

@@ -318,10 +318,15 @@ the source held it in:
 - **YAML keeps its node graph**: it is moved as YAML, never constructed into values, so every
   scalar keeps its text (`1.10`, `0x1f`, an integer of any length). A folded scalar is written
   double-quoted: the same value, line breaks included.
-- **XML keeps its infoset**, comments and processing instructions inside the document element
-  included, and the line feeds, tabs and carriage returns in its attribute values. Written into
-  XACML 4.0, it gets `xmlns=""` unless its document element declares a default namespace, so that
-  no name in it joins the XACML 4.0 namespace.
+- **XML keeps its infoset**: every name with the prefix it was written with, comments and
+  processing instructions inside the document element, and the line feeds, tabs and carriage
+  returns in text and attribute values, and every element's in-scope namespaces, used by a name
+  or not, since a value may hold a qualified name (`xsi:type="q:T"`). XML content is written by
+  the toolchain's own serializer (`acal_core.xmltext`), which declares each binding once; Python's
+  `xml.etree` canonicalizer can declare one twice on an element, which no XML parser reads.
+  Written into XACML 4.0, content with no default namespace gets `xmlns=""`, so that none of its
+  names joins the XACML 4.0 namespace; the writer declares the profile prefixes on the elements
+  that use them, never around a `Body`, since XML cannot undeclare a prefix.
 - **Base64 where the target's form cannot hold the document**: YAML text with an explicit tag,
   an anchor or an alias going to YACAL; JSON text holding a character XML cannot carry going to
   XACML 4.0; XML with a document type declaration, or a comment or processing instruction

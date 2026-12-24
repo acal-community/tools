@@ -2174,7 +2174,10 @@ def test_issuers_stay_distinct_across_separately_converted_documents(tmp_path):
 
 
 def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_path):
-    """Canonical XML declares a prefix where it is first used; reading must carry it there."""
+    """A prefix declared below the content's root is carried where it is declared. The default
+    namespace the content took from the XACML 4.0 document around it is in scope at its root
+    (ACAL Core 7.36: the text declares "the namespaces that the source took from outside the
+    child element"), so the text declares it there."""
     path = tmp_path / "r.xml"
     path.write_text(
         '<Request xmlns="urn:oasis:names:tc:xacml:4.0:core:schema"><RequestEntity '
@@ -2183,7 +2186,8 @@ def test_xacml4_content_with_a_namespace_declared_below_its_root_is_read(tmp_pat
         '<b:leaf xmlns:b="urn:b">x</b:leaf></a:root></Body></Content></RequestEntity></Request>',
         encoding="utf-8")
     body = load_xacml(str(path))["Request"]["RequestEntity"][0]["Content"]["Body"]
-    assert body == '<a:root xmlns:a="urn:a"><b:leaf xmlns:b="urn:b">x</b:leaf></a:root>'
+    assert body == ('<a:root xmlns="urn:oasis:names:tc:xacml:4.0:core:schema" xmlns:a="urn:a">'
+                    '<b:leaf xmlns:b="urn:b">x</b:leaf></a:root>')
 
 
 def test_xacml3_xpath_function_on_a_bag_is_refused_by_default():

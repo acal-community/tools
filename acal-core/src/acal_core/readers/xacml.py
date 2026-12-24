@@ -490,7 +490,8 @@ def load(path: str, strict: bool = False, accept_semantic_changes: bool = False,
         # The hub: read by the exact inverse of the XACML 4.0 writer
         # (→ xacml4-reader-is-the-writer-inverse).
         from .xacml4 import Reader
-        return Reader(in_scope, strict=strict, for_validation=for_validation).document(root)
+        return Reader(in_scope, strict=strict, for_validation=for_validation,
+                      source=path).document(root)
     _check_required_attributes(root, version)
     converter = _Converter(ns, version, strict=strict, in_scope=in_scope,
                            accept_semantic_changes=accept_semantic_changes)

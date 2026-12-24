@@ -79,8 +79,11 @@ def test_content_is_kept_as_canonical_xml(tmp_path):
         '<md:record xmlns:md="urn:md"><md:name>x</md:name></md:record>'
         '</Content></Attributes>'))
     content = _read(path)["RequestEntity"][0]["Content"]
-    assert content == {"MediaType": "application/xml",
-                       "Body": '<md:record xmlns:md="urn:md"><md:name>x</md:name></md:record>'}
+    # The XACML 3.0 default namespace is in scope at the content's root, so the text declares it
+    # (its in-scope namespaces are part of its infoset, ACAL Core 7.36).
+    assert content == {"MediaType": "application/xml", "Body": (
+        '<md:record xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" xmlns:md="urn:md">'
+        '<md:name>x</md:name></md:record>')}
 
 
 def test_xacml2_sections_become_entities(tmp_path):
